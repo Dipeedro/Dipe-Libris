@@ -2,8 +2,71 @@ package com.example.core.bibliographic.domain
 
 import com.example.core.model.CoverCandidate
 import com.example.core.model.MetadataSource
+import com.example.core.model.SearchEditionCandidate
+import java.net.URI
+import java.util.Locale
 
 object CoverRanker {
+
+  private val openLibraryIdRegex = Regex("/b/id/(\\d+)(?:-[SML])?\\.jpg", RegexOption.IGNORE_CASE)
+  private val openLibraryIsbnRegex = Regex("/b/isbn/([0-9Xx-]+)(?:-[SML])?\\.jpg", RegexOption.IGNORE_CASE)
+  private val openLibraryOlidRegex = Regex("/b/olid/(OL[0-9A-Za-z]+M)(?:-[SML])?\\.jpg", RegexOption.IGNORE_CASE)
+  private val appleDimPathRegex = Regex("\\d+x\\d+bb(?:-\\d+)?(?=\\.[a-zA-Z0-9]+(?:\\?.*)?$)", RegexOption.IGNORE_CASE)
+  private val appleShardHostRegex = Regex("^is\\d+-ssl\\.mzstatic\\.com$", RegexOption.IGNORE_CASE)
+  private val googleFrontcoversIdRegex = Regex("/frontcovers/([^/?&#]+)", RegexOption.IGNORE_CASE)
+  private val googleQueryIdRegex = Regex("[?&]id=([^&#]+)", RegexOption.IGNORE_CASE)
+  private val googlePrintsecRegex = Regex("[?&]printsec=([^&#]+)", RegexOption.IGNORE_CASE)
+
+  fun coverIdentityKey(rawUrl: String): String {
+    val clean = normalizeCoverUrl(rawUrl) ?: return ""
+    val lower = clean.lowercase(Locale.ROOT)
+    when {
+      "books.google" in lower || "googleusercontent.com" in lower -> {
+        val fcMatch = googleFrontcoversIdRegex.find(clean)?.groupValues?.getOrNull(1)
+        if (!fcMatch.isNullOrBlank()) return "gb_vol:${fcMatch.trim()}"
+        if ("/books/content" in lower) {
+          val printsec = googlePrintsecRegex.find(lower)?.groupValues?.getOrNull(1)
+          if (printsec == null || printsec == "frontcover") {
+            val idMatch = googleQueryIdRegex.find(clean)?.groupValues?.getOrNull(1)
+            if (!idMatch.isNullOrBlank()) return "gb_vol:${idMatch.trim()}"
+          }
+        }
+      }
+      "covers.openlibrary.org" in lower -> {
+        openLibraryIdRegex.find(clean)?.groupValues?.getOrNull(1)?.let { id ->
+          return "ol_id:$id"
+        }
+        openLibraryIsbnRegex.find(clean)?.groupValues?.getOrNull(1)?.let { isbn ->
+          val cleanIsbn = isbn.replace("-", "").uppercase(Locale.ROOT)
+          if (cleanIsbn.isNotEmpty()) return "ol_isbn:$cleanIsbn"
+        }
+        openLibraryOlidRegex.find(clean)?.groupValues?.getOrNull(1)?.let { olid ->
+          return "ol_olid:${olid.uppercase(Locale.ROOT)}"
+        }
+      }
+      "mzstatic.com" in lower -> {
+        val stripped = clean.replace(appleDimPathRegex, "ART")
+        val uri = runCatching { URI(stripped) }.getOrNull()
+        if (uri != null) {
+          val host = (uri.host ?: "").lowercase(Locale.ROOT).replace(appleShardHostRegex, "mzstatic.com")
+          val path = uri.rawPath ?: stripped
+          return "apple:$host$path"
+        }
+        return "apple:${stripped.substringBefore('?')}"
+      }
+    }
+    val withoutFragment = clean.substringBefore('#')
+    val uri = runCatching { URI(withoutFragment) }.getOrNull()
+    return if (uri != null && !uri.host.isNullOrBlank()) {
+      val scheme = (uri.scheme ?: "https").lowercase(Locale.ROOT)
+      val host = uri.host.lowercase(Locale.ROOT)
+      val path = uri.rawPath.orEmpty()
+      val query = uri.rawQuery?.takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
+      "$scheme://$host$path$query"
+    } else {
+      withoutFragment
+    }
+  }
 
   fun rankAndDeduplicate(candidates: List<CoverCandidate>): List<CoverCandidate> {
     if (candidates.isEmpty()) return emptyList()
@@ -12,16 +75,110 @@ object CoverRanker {
         .mapNotNull { candidate ->
           val normalizedUrl = normalizeCoverUrl(candidate.imageUrl) ?: return@mapNotNull null
           if (isLikelyPlaceholder(normalizedUrl)) return@mapNotNull null
-          val scored = scoreCandidate(candidate.copy(imageUrl = normalizedUrl))
-          candidate.copy(imageUrl = normalizedUrl, score = scored)
+          val idKey = candidate.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(normalizedUrl)
+          val prepared = candidate.copy(imageUrl = normalizedUrl, identityKey = idKey)
+          val scored = scoreCandidate(prepared)
+          prepared.copy(score = scored)
         }
         .groupBy { it.imageUrl }
         .values
         .map { sameUrlGroup ->
-          sameUrlGroup.maxByOrNull { it.score }!!
+          val best = sameUrlGroup.maxByOrNull { it.score }!!
+          val mergedFallbacks =
+            (sameUrlGroup.flatMap { it.fallbackImageUrls })
+              .mapNotNull(::normalizeCoverUrl)
+              .filter { it != best.imageUrl }
+              .distinct()
+          best.copy(
+            matchesIsbn = sameUrlGroup.any { it.matchesIsbn },
+            matchesPublisherYear = sameUrlGroup.any { it.matchesPublisherYear },
+            matchesLanguage = sameUrlGroup.any { it.matchesLanguage },
+            isWorkFallback = sameUrlGroup.all { it.isWorkFallback },
+            fallbackImageUrls = mergedFallbacks,
+            visualQualityScore = sameUrlGroup.mapNotNull { it.visualQualityScore }.maxOrNull(),
+          )
         }
         .sortedByDescending { it.score }
     return filtered
+  }
+
+  /**
+   * Consolidates cover variants representing the same canonical image asset into a single gallery
+   * entry while preserving all variant URLs internally inside [CoverCandidate.fallbackImageUrls]
+   * so runtime image loading can still fall back gracefully.
+   */
+  fun consolidateForGallery(candidates: List<CoverCandidate>): List<CoverCandidate> {
+    val ranked = rankAndDeduplicate(candidates)
+    if (ranked.size <= 1) return ranked
+    return ranked
+      .groupBy { c -> c.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(c.imageUrl) }
+      .values
+      .map { assetGroup ->
+        if (assetGroup.size == 1) {
+          assetGroup.first()
+        } else {
+          val winner = assetGroup.maxByOrNull { it.score }!!
+          val allFallbacks =
+            (assetGroup.flatMap { listOf(it.imageUrl) + it.fallbackImageUrls })
+              .mapNotNull(::normalizeCoverUrl)
+              .filter { it != winner.imageUrl && !isLikelyPlaceholder(it) }
+              .distinct()
+              .take(6)
+          winner.copy(
+            matchesIsbn = assetGroup.any { it.matchesIsbn },
+            matchesPublisherYear = assetGroup.any { it.matchesPublisherYear },
+            matchesLanguage = assetGroup.any { it.matchesLanguage },
+            isWorkFallback = assetGroup.all { it.isWorkFallback },
+            fallbackImageUrls = allFallbacks,
+            visualQualityScore = assetGroup.mapNotNull { it.visualQualityScore }.maxOrNull(),
+          )
+        }
+      }
+      .sortedByDescending { it.score }
+  }
+
+  /**
+   * Ensures an expanded edition gallery inside a single work card never shows the exact same
+   * cover asset repeated across multiple editions (e.g. Open Library work-level cover_i fallbacks).
+   * Tries promoting a distinct non-colliding cover from the edition first; otherwise marks
+   * [SearchEditionCandidate.suppressDuplicateGalleryCover] so the tile renders its typographic
+   * cover instead of repeating identical artwork.
+   */
+  fun applyGalleryCoverHygieneToEditions(
+    editions: List<SearchEditionCandidate>,
+    initialSeenKeys: Set<String> = emptySet(),
+  ): List<SearchEditionCandidate> {
+    if (editions.isEmpty()) return editions
+    if (editions.size == 1 && initialSeenKeys.isEmpty()) return editions
+    val seenAssetKeys = HashSet<String>(initialSeenKeys)
+    return editions.map { edition ->
+      val covers = rankAndDeduplicate(edition.coverCandidates)
+      if (covers.isEmpty()) {
+        return@map edition.copy(suppressDuplicateGalleryCover = false)
+      }
+      val primary = covers.first()
+      val primaryKey = primary.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(primary.imageUrl)
+      if (primaryKey !in seenAssetKeys) {
+        seenAssetKeys.add(primaryKey)
+        edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = false)
+      } else {
+        val uniqueReplacement =
+          covers.firstOrNull { cand ->
+            val k = cand.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(cand.imageUrl)
+            k.isNotEmpty() && k !in seenAssetKeys
+          }
+        if (uniqueReplacement != null) {
+          val uKey =
+            uniqueReplacement.identityKey?.takeIf { it.isNotBlank() }
+              ?: coverIdentityKey(uniqueReplacement.imageUrl)
+          seenAssetKeys.add(uKey)
+          val reordered = listOf(uniqueReplacement) + covers.filter { it.imageUrl != uniqueReplacement.imageUrl }
+          edition.copy(coverCandidates = reordered, suppressDuplicateGalleryCover = false)
+        } else {
+          edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = true)
+        }
+      }
+    }
   }
 
   /**
@@ -349,6 +506,9 @@ object CoverRanker {
     if (!c.isSynthetic) {
       score += 16
     }
+    if (c.isWorkFallback) {
+      score -= 18
+    }
     val w = c.widthHint ?: 0
     val h = c.heightHint ?: 0
     if (w >= 800 || h >= 1200) {
@@ -372,10 +532,13 @@ object CoverRanker {
       "zoom=1" in lowerUrl -> score -= 6
       "zoom=5" in lowerUrl || "-s.jpg" in lowerUrl || "100x100bb" in lowerUrl -> score -= 18
     }
+    c.visualQualityScore?.let { q ->
+      score += ((q - 50) / 2)
+    }
     return score
   }
 
-  private fun normalizeCoverUrl(raw: String): String? {
+  internal fun normalizeCoverUrl(raw: String): String? {
     val trimmed = raw.trim()
     if (trimmed.isBlank()) return null
     val https =

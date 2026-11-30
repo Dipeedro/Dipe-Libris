@@ -650,16 +650,19 @@ class OpenLibraryAdapter(
             )
           val pubYear = ed.publishYear.firstOrNull { it in 1400..2100 } ?: doc.firstPublishYear?.takeIf { it in 1400..2100 }
           val covers = buildList {
-            (ed.coverId ?: doc.coverId)?.takeIf { it > 0 }?.let { cid ->
+            val hasEditionCover = (ed.coverId ?: 0L) > 0L
+            val resolvedCoverId = ed.coverId?.takeIf { it > 0 } ?: doc.coverId?.takeIf { it > 0 }
+            resolvedCoverId?.let { cid ->
               add(
                 CoverCandidate(
                   imageUrl = "https://covers.openlibrary.org/b/id/$cid-L.jpg?default=false",
                   source = source,
-                  matchesIsbn = isbn13 != null || isbn10 != null,
+                  matchesIsbn = hasEditionCover && (isbn13 != null || isbn10 != null),
                   matchesLanguage = langAssessment.normalizedCode != null,
-                  matchesPublisherYear = pub != null && pubYear != null,
+                  matchesPublisherYear = hasEditionCover && pub != null && pubYear != null,
                   widthHint = 333,
                   heightHint = 500,
+                  isWorkFallback = !hasEditionCover,
                 )
               )
             }
@@ -670,6 +673,7 @@ class OpenLibraryAdapter(
                   source = source,
                   matchesIsbn = true,
                   matchesLanguage = langAssessment.normalizedCode != null,
+                  matchesPublisherYear = pub != null && pubYear != null,
                   widthHint = 333,
                   heightHint = 500,
                 )

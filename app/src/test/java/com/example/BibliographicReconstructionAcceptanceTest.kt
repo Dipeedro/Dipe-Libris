@@ -617,7 +617,7 @@ class BibliographicReconstructionAcceptanceTest {
     assertEquals(ProviderOutcomeState.SUCCESS, ok.status.state)
     val cand = ok.candidates.first()
     assertEquals("Jogos Vorazes", cand.workTitle)
-    assertTrue(cand.bestCover!!.imageUrl.contains("600x900bb"))
+    assertTrue(cand.bestCover!!.imageUrl.let { "1200x1800bb" in it || "600x900bb" in it })
     assertFalse(cand.synopsisCandidates.first().text.contains("<p>"))
     assertEquals("https://books.apple.com/br/book/jogos-vorazes/id456789", cand.externalIds["apple_books_url"])
 

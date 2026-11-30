@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.core.bibliographic.cover.CoverIntelligenceEngine
+import com.example.core.bibliographic.domain.CoverRanker
 import com.example.core.bibliographic.domain.GenreSuggester
 import com.example.core.data.local.media.CoverStorageManager
 import com.example.core.data.local.preferences.PreferencesRepository
@@ -24,6 +26,7 @@ import com.example.core.model.EditionFormat
 import com.example.core.model.Genre
 import com.example.core.model.ReadingStatus
 import com.example.core.model.SynopsisCandidate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -111,6 +114,7 @@ class BookReviewViewModel(
   private val coverStorageManager: CoverStorageManager,
   private val preferencesRepository: PreferencesRepository,
   draftStore: BibliographicDraftStore,
+  private val coverIntelligenceEngine: CoverIntelligenceEngine? = null,
 ) : ViewModel() {
 
   private var nextContributorKey = 10
@@ -152,6 +156,32 @@ class BookReviewViewModel(
             draftState.value.copy(
               language = if (langTag.startsWith("pt")) "pt" else "en",
             )
+        }
+      }
+    }
+
+    if (coverIntelligenceEngine != null && draftState.value.coverCandidates.isNotEmpty()) {
+      viewModelScope.launch {
+        try {
+          val initialCandidates = draftState.value.coverCandidates
+          val refinedCovers = coverIntelligenceEngine.analyzeAndDeduplicateGallery(initialCandidates)
+          val current = draftState.value
+          if (!current.isCoverCustomized && current.selectedLocalCoverUri == null) {
+            val newBest = refinedCovers.maxByOrNull { it.score }
+            draftState.value =
+              current.copy(
+                coverCandidates = refinedCovers,
+                selectedRemoteCoverUrl = newBest?.imageUrl,
+                coverSource = newBest?.source?.name,
+                useTypographicCover = newBest == null,
+              )
+          } else {
+            draftState.value = current.copy(coverCandidates = refinedCovers)
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Keep Level-1 consolidated cover candidates if offline or unexpected image failure
         }
       }
     }
@@ -518,8 +548,20 @@ class BookReviewViewModel(
             selectedRemoteCoverUrl =
               if (state.useTypographicCover) null else state.selectedRemoteCoverUrl,
             fallbackRemoteCoverUrls =
-              if (state.useTypographicCover || state.isCoverCustomized) emptyList()
-              else state.coverCandidates.map { it.imageUrl }.filter { it != state.selectedRemoteCoverUrl },
+              when {
+                state.useTypographicCover -> emptyList()
+                state.isCoverCustomized ->
+                  state.coverCandidates
+                    .firstOrNull { it.imageUrl == state.selectedRemoteCoverUrl }
+                    ?.fallbackImageUrls
+                    ?.filter { it != state.selectedRemoteCoverUrl }
+                    .orEmpty()
+                else ->
+                  state.coverCandidates
+                    .flatMap { listOf(it.imageUrl) + it.fallbackImageUrls }
+                    .distinct()
+                    .filter { it != state.selectedRemoteCoverUrl }
+              },
             selectedLocalCoverUri = importedLocalCoverPath,
             coverSource = state.coverSource,
             isCoverCustomized = state.isCoverCustomized,
@@ -570,7 +612,8 @@ internal fun buildInitialReviewState(payload: ReviewDraftPayload): BookReviewUiS
       } else {
         listOf(EditableContributorRow(1, "", ContributorRole.AUTHOR))
       }
-    val bestCover = candidate.bestCover
+    val dedupedCovers = CoverRanker.consolidateForGallery(candidate.coverCandidates)
+    val bestCover = dedupedCovers.maxByOrNull { it.score }
     val bestSynopsis = candidate.bestSynopsis
     val extIdsJson =
       candidate.externalIds.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) }
@@ -594,7 +637,7 @@ internal fun buildInitialReviewState(payload: ReviewDraftPayload): BookReviewUiS
       subtitle = candidate.subtitle.orEmpty(),
       originalTitle = resolvedOriginalTitle,
       contributors = contribRows,
-      coverCandidates = candidate.coverCandidates,
+      coverCandidates = dedupedCovers,
       selectedRemoteCoverUrl = bestCover?.imageUrl,
       coverSource = bestCover?.source?.name,
       useTypographicCover = bestCover == null,

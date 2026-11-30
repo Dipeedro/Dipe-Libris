@@ -3,6 +3,7 @@ package com.example.feature.library
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.bibliographic.cover.CoverIntelligenceEngine
 import com.example.core.bibliographic.domain.HybridSearchOrchestrator
 import com.example.core.bibliographic.domain.SearchActivityCoordinator
 import com.example.core.data.local.preferences.PreferencesRepository
@@ -63,6 +64,7 @@ class BookSearchViewModel(
   private val preferencesRepository: PreferencesRepository,
   private val draftStore: BibliographicDraftStore,
   private val searchActivityCoordinator: SearchActivityCoordinator? = null,
+  private val coverIntelligenceEngine: CoverIntelligenceEngine? = null,
 ) : ViewModel() {
 
   private val query = MutableStateFlow(initialQuery?.trim().orEmpty())
@@ -88,6 +90,8 @@ class BookSearchViewModel(
   private var searchJob: Job? = null
   private var paginationJob: Job? = null
   private var userToggledGroupInCurrentSearch: Boolean = false
+  private val activeCoverRefinements = mutableMapOf<String, Job>()
+  private val refinedGroupCoverSignatures = mutableMapOf<String, String>()
 
   private val editionExpansionState =
     combine(
@@ -244,6 +248,7 @@ class BookSearchViewModel(
     val activeGeneration = searchGenerationId.incrementAndGet()
     searchJob?.cancel()
     paginationJob?.cancel()
+    cancelCoverRefinements()
     isLoadingMoreResults.value = false
     userToggledGroupInCurrentSearch = false
     expandedGroupIds.value = emptySet()
@@ -286,7 +291,9 @@ class BookSearchViewModel(
                     .ifEmpty { partialOrFinal.secondaryWorkGroups }
                     .ifEmpty { partialOrFinal.derivativeWorkGroups }
                 if (allVisible.size == 1 || partialOrFinal.isIsbnQuery) {
-                  expandedGroupIds.value = allVisible.take(1).map { it.groupId }.toSet()
+                  val autoExpanded = allVisible.take(1).map { it.groupId }.toSet()
+                  expandedGroupIds.value = autoExpanded
+                  autoExpanded.forEach(::scheduleGalleryCoverRefinementIfNeeded)
                 }
               }
               isSearching.value = partialOrFinal.isPartialResult
@@ -367,10 +374,16 @@ class BookSearchViewModel(
 
   fun toggleGroupExpanded(groupId: String) {
     userToggledGroupInCurrentSearch = true
+    val willExpand = groupId !in expandedGroupIds.value
     expandedGroupIds.value =
       expandedGroupIds.value.let { current ->
         if (groupId in current) current - groupId else current + groupId
       }
+    if (willExpand) {
+      scheduleGalleryCoverRefinementIfNeeded(groupId)
+    } else {
+      activeCoverRefinements.remove(groupId)?.cancel()
+    }
   }
 
   fun toggleGroupSecondaryEditionsExpanded(groupId: String) {
@@ -429,6 +442,9 @@ class BookSearchViewModel(
             secondaryWorkGroups = updatedSecondary,
             derivativeWorkGroups = updatedDerivative,
           )
+        if (group.groupId in expandedGroupIds.value) {
+          scheduleGalleryCoverRefinementIfNeeded(group.groupId)
+        }
       } catch (ce: CancellationException) {
         throw ce
       } catch (_: Exception) {
@@ -437,6 +453,59 @@ class BookSearchViewModel(
         loadingMoreEditions.value = loadingMoreEditions.value - group.groupId
       }
     }
+  }
+
+  private fun scheduleGalleryCoverRefinementIfNeeded(groupId: String) {
+    val engine = coverIntelligenceEngine ?: return
+    val resp = response.value ?: return
+    val group =
+      (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
+        .firstOrNull { it.groupId == groupId }
+        ?: return
+    if (group.editions.isEmpty()) return
+
+    val signature = buildGalleryCoverSignature(group)
+    if (refinedGroupCoverSignatures[groupId] == signature) return
+
+    val activeGeneration = searchGenerationId.get()
+    activeCoverRefinements.remove(groupId)?.cancel()
+    activeCoverRefinements[groupId] =
+      viewModelScope.launch {
+        try {
+          val refinedGroup = engine.refineWorkGroupGalleryCovers(group)
+          if (searchGenerationId.get() != activeGeneration) return@launch
+          refinedGroupCoverSignatures[groupId] = buildGalleryCoverSignature(refinedGroup)
+          val latestResp = response.value ?: return@launch
+          response.value =
+            latestResp.copy(
+              workGroups = latestResp.workGroups.map { if (it.groupId == groupId) refinedGroup else it },
+              secondaryWorkGroups = latestResp.secondaryWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
+              derivativeWorkGroups = latestResp.derivativeWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
+            )
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          // Preserve existing Level-1 covers if visual refinement fails
+        } finally {
+          activeCoverRefinements.remove(groupId)
+        }
+      }
+  }
+
+  private fun buildGalleryCoverSignature(group: SearchWorkGroup): String =
+    group.editions.take(8).joinToString("|") { ed ->
+      "${ed.candidateId}:${ed.bestCover?.imageUrl.orEmpty()}:${ed.suppressDuplicateGalleryCover}"
+    }
+
+  private fun cancelCoverRefinements() {
+    activeCoverRefinements.values.forEach { it.cancel() }
+    activeCoverRefinements.clear()
+    refinedGroupCoverSignatures.clear()
+  }
+
+  override fun onCleared() {
+    cancelCoverRefinements()
+    super.onCleared()
   }
 
   companion object {

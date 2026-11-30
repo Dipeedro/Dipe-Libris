@@ -23,6 +23,11 @@ data class CoverCandidate(
   val widthHint: Int? = null,
   val heightHint: Int? = null,
   val isSynthetic: Boolean = false,
+  val isWorkFallback: Boolean = false,
+  val fallbackImageUrls: List<String> = emptyList(),
+  val identityKey: String? = null,
+  val perceptualHashHex: String? = null,
+  val visualQualityScore: Int? = null,
 )
 
 @Immutable
@@ -72,6 +77,7 @@ data class SearchEditionCandidate(
   val workReadingLogCount: Int = 0,
   val workRatingsCount: Int = 0,
   val availableWorkLanguages: List<String> = emptyList(),
+  val suppressDuplicateGalleryCover: Boolean = false,
 ) {
   val bestIsbn: String?
     get() = isbn13 ?: isbn10
@@ -80,7 +86,11 @@ data class SearchEditionCandidate(
     get() = coverCandidates.maxByOrNull { it.score }
 
   val orderedCoverUrls: List<String>
-    get() = coverCandidates.sortedByDescending { it.score }.map { it.imageUrl }.distinct()
+    get() =
+      coverCandidates
+        .sortedByDescending { it.score }
+        .flatMap { listOf(it.imageUrl) + it.fallbackImageUrls }
+        .distinct()
 
   val bestSynopsis: SynopsisCandidate?
     get() = synopsisCandidates.maxByOrNull { it.score }

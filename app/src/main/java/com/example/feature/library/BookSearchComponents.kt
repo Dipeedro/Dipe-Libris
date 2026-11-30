@@ -1068,8 +1068,12 @@ private fun SearchEditionGalleryTile(
   }
 
   val compactEditionCovers =
-    remember(edition.candidateId, edition.orderedCoverUrls) {
-      CoverRanker.selectForDisplaySize(edition.orderedCoverUrls, maxWidthDp = 120)
+    remember(edition.candidateId, edition.orderedCoverUrls, edition.suppressDuplicateGalleryCover) {
+      if (edition.suppressDuplicateGalleryCover) {
+        emptyList()
+      } else {
+        CoverRanker.selectForDisplaySize(edition.orderedCoverUrls, maxWidthDp = 120)
+      }
     }
   val thicknessSpec =
     remember(edition.totalPages) { calculateBookThicknessSpec(edition.totalPages) }

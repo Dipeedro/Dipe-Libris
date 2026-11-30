@@ -44,17 +44,22 @@ object CoverPlaceholderDetector {
   ): Boolean {
     if (!isValidImageContentType(contentType)) return true
     if (bytes.size < MIN_VALID_BYTES) return true
-    if (isGoogleHdProbeUrl(url) && bytes.size <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES) return true
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth < MIN_VALID_DIMENSION_PX || bounds.outHeight < MIN_VALID_DIMENSION_PX) {
       return true
     }
+    if (isGoogleHdProbeUrl(url) &&
+      bytes.size <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES &&
+      (bounds.outWidth < 200 || bounds.outHeight < 250)
+    ) {
+      return true
+    }
 
     if (!isGoogleBooksHost(url)) return false
 
-    val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, targetMaxDim = 96)
+    val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, targetMaxDim = 160)
     val opts = BitmapFactory.Options().apply {
       inSampleSize = sampleSize
       inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -76,17 +81,22 @@ object CoverPlaceholderDetector {
     if (!file.exists()) return true
     val length = file.length()
     if (length < MIN_VALID_BYTES) return true
-    if (isGoogleHdProbeUrl(url) && length <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES) return true
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     if (bounds.outWidth < MIN_VALID_DIMENSION_PX || bounds.outHeight < MIN_VALID_DIMENSION_PX) {
       return true
     }
+    if (isGoogleHdProbeUrl(url) &&
+      length <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES &&
+      (bounds.outWidth < 200 || bounds.outHeight < 250)
+    ) {
+      return true
+    }
 
     if (!isGoogleBooksHost(url)) return false
 
-    val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, targetMaxDim = 96)
+    val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, targetMaxDim = 160)
     val opts = BitmapFactory.Options().apply {
       inSampleSize = sampleSize
       inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -151,8 +161,10 @@ object CoverPlaceholderDetector {
     val stepY = max(1, h / 72)
 
     var total = 0
+    var opaqueTotal = 0
     var achromatic = 0
     var lightBg = 0
+    var opaqueLight = 0
     var veryDark = 0
 
     var borderTotal = 0
@@ -197,6 +209,10 @@ object CoverPlaceholderDetector {
         val isMedGray = isAchromatic && lum in 75..204
 
         total++
+        if (alpha >= 24) {
+          opaqueTotal++
+          if (isLight) opaqueLight++
+        }
         if (isAchromatic) achromatic++
         if (isLight) lightBg++
         if (lum < 65 && alpha >= 24) veryDark++
@@ -219,20 +235,30 @@ object CoverPlaceholderDetector {
     }
 
     if (total == 0) return true
+    if (opaqueTotal == 0) return false
 
     val achromaticRatio = achromatic.toFloat() / total
     val lightRatio = lightBg.toFloat() / total
+    val opaqueLightRatio = opaqueLight.toFloat() / total
     val veryDarkRatio = veryDark.toFloat() / total
     val borderLightRatio = if (borderTotal > 0) borderLight.toFloat() / borderTotal else 1f
     val topBottomLightRatio = if (topBottomTotal > 0) topBottomLight.toFloat() / topBottomTotal else 1f
     val centerMedGrayRatio = if (centerTotal > 0) centerMediumGray.toFloat() / centerTotal else 0f
+
+    val hasGoogleCenterBox = centerMedGrayRatio in 0.004f..0.35f
+    val isUniformLightBlankCard =
+      opaqueLightRatio >= 0.80f &&
+        lightRatio >= 0.95f &&
+        borderLightRatio >= 0.94f &&
+        topBottomLightRatio >= 0.94f &&
+        veryDarkRatio <= 0.01f
 
     return achromaticRatio >= 0.96f &&
       lightRatio >= 0.72f &&
       borderLightRatio >= 0.88f &&
       topBottomLightRatio >= 0.90f &&
       veryDarkRatio <= 0.06f &&
-      centerMedGrayRatio in 0.01f..0.35f
+      (hasGoogleCenterBox || isUniformLightBlankCard)
   }
 
   private fun computeSampleSize(width: Int, height: Int, targetMaxDim: Int): Int {

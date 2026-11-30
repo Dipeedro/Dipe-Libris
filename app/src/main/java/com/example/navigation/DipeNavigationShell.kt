@@ -379,6 +379,7 @@ fun DipeNavigationShell(
                         preferencesRepository = it.preferencesRepository,
                         draftStore = it.bibliographicDraftStore,
                         searchActivityCoordinator = it.searchActivityCoordinator,
+                        coverIntelligenceEngine = it.coverIntelligenceEngine,
                       )
                     }
                 )
@@ -468,6 +469,7 @@ fun DipeNavigationShell(
                         coverStorageManager = it.coverStorageManager,
                         preferencesRepository = it.preferencesRepository,
                         draftStore = it.bibliographicDraftStore,
+                        coverIntelligenceEngine = it.coverIntelligenceEngine,
                       )
                     }
                 )

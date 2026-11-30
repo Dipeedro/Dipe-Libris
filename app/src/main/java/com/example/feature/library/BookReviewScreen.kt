@@ -280,11 +280,21 @@ fun BookReviewScreen(
               horizontalArrangement = Arrangement.spacedBy(DipeSpacing.md),
               verticalAlignment = Alignment.CenterVertically,
             ) {
+              val selectedFallbackUrls =
+                if (uiState.selectedLocalCoverUri == null && !uiState.selectedRemoteCoverUrl.isNullOrBlank()) {
+                  uiState.coverCandidates
+                    .firstOrNull { it.imageUrl == uiState.selectedRemoteCoverUrl }
+                    ?.fallbackImageUrls
+                    .orEmpty()
+                } else {
+                  emptyList()
+                }
               BookCoverArtwork(
                 title = uiState.title.ifBlank { "Dipe Libris" },
                 author = uiState.contributors.firstOrNull()?.name.orEmpty(),
                 isFavorite = false,
                 coverUri = previewCoverUri,
+                fallbackCoverUris = selectedFallbackUrls,
                 compact = previewCoverUri == null,
                 elevated = true,
                 modifier = Modifier.width(84.dp),
@@ -361,6 +371,7 @@ fun BookReviewScreen(
                         author = "",
                         isFavorite = false,
                         coverUri = candidate.imageUrl,
+                        fallbackCoverUris = candidate.fallbackImageUrls,
                         compact = true,
                         modifier = Modifier.width(58.dp),
                       )

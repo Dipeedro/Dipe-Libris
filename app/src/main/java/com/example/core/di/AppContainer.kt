@@ -1,6 +1,7 @@
 package com.example.core.di
 
 import android.content.Context
+import com.example.core.bibliographic.cover.CoverIntelligenceEngine
 import com.example.core.bibliographic.domain.HybridSearchOrchestrator
 import com.example.core.bibliographic.domain.SearchActivityCoordinator
 import com.example.core.bibliographic.network.AndroidConnectivityChecker
@@ -41,6 +42,7 @@ interface AppContainer {
   val bibliographicDraftStore: BibliographicDraftStore
   val searchActivityCoordinator: SearchActivityCoordinator? get() = null
   val coverUpgradeCoordinator: CoverUpgradeCoordinator? get() = null
+  val coverIntelligenceEngine: CoverIntelligenceEngine? get() = null
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -53,6 +55,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
   override val searchActivityCoordinator: SearchActivityCoordinator by lazy {
     SearchActivityCoordinator()
+  }
+
+  override val coverIntelligenceEngine: CoverIntelligenceEngine by lazy {
+    CoverIntelligenceEngine(cacheDir = appContext.cacheDir)
   }
 
   override val preferencesRepository: PreferencesRepository by lazy {

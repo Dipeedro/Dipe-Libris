@@ -1028,22 +1028,23 @@ private fun LibraryPortraitHeader(
             Spacer(modifier = Modifier.size(48.dp))
           }
 
-          Box(
-            modifier =
-              Modifier.align(Alignment.CenterEnd)
-                .graphicsLayer {
-                  alpha = collapseFraction
-                  val s = 0.72f + (0.28f * collapseFraction)
-                  scaleX = s
-                  scaleY = s
-                },
-          ) {
-            LibraryCompactAddButton(
-              onClick = {
-                if (collapseFraction >= 0.15f) onOpenAddBook()
-              },
-              testTag = "library_compact_add_book_button",
-            )
+          if (collapseFraction > 0.02f) {
+            Box(
+              modifier =
+                Modifier.align(Alignment.CenterEnd)
+                  .graphicsLayer {
+                    alpha = collapseFraction
+                    val s = 0.72f + (0.28f * collapseFraction)
+                    scaleX = s
+                    scaleY = s
+                  },
+            ) {
+              LibraryCompactAddButton(
+                onClick = onOpenAddBook,
+                testTag = "library_compact_add_book_button",
+                clickable = collapseFraction >= 0.15f,
+              )
+            }
           }
         }
 
@@ -1377,22 +1378,42 @@ private fun LibraryFiltersTrigger(
 private fun LibraryCompactAddButton(
   onClick: () -> Unit,
   testTag: String,
+  clickable: Boolean = true,
 ) {
-  Surface(
-    onClick = onClick,
-    shape = CircleShape,
-    color = MaterialTheme.colorScheme.secondary,
-    contentColor = MaterialTheme.colorScheme.onSecondary,
-    modifier =
-      Modifier.size(48.dp)
-        .testTag(testTag),
-  ) {
-    Box(contentAlignment = Alignment.Center) {
-      Icon(
-        imageVector = Icons.Outlined.Add,
-        contentDescription = stringResource(R.string.library_add_book),
-        modifier = Modifier.size(20.dp),
-      )
+  if (clickable) {
+    Surface(
+      onClick = onClick,
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.secondary,
+      contentColor = MaterialTheme.colorScheme.onSecondary,
+      modifier =
+        Modifier.size(48.dp)
+          .testTag(testTag),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Outlined.Add,
+          contentDescription = stringResource(R.string.library_add_book),
+          modifier = Modifier.size(20.dp),
+        )
+      }
+    }
+  } else {
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.secondary,
+      contentColor = MaterialTheme.colorScheme.onSecondary,
+      modifier =
+        Modifier.size(48.dp)
+          .testTag(testTag),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Outlined.Add,
+          contentDescription = stringResource(R.string.library_add_book),
+          modifier = Modifier.size(20.dp),
+        )
+      }
     }
   }
 }

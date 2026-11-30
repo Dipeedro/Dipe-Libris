@@ -36,7 +36,8 @@ class DipeLibrisAppTest {
   @Test
   fun navigateBetweenAllMainAreasAndSettings() {
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("nav_tab_library")).fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodes(hasTestTag("nav_tab_library")).fetchSemanticsNodes().isNotEmpty() &&
+        composeTestRule.onAllNodes(hasTestTag("home_lazy_column")).fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule.waitForIdle()
 

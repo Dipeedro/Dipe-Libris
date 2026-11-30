@@ -12,7 +12,6 @@ import com.example.core.model.TitleBundleKind
 import com.example.core.model.TitleStructure
 import java.security.MessageDigest
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.ln
 
 data class GroupedSearchOutcome(
@@ -183,67 +182,108 @@ object WorkGroupingEngine {
     preferredLanguage: String?,
   ): List<EvaluatedCandidate> {
     if (items.isEmpty()) return emptyList()
+    val (bridgeItems, realItems) = items.partition { it.candidate.candidateId.startsWith("wd_bridge_") }
+    if (realItems.isEmpty()) return bridgeItems
+
     val mergedEditions = mutableListOf<EvaluatedCandidate>()
-    val isbn13Index = HashMap<String, Int>()
-    val isbn10Index = HashMap<String, Int>()
-    val extIdIndex = HashMap<String, Int>()
-    val noIsbnBuckets = HashMap<String, MutableList<Int>>()
+    val isbn13Index = HashMap<String, MutableList<Int>>()
+    val isbn10Index = HashMap<String, MutableList<Int>>()
+    val extIdIndex = HashMap<String, MutableList<Int>>()
+    val titleIndex = HashMap<String, MutableList<Int>>()
+    val sourceEditionKeys = listOf("openlibrary_edition", "google_books_id", "apple_books_track_id")
 
-    for (item in items) {
+    fun indexCandidate(idx: Int, cand: SearchEditionCandidate, struct: TitleStructure) {
+      val canonicalIsbn = EditionIdentityEngine.resolveCanonicalIsbnPair(cand)
+      canonicalIsbn.isbn13?.let { isbn13Index.getOrPut(it) { mutableListOf() }.addDistinct(idx) }
+      canonicalIsbn.isbn10?.let { isbn10Index.getOrPut(it) { mutableListOf() }.addDistinct(idx) }
+      for (idKey in sourceEditionKeys) {
+        val extVal = cand.externalIds[idKey]?.takeIf { it.isNotBlank() } ?: continue
+        extIdIndex.getOrPut("$idKey:$extVal") { mutableListOf() }.addDistinct(idx)
+      }
+      extractComparisonTitleKeys(cand, struct).forEach { tk ->
+        titleIndex.getOrPut(tk) { mutableListOf() }.addDistinct(idx)
+      }
+    }
+
+    for (item in realItems) {
       val cand = item.candidate
-      var matchIdx = -1
-      if (cand.isbn13 != null) {
-        matchIdx = isbn13Index[cand.isbn13] ?: -1
+      val candidateIndices = linkedSetOf<Int>()
+      val canonicalIsbn = EditionIdentityEngine.resolveCanonicalIsbnPair(cand)
+      canonicalIsbn.isbn13?.let { isbn13Index[it]?.let(candidateIndices::addAll) }
+      canonicalIsbn.isbn10?.let { isbn10Index[it]?.let(candidateIndices::addAll) }
+      for (idKey in sourceEditionKeys) {
+        val extVal = cand.externalIds[idKey]?.takeIf { it.isNotBlank() } ?: continue
+        extIdIndex["$idKey:$extVal"]?.let(candidateIndices::addAll)
       }
-      if (matchIdx < 0 && cand.isbn10 != null) {
-        matchIdx = isbn10Index[cand.isbn10] ?: -1
+      extractComparisonTitleKeys(cand, item.titleStructure).forEach { tk ->
+        titleIndex[tk]?.let(candidateIndices::addAll)
       }
-      if (matchIdx < 0) {
-        for (idKey in listOf("openlibrary_edition", "google_books_id", "apple_books_track_id")) {
-          val extVal = cand.externalIds[idKey] ?: continue
-          val hit = extIdIndex["$idKey:$extVal"]
-          if (hit != null) {
-            matchIdx = hit
-            break
-          }
-        }
-      }
-      if (matchIdx < 0 && cand.isbn13 == null && cand.isbn10 == null && cand.publicationYear != null && !cand.publisher.isNullOrBlank()) {
-        val bucketKey = "${item.titleStructure.coreNormalized}|${cand.publicationYear}"
-        val bucket = noIsbnBuckets[bucketKey]
-        if (bucket != null) {
-          matchIdx = bucket.firstOrNull { idx -> isSameEditionWithoutIsbn(mergedEditions[idx].candidate, cand) } ?: -1
+
+      var bestIdx = -1
+      var bestScore = -1
+      for (idx in candidateIndices) {
+        val existing = mergedEditions[idx]
+        val assessment =
+          EditionIdentityEngine.assessMatch(
+            a = existing.candidate,
+            b = cand,
+            structA = existing.titleStructure,
+            structB = item.titleStructure,
+          )
+        if (assessment.shouldMerge && assessment.confidenceScore > bestScore) {
+          bestScore = assessment.confidenceScore
+          bestIdx = idx
         }
       }
 
-      if (matchIdx >= 0) {
-        val prev = mergedEditions[matchIdx]
-        val mergedCand = mergeEditions(prev.candidate, cand, preferredLanguage)
+      if (bestIdx >= 0) {
+        val prev = mergedEditions[bestIdx]
+        val mergedCand =
+          EditionIdentityEngine.consolidateEditions(
+            a = prev.candidate,
+            b = cand,
+            preferredLanguage = preferredLanguage,
+            reliabilityScorer = ::computeEditionReliability,
+            languageResolver = { p, s, pref ->
+              val d = resolveMergedLanguage(p, s, pref)
+              EditionIdentityEngine.ConsolidatedLanguage(
+                language = d.language,
+                canonicalTag = d.canonicalTag,
+                tierRank = d.tierRank,
+                confidenceName = d.confidenceName,
+                hasConflict = d.hasConflict,
+              )
+            },
+            localizedTitleChecker = ::looksPortugueseLike,
+          )
         val mergedEval = combineEvaluations(prev.evaluation, item.evaluation)
         val mergedStruct =
           if (prev.evaluation.matchTier.rank <= item.evaluation.matchTier.rank) prev.titleStructure else item.titleStructure
-        mergedEditions[matchIdx] = EvaluatedCandidate(mergedCand, mergedEval, mergedStruct)
-        mergedCand.isbn13?.let { isbn13Index.putIfAbsent(it, matchIdx) }
-        mergedCand.isbn10?.let { isbn10Index.putIfAbsent(it, matchIdx) }
-        for (idKey in listOf("openlibrary_edition", "google_books_id", "apple_books_track_id")) {
-          mergedCand.externalIds[idKey]?.let { extIdIndex.putIfAbsent("$idKey:$it", matchIdx) }
-        }
+        mergedEditions[bestIdx] = EvaluatedCandidate(mergedCand, mergedEval, mergedStruct)
+        indexCandidate(bestIdx, mergedCand, mergedStruct)
       } else {
         val newIdx = mergedEditions.size
         mergedEditions.add(item)
-        cand.isbn13?.let { isbn13Index[it] = newIdx }
-        cand.isbn10?.let { isbn10Index[it] = newIdx }
-        for (idKey in listOf("openlibrary_edition", "google_books_id", "apple_books_track_id")) {
-          cand.externalIds[idKey]?.let { extIdIndex["$idKey:$it"] = newIdx }
-        }
-        if (cand.isbn13 == null && cand.isbn10 == null && cand.publicationYear != null && !cand.publisher.isNullOrBlank()) {
-          val bucketKey = "${item.titleStructure.coreNormalized}|${cand.publicationYear}"
-          noIsbnBuckets.getOrPut(bucketKey) { mutableListOf() }.add(newIdx)
-        }
+        indexCandidate(newIdx, cand, item.titleStructure)
       }
     }
-    return mergedEditions
+    return mergedEditions + bridgeItems
   }
+
+  private fun extractComparisonTitleKeys(cand: SearchEditionCandidate, struct: TitleStructure): Set<String> =
+    buildSet {
+      EditionIdentityEngine.normalizeComparisonText(struct.coreNormalized).takeIf { it.isNotBlank() }?.let(::add)
+      EditionIdentityEngine.normalizeComparisonText(struct.baseNormalizedWithArticle).takeIf { it.isNotBlank() }?.let(::add)
+      cand.editionTitle?.let {
+        EditionIdentityEngine.normalizeComparisonText(it.substringBefore(':').substringBefore('('))
+      }?.takeIf { it.isNotBlank() }?.let(::add)
+      cand.originalTitle?.let {
+        EditionIdentityEngine.normalizeComparisonText(it.substringBefore(':').substringBefore('('))
+      }?.takeIf { it.isNotBlank() }?.let(::add)
+      EditionIdentityEngine.normalizeComparisonText(
+        cand.workTitle.substringBefore(':').substringBefore('(')
+      ).takeIf { it.isNotBlank() }?.let(::add)
+    }
 
   private fun buildAndRankWorkBuckets(
     items: List<EvaluatedCandidate>,
@@ -352,20 +392,22 @@ object WorkGroupingEngine {
           }
         val originalTitle = pickOriginalTitle(allBucketEditions, canonicalTitle)
         val enrichedEditions =
-          if (originalTitle != null) {
-            val origNorm = BibliographicMath.normalizeBaseTitle(originalTitle)
-            sortedEditions.map { ed ->
-              val edTitleNorm =
-                BibliographicMath.normalizeBaseTitle(ed.editionTitle?.takeIf { it.isNotBlank() } ?: ed.workTitle)
-              if (ed.originalTitle.isNullOrBlank() && origNorm != edTitleNorm) {
-                ed.copy(originalTitle = originalTitle)
-              } else {
-                ed
+          CoverRanker.applyGalleryCoverHygieneToEditions(
+            if (originalTitle != null) {
+              val origNorm = BibliographicMath.normalizeBaseTitle(originalTitle)
+              sortedEditions.map { ed ->
+                val edTitleNorm =
+                  BibliographicMath.normalizeBaseTitle(ed.editionTitle?.takeIf { it.isNotBlank() } ?: ed.workTitle)
+                if (ed.originalTitle.isNullOrBlank() && origNorm != edTitleNorm) {
+                  ed.copy(originalTitle = originalTitle)
+                } else {
+                  ed
+                }
               }
+            } else {
+              sortedEditions
             }
-          } else {
-            sortedEditions
-          }
+          )
         val externalWorkKey =
           enrichedEditions.firstNotNullOfOrNull { it.externalWorkKey }
             ?: allBucketEditions.firstNotNullOfOrNull { it.externalWorkKey }
@@ -579,115 +621,6 @@ object WorkGroupingEngine {
     val shortHex = digest.take(8).joinToString("") { "%02x".format(it) }
     val cleanSlug = BibliographicMath.normalizeTitleCore(canonicalTitle).replace(' ', '_').take(24)
     return "wg_${cleanSlug}_$shortHex"
-  }
-
-  private fun isSameEditionWithoutIsbn(a: SearchEditionCandidate, b: SearchEditionCandidate): Boolean {
-    if (a.publisher.isNullOrBlank() || b.publisher.isNullOrBlank()) return false
-    if (a.publicationYear == null || b.publicationYear == null || a.publicationYear != b.publicationYear) {
-      return false
-    }
-    if (a.totalPages != null && b.totalPages != null) {
-      val maxP = maxOf(a.totalPages, b.totalPages).toFloat()
-      if (maxP > 0f && abs(a.totalPages - b.totalPages).toFloat() / maxP > 0.08f) return false
-    }
-    val pubSim = BibliographicMath.tokenSimilarity(a.publisher, b.publisher)
-    val titleSim =
-      BibliographicMath.tokenSimilarity(
-        BibliographicMath.normalizeBaseTitle(a.editionTitle ?: a.workTitle),
-        BibliographicMath.normalizeBaseTitle(b.editionTitle ?: b.workTitle),
-      )
-    val sameLang = (a.canonicalLanguageTag ?: a.language) == (b.canonicalLanguageTag ?: b.language)
-    return pubSim >= 0.85f && titleSim >= 0.90f && sameLang
-  }
-
-  private fun mergeEditions(
-    a: SearchEditionCandidate,
-    b: SearchEditionCandidate,
-    preferredLanguage: String?,
-  ): SearchEditionCandidate {
-    val primary = if (a.reliabilityScore >= b.reliabilityScore) a else b
-    val secondary = if (primary === a) b else a
-
-    val mergedContributors =
-      (primary.contributors + secondary.contributors).distinctBy {
-        "${BibliographicMath.normalizeText(it.name)}_${it.role}"
-      }
-    val mergedCovers = CoverRanker.rankAndDeduplicate(primary.coverCandidates + secondary.coverCandidates)
-    val langDecision = resolveMergedLanguage(primary, secondary, preferredLanguage)
-    val mergedLanguage = langDecision.language
-    val mergedSynopses =
-      SynopsisSelector.rankAndDeduplicate(
-        primary.synopsisCandidates + secondary.synopsisCandidates,
-        preferredLanguage,
-        mergedLanguage,
-      )
-    val mergedSources = (primary.sources + secondary.sources).distinct()
-    val mergedExternalIds = secondary.externalIds + primary.externalIds
-    val mergedCategories = (primary.categories + secondary.categories).distinct()
-    val mergedWorkLangs = (primary.availableWorkLanguages + secondary.availableWorkLanguages).distinct()
-
-    val primaryEdTitle = primary.editionTitle?.takeIf { it.isNotBlank() }
-    val secondaryEdTitle = secondary.editionTitle?.takeIf { it.isNotBlank() } ?: secondary.workTitle
-    val primaryLooksLocalized =
-      mergedLanguage == "pt" &&
-        (looksPortugueseLike(primaryEdTitle ?: primary.workTitle) || primary.language == "pt")
-    val secondaryLooksLocalized =
-      mergedLanguage == "pt" &&
-        (looksPortugueseLike(secondaryEdTitle) || secondary.language == "pt")
-    val resolvedEditionTitle =
-      when {
-        primaryEdTitle != null && (!secondaryLooksLocalized || primaryLooksLocalized) -> primaryEdTitle
-        secondaryLooksLocalized && !primaryLooksLocalized -> secondaryEdTitle
-        else -> primaryEdTitle ?: secondary.editionTitle
-      }
-    val resolvedEditionNorm = resolvedEditionTitle?.let { BibliographicMath.normalizeBaseTitle(it) }
-    val resolvedOriginalTitle =
-      primary.originalTitle?.takeIf {
-        resolvedEditionNorm == null || BibliographicMath.normalizeBaseTitle(it) != resolvedEditionNorm
-      }
-        ?: secondary.originalTitle?.takeIf {
-          resolvedEditionNorm == null || BibliographicMath.normalizeBaseTitle(it) != resolvedEditionNorm
-        }
-        ?: primary.workTitle.takeIf { w ->
-          resolvedEditionNorm != null && BibliographicMath.normalizeBaseTitle(w) != resolvedEditionNorm
-        }
-        ?: secondary.workTitle.takeIf { w ->
-          resolvedEditionNorm != null && BibliographicMath.normalizeBaseTitle(w) != resolvedEditionNorm
-        }
-
-    val merged =
-      primary.copy(
-        subtitle = primary.subtitle ?: secondary.subtitle,
-        originalTitle = resolvedOriginalTitle,
-        editionTitle = resolvedEditionTitle,
-        contributors = mergedContributors,
-        publisher = primary.publisher ?: secondary.publisher,
-        publicationYear = primary.publicationYear ?: secondary.publicationYear,
-        totalPages = primary.totalPages ?: secondary.totalPages,
-        isbn10 = primary.isbn10 ?: secondary.isbn10,
-        isbn13 = primary.isbn13 ?: secondary.isbn13,
-        language = mergedLanguage,
-        canonicalLanguageTag = langDecision.canonicalTag,
-        languageTierRank = langDecision.tierRank,
-        languageConfidenceName = langDecision.confidenceName,
-        hasLanguageConflict = langDecision.hasConflict,
-        format = primary.format ?: secondary.format,
-        editionLabel = primary.editionLabel ?: secondary.editionLabel,
-        seriesName = primary.seriesName ?: secondary.seriesName,
-        seriesVolume = primary.seriesVolume ?: secondary.seriesVolume,
-        categories = mergedCategories,
-        coverCandidates = mergedCovers,
-        synopsisCandidates = mergedSynopses,
-        externalWorkKey = primary.externalWorkKey ?: secondary.externalWorkKey,
-        externalIds = mergedExternalIds,
-        sources = mergedSources,
-        queryMatchScore = maxOf(primary.queryMatchScore, secondary.queryMatchScore),
-        workEditionCount = maxOf(primary.workEditionCount, secondary.workEditionCount),
-        workReadingLogCount = maxOf(primary.workReadingLogCount, secondary.workReadingLogCount),
-        workRatingsCount = maxOf(primary.workRatingsCount, secondary.workRatingsCount),
-        availableWorkLanguages = mergedWorkLangs,
-      )
-    return merged.copy(reliabilityScore = computeEditionReliability(merged, preferredLanguage))
   }
 
   private data class MergedLanguageDecision(
@@ -972,12 +905,14 @@ object WorkGroupingEngine {
 
     val deduplicated = deduplicateEditions(existingEvaluated + normalizedIncoming, preferredLanguage)
     val sortedEditions =
-      deduplicated
-        .sortedWith(
-          compareBy<EvaluatedCandidate> { it.candidate.languageTierRank }
-            .thenByDescending { editionSelectionScore(it.candidate, it.evaluation) }
-        )
-        .map { it.candidate }
+      CoverRanker.applyGalleryCoverHygieneToEditions(
+        deduplicated
+          .sortedWith(
+            compareBy<EvaluatedCandidate> { it.candidate.languageTierRank }
+              .thenByDescending { editionSelectionScore(it.candidate, it.evaluation) }
+          )
+          .map { it.candidate }
+      )
 
     val mergedSources = (workGroup.sources + sortedEditions.flatMap { it.sources }).distinct()
     val updatedHint =
@@ -1074,16 +1009,22 @@ object WorkGroupingEngine {
       listOfNotNull(
           structA.baseNormalizedWithArticle.takeIf { it.isNotBlank() },
           structA.coreNormalized.takeIf { it.isNotBlank() },
+          EditionIdentityEngine.normalizeComparisonText(structA.baseNormalizedWithArticle).takeIf { it.isNotBlank() },
           a.editionTitle?.let { BibliographicMath.normalizeBaseTitle(it) }?.takeIf { it.isNotBlank() },
+          a.editionTitle?.let { EditionIdentityEngine.normalizeComparisonText(it.substringBefore(':').substringBefore('(')) }?.takeIf { it.isNotBlank() },
           a.originalTitle?.let { BibliographicMath.normalizeBaseTitle(it) }?.takeIf { it.isNotBlank() },
+          EditionIdentityEngine.normalizeComparisonText(a.workTitle.substringBefore(':').substringBefore('(')).takeIf { it.isNotBlank() },
         )
         .distinct()
     val formsB =
       listOfNotNull(
           structB.baseNormalizedWithArticle.takeIf { it.isNotBlank() },
           structB.coreNormalized.takeIf { it.isNotBlank() },
+          EditionIdentityEngine.normalizeComparisonText(structB.baseNormalizedWithArticle).takeIf { it.isNotBlank() },
           b.editionTitle?.let { BibliographicMath.normalizeBaseTitle(it) }?.takeIf { it.isNotBlank() },
+          b.editionTitle?.let { EditionIdentityEngine.normalizeComparisonText(it.substringBefore(':').substringBefore('(')) }?.takeIf { it.isNotBlank() },
           b.originalTitle?.let { BibliographicMath.normalizeBaseTitle(it) }?.takeIf { it.isNotBlank() },
+          EditionIdentityEngine.normalizeComparisonText(b.workTitle.substringBefore(':').substringBefore('(')).takeIf { it.isNotBlank() },
         )
         .distinct()
 
