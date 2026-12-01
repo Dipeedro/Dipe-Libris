@@ -233,7 +233,7 @@ class CoverIntelligenceEngine(
         }.awaitAll()
       }
 
-    val acceptedSignatures = mutableListOf<Pair<String, CoverInspectionOutcome.Valid>>()
+    val acceptedSignatures = mutableListOf<Triple<String, CoverInspectionOutcome.Valid, Boolean>>()
     val refinedHead = mutableListOf<SearchEditionCandidate>()
 
     for ((edition, pair) in editionAnalyses) {
@@ -257,7 +257,13 @@ class CoverIntelligenceEngine(
 
       if (orderedValid.isEmpty()) {
         // Transient network issues only; apply Level-1 asset hygiene without dropping URLs
-        refinedHead.add(edition.copy(coverCandidates = fallbackTail))
+        val hasSpecificTail = fallbackTail.any { it.matchesIsbn || !it.isWorkFallback }
+        refinedHead.add(
+          edition.copy(
+            coverCandidates = fallbackTail,
+            suppressDuplicateGalleryCover = if (hasSpecificTail) false else edition.suppressDuplicateGalleryCover,
+          )
+        )
         continue
       }
 
@@ -265,7 +271,13 @@ class CoverIntelligenceEngine(
         orderedValid.firstOrNull { entry ->
           val outcome = entry.outcome as CoverInspectionOutcome.Valid
           val assetKey = entry.candidate.identityKey ?: CoverRanker.coverIdentityKey(entry.candidate.imageUrl)
-          !collidesWithAccepted(assetKey, outcome, acceptedSignatures)
+          val candIsWorkFallback = entry.candidate.isWorkFallback && !entry.candidate.matchesIsbn
+          !collidesWithAccepted(
+            assetKey = assetKey,
+            outcome = outcome,
+            candidateIsWorkFallback = candIsWorkFallback,
+            accepted = acceptedSignatures,
+          )
         }
 
       if (nonCollidingEntry != null) {
@@ -273,7 +285,8 @@ class CoverIntelligenceEngine(
         val assetKey =
           nonCollidingEntry.candidate.identityKey
             ?: CoverRanker.coverIdentityKey(nonCollidingEntry.candidate.imageUrl)
-        acceptedSignatures.add(assetKey to outcome)
+        val isFallbackOnly = nonCollidingEntry.candidate.isWorkFallback && !nonCollidingEntry.candidate.matchesIsbn
+        acceptedSignatures.add(Triple(assetKey, outcome, isFallbackOnly))
         val remainingCandidates =
           (listOf(nonCollidingEntry.candidate) +
             orderedValid.filter { it.candidate.imageUrl != nonCollidingEntry.candidate.imageUrl }.map { it.candidate } +
@@ -285,12 +298,30 @@ class CoverIntelligenceEngine(
           )
         )
       } else {
-        // All validated covers for this edition visually duplicate a higher-ranked edition in this gallery
-        val keptCandidates = orderedValid.map { it.candidate } + fallbackTail
+        // All validated covers collide with an earlier edition:
+        // Never suppress an edition that owns any edition-specific or ISBN-matched cover;
+        // only suppress when all candidates are generic work-level fallbacks.
+        val allKept = orderedValid.map { it.candidate } + fallbackTail
+        val editionSpecific = allKept.filter { it.matchesIsbn || !it.isWorkFallback }
+        val keptCandidates =
+          if (editionSpecific.isNotEmpty()) {
+            editionSpecific + allKept.filterNot { it.matchesIsbn || !it.isWorkFallback }
+          } else {
+            allKept
+          }
+        val hasEditionSpecific = editionSpecific.isNotEmpty()
+        if (hasEditionSpecific) {
+          val bestValid =
+            orderedValid.firstOrNull { it.candidate.matchesIsbn || !it.candidate.isWorkFallback }
+              ?: orderedValid.first()
+          val bestOutcome = bestValid.outcome as CoverInspectionOutcome.Valid
+          val bestKey = bestValid.candidate.identityKey ?: CoverRanker.coverIdentityKey(bestValid.candidate.imageUrl)
+          acceptedSignatures.add(Triple(bestKey, bestOutcome, false))
+        }
         refinedHead.add(
           edition.copy(
             coverCandidates = keptCandidates,
-            suppressDuplicateGalleryCover = true,
+            suppressDuplicateGalleryCover = !hasEditionSpecific,
           )
         )
       }
@@ -313,9 +344,13 @@ class CoverIntelligenceEngine(
   private fun collidesWithAccepted(
     assetKey: String,
     outcome: CoverInspectionOutcome.Valid,
-    accepted: List<Pair<String, CoverInspectionOutcome.Valid>>,
+    candidateIsWorkFallback: Boolean,
+    accepted: List<Triple<String, CoverInspectionOutcome.Valid, Boolean>>,
   ): Boolean {
-    for ((acceptedKey, acceptedOutcome) in accepted) {
+    for ((acceptedKey, acceptedOutcome, acceptedIsWorkFallback) in accepted) {
+      // A generic work-level fallback accepted on another edition must never suppress/demote
+      // a legitimate edition-specific or ISBN-matched cover.
+      if (!candidateIsWorkFallback && acceptedIsWorkFallback) continue
       if (assetKey.isNotBlank() && assetKey == acceptedKey) return true
       val sim =
         CoverImageProcessor.compareSignatures(
@@ -601,7 +636,7 @@ class CoverIntelligenceEngine(
   companion object {
     private const val MEMORY_CACHE_MAX_ENTRIES = 160
     private const val DISK_CACHE_MAX_ENTRIES = 250
-    private const val DISK_CACHE_FILE_NAME = "cover_intelligence_cache_v1.json"
+    private const val DISK_CACHE_FILE_NAME = "cover_intelligence_cache_v2.json"
     private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
     private const val VALID_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val INVALID_CACHE_TTL_MS = 12L * 60L * 60L * 1000L

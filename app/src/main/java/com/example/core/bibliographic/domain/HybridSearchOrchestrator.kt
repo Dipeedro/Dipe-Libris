@@ -243,9 +243,18 @@ open class HybridSearchOrchestrator(
                   )
                 } else {
                   GroupedSearchOutcome(
-                    primaryGroups = decodedPayload.primaryGroups,
-                    secondaryGroups = decodedPayload.secondaryGroups,
-                    derivativeGroups = decodedPayload.derivativeGroups,
+                    primaryGroups =
+                      decodedPayload.primaryGroups.map {
+                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
+                      },
+                    secondaryGroups =
+                      decodedPayload.secondaryGroups.map {
+                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
+                      },
+                    derivativeGroups =
+                      decodedPayload.derivativeGroups.map {
+                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
+                      },
                   )
                 }
               val precomputedLocal = precomputeLocalCatalog(allLocalBooks)

@@ -149,7 +149,9 @@ object CoverRanker {
     initialSeenKeys: Set<String> = emptySet(),
   ): List<SearchEditionCandidate> {
     if (editions.isEmpty()) return editions
-    if (editions.size == 1 && initialSeenKeys.isEmpty()) return editions
+    if (editions.size == 1 && initialSeenKeys.isEmpty()) {
+      return editions.map { if (it.suppressDuplicateGalleryCover) it.copy(suppressDuplicateGalleryCover = false) else it }
+    }
     val seenAssetKeys = HashSet<String>(initialSeenKeys)
     return editions.map { edition ->
       val covers = rankAndDeduplicate(edition.coverCandidates)
@@ -158,8 +160,31 @@ object CoverRanker {
       }
       val primary = covers.first()
       val primaryKey = primary.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(primary.imageUrl)
-      if (primaryKey !in seenAssetKeys) {
-        seenAssetKeys.add(primaryKey)
+      val editionSpecificCovers = covers.filter { it.matchesIsbn || !it.isWorkFallback }
+      if (editionSpecificCovers.isNotEmpty()) {
+        // Edition has at least one edition-specific / ISBN-matched cover: NEVER suppress it.
+        // If primary was a colliding work fallback, promote the best edition-specific candidate instead.
+        val primaryIsFallback = primary.isWorkFallback && !primary.matchesIsbn
+        val ordered =
+          if (primaryIsFallback && primaryKey in seenAssetKeys) {
+            val chosen =
+              editionSpecificCovers.firstOrNull { cand ->
+                val k = cand.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(cand.imageUrl)
+                k.isNotEmpty() && k !in seenAssetKeys
+              } ?: editionSpecificCovers.first()
+            listOf(chosen) + covers.filter { it.imageUrl != chosen.imageUrl }
+          } else {
+            covers
+          }
+        val activeKey = ordered.first().let { it.identityKey?.takeIf { k -> k.isNotBlank() } ?: coverIdentityKey(it.imageUrl) }
+        if (activeKey.isNotEmpty()) {
+          seenAssetKeys.add(activeKey)
+        }
+        edition.copy(coverCandidates = ordered, suppressDuplicateGalleryCover = false)
+      } else if (primaryKey !in seenAssetKeys) {
+        if (primaryKey.isNotEmpty()) {
+          seenAssetKeys.add(primaryKey)
+        }
         edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = false)
       } else {
         val uniqueReplacement =
@@ -175,6 +200,7 @@ object CoverRanker {
           val reordered = listOf(uniqueReplacement) + covers.filter { it.imageUrl != uniqueReplacement.imageUrl }
           edition.copy(coverCandidates = reordered, suppressDuplicateGalleryCover = false)
         } else {
+          // Only generic work-level fallbacks remain and exact asset is already shown by an earlier edition
           edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = true)
         }
       }

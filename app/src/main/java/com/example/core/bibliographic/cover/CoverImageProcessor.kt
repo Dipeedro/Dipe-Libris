@@ -24,6 +24,8 @@ data class CoverPerceptualSignature(
   val centerLumaPatch: List<Int> = emptyList(),
   val centerColorGrid: List<Int> = emptyList(),
   val centerAHash: Long = 0L,
+  val innerArtLumaPatch: List<Int> = emptyList(),
+  val innerArtColorGrid: List<Int> = emptyList(),
 ) {
   val primaryHex: String
     get() = "%016x".format(dHashHorizontal)
@@ -274,23 +276,55 @@ object CoverImageProcessor {
       if (b.centerColorGrid.isNotEmpty()) meanChromaDistance(b.centerColorGrid, a.coarseColorGrid) else chromaDelta
     val bestCenterChromaDelta = min(chromaDelta, min(crossChromaA, crossChromaB))
 
+    val hasInnerArt = a.innerArtLumaPatch.isNotEmpty() && b.innerArtLumaPatch.isNotEmpty()
+    val innerLumaCorr = if (hasInnerArt) pearsonCorrelation(a.innerArtLumaPatch, b.innerArtLumaPatch) else lumaCorr
+    val innerColorDelta =
+      if (a.innerArtColorGrid.isNotEmpty() && b.innerArtColorGrid.isNotEmpty()) {
+        meanColorDistance(a.innerArtColorGrid, b.innerArtColorGrid)
+      } else {
+        colorDelta
+      }
+    val innerChromaDelta =
+      if (a.innerArtColorGrid.isNotEmpty() && b.innerArtColorGrid.isNotEmpty()) {
+        meanChromaDistance(a.innerArtColorGrid, b.innerArtColorGrid)
+      } else {
+        chromaDelta
+      }
+
+    // Detect whether border-cropping cross-alignment actually drove the center match (vs identical framing)
+    val bestCrossCenterDist = min(crossCenterA, crossCenterB)
+    val bestCrossLumaCorr = max(crossCenterLumaA, crossCenterLumaB)
+    val matchedViaCroppedMargin =
+      (bestCrossCenterDist < dH && bestCrossLumaCorr >= lumaCorr) ||
+        (bestCrossLumaCorr >= lumaCorr + 0.04f)
+
     val aspectDiff =
       if (aspectA != null && aspectB != null) abs(aspectA - aspectB) else 0f
 
+    val innerMatchesFull =
+      !hasInnerArt || (innerLumaCorr >= 0.80f && innerColorDelta <= 34f && innerChromaDelta <= 20f)
+    val innerMatchesToneShift =
+      !hasInnerArt || (innerLumaCorr >= 0.88f && innerChromaDelta <= 22f)
+    val innerMatchesCropOrDirect =
+      !hasInnerArt || matchedViaCroppedMargin || (innerLumaCorr >= 0.82f && innerChromaDelta <= 20f)
+
     val verdict =
       when {
-        aspectDiff <= 0.18f &&
-          ((dH <= 8 && dV <= 8 && lumaCorr >= 0.76f && colorDelta <= 42f) ||
-            (dH <= 11 && dA <= 9 && lumaCorr >= 0.84f && colorDelta <= 38f)) ->
+        aspectDiff <= 0.16f &&
+          innerMatchesFull &&
+          ((dH <= 7 && dV <= 7 && dA <= 7 && lumaCorr >= 0.86f && colorDelta <= 32f && chromaDelta <= 18f) ||
+            (dH <= 9 && dA <= 8 && lumaCorr >= 0.90f && colorDelta <= 28f && chromaDelta <= 16f) ||
+            (min(dH, dV) <= 6 && max(dH, dV) <= 13 && dA <= 12 && lumaCorr >= 0.97f && innerLumaCorr >= 0.93f && colorDelta <= 12f && innerColorDelta <= 12f && chromaDelta <= 8f)) ->
           CoverSimilarityVerdict.IDENTICAL_OR_RESIZED
 
-        aspectDiff <= 0.24f &&
-          ((bestCenterDist <= 10 && bestCenterLumaCorr >= 0.74f && bestCenterColorDelta <= 46f) ||
-            (bestCenterAHashDist <= 8 && bestCenterLumaCorr >= 0.84f && bestCenterColorDelta <= 42f) ||
-            (bestCenterLumaCorr >= 0.82f && bestCenterAHashDist <= 12 && bestCenterColorDelta <= 34f && bestCenterChromaDelta <= 20f) ||
-            (bestCenterLumaCorr >= 0.70f && (bestCenterColorDelta <= 55f || colorDelta <= 55f) && (bestCenterChromaDelta <= 28f || chromaDelta <= 28f)) ||
-            (lumaCorr >= 0.90f && dH <= 14 && dV <= 14 && colorDelta <= 52f) ||
-            (lumaCorr >= 0.92f && dA <= 6 && chromaDelta <= 28f && colorDelta <= 85f)) ->
+        aspectDiff <= 0.18f &&
+          ((innerMatchesToneShift && lumaCorr >= 0.92f && chromaDelta <= 22f && colorDelta <= 75f &&
+            ((dH <= 6 && dV <= 6 && dA <= 6) ||
+              (min(dH, dV) <= 5 && max(dH, dV) <= 22 && dA <= 8 && lumaCorr >= 0.97f && innerLumaCorr >= 0.94f))) ||
+            (innerMatchesCropOrDirect &&
+              ((bestCenterDist <= 7 && bestCenterAHashDist <= 7 && bestCenterLumaCorr >= 0.88f && bestCenterColorDelta <= 32f && bestCenterChromaDelta <= 18f) ||
+                (bestCenterAHashDist <= 5 && bestCenterDist <= 9 && bestCenterLumaCorr >= 0.91f && bestCenterColorDelta <= 30f && bestCenterChromaDelta <= 16f) ||
+                (matchedViaCroppedMargin && bestCenterDist <= 13 && bestCenterAHashDist <= 10 && bestCenterLumaCorr >= 0.95f && bestCenterColorDelta <= 14f && bestCenterChromaDelta <= 10f)))) ->
           CoverSimilarityVerdict.CROPPED_OR_TONE_SHIFTED
 
         else -> CoverSimilarityVerdict.DISTINCT
@@ -362,6 +396,9 @@ object CoverImageProcessor {
 
     val colorGrid = sampleColorGrid4x4(pixels, bw, bh)
     val centerColorGrid = sampleColorGrid4x4(pixels, bw, bh, startXFrac = 0.08f, endXFrac = 0.92f, startYFrac = 0.08f, endYFrac = 0.92f)
+    val innerArt8x8 = sampleLumaGrid(luma, bw, bh, outW = 8, outH = 8, startXFrac = 0.18f, endXFrac = 0.82f, startYFrac = 0.24f, endYFrac = 0.78f)
+    val innerArtNormalizedPatch = normalizeLumaPatch(innerArt8x8)
+    val innerArtColorGrid = sampleColorGrid4x4(pixels, bw, bh, startXFrac = 0.18f, endXFrac = 0.82f, startYFrac = 0.24f, endYFrac = 0.78f)
 
     return CoverPerceptualSignature(
       dHashHorizontal = dHashH,
@@ -373,6 +410,8 @@ object CoverImageProcessor {
       centerLumaPatch = centerNormalizedPatch,
       centerColorGrid = centerColorGrid,
       centerAHash = centerAHash,
+      innerArtLumaPatch = innerArtNormalizedPatch,
+      innerArtColorGrid = innerArtColorGrid,
     )
   }
 
@@ -447,31 +486,57 @@ object CoverImageProcessor {
     val sharpnessScore =
       if (isBlurryOrUpscaled) (rawSharpness / 3).coerceAtMost(8) else rawSharpness
 
-    // 8x8 JPEG block boundary discontinuity penalty (when pixel grid matches native or near-native)
+    // 8x8 JPEG block boundary discontinuity penalty comparing grid steps (% 8 == 7) vs mid-block control (% 8 == 3)
     var artifactPenalty = 0
     if (sampleSize == 1 && bw >= 64 && bh >= 64) {
-      var boundaryJump = 0.0
-      var boundaryCount = 0
-      var innerJump = 0.0
-      var innerCount = 0
+      var gridStepExcess = 0.0
+      var gridSamples = 0
+      var midStepExcess = 0.0
+      var midSamples = 0
       for (y in 4 until bh - 4 step 2) {
         val row = y * bw
-        for (x in 4 until bw - 5) {
-          val diff = abs(luma[row + x + 1] - luma[row + x]).toDouble()
-          if (x % 8 == 7) {
-            boundaryJump += diff
-            boundaryCount++
-          } else {
-            innerJump += diff
-            innerCount++
+        for (x in 5 until bw - 6) {
+          val mod = x and 7
+          if (mod == 7 || mod == 3) {
+            val cross = abs(luma[row + x + 1] - luma[row + x]).toDouble()
+            val neighborMean =
+              (abs(luma[row + x] - luma[row + x - 1]) + abs(luma[row + x + 2] - luma[row + x + 1])) * 0.5
+            if (cross >= 1.6 && cross > neighborMean * 1.45) {
+              val excess = cross - neighborMean
+              if (mod == 7) {
+                gridStepExcess += excess
+                gridSamples++
+              } else {
+                midStepExcess += excess
+                midSamples++
+              }
+            }
           }
         }
       }
-      val bMean = if (boundaryCount > 0) boundaryJump / boundaryCount else 0.0
-      val iMean = if (innerCount > 0) innerJump / innerCount else 0.0
-      if (iMean > 0.4 && bMean > iMean * 1.38 && bMean > 5.0) {
-        val excess = ((bMean / iMean) - 1.38) * 26.0
-        artifactPenalty = excess.roundToInt().coerceIn(2, 22)
+      for (x in 4 until bw - 4 step 2) {
+        for (y in 5 until bh - 6) {
+          val mod = y and 7
+          if (mod == 7 || mod == 3) {
+            val cross = abs(luma[(y + 1) * bw + x] - luma[y * bw + x]).toDouble()
+            val neighborMean =
+              (abs(luma[y * bw + x] - luma[(y - 1) * bw + x]) + abs(luma[(y + 2) * bw + x] - luma[(y + 1) * bw + x])) * 0.5
+            if (cross >= 1.6 && cross > neighborMean * 1.45) {
+              val excess = cross - neighborMean
+              if (mod == 7) {
+                gridStepExcess += excess
+                gridSamples++
+              } else {
+                midStepExcess += excess
+                midSamples++
+              }
+            }
+          }
+        }
+      }
+      if (gridSamples >= 24 && gridStepExcess > midStepExcess * 1.35 + 40.0) {
+        val ratio = gridStepExcess / midStepExcess.coerceAtLeast(15.0)
+        artifactPenalty = ((ratio - 1.25) * 14.0).roundToInt().coerceIn(8, 26)
       }
     }
 

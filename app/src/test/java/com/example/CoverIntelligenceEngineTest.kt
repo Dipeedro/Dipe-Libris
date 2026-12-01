@@ -14,6 +14,7 @@ import com.example.core.bibliographic.cover.CoverSimilarityVerdict
 import com.example.core.bibliographic.domain.CoverRanker
 import com.example.core.model.CoverCandidate
 import com.example.core.model.MetadataSource
+import com.example.core.model.SearchEditionCandidate
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,9 +35,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CoverIntelligenceEngineTest {
 
   private lateinit var context: Context
@@ -152,7 +155,7 @@ class CoverIntelligenceEngineTest {
         crispOutcome.metrics.aspectRatio,
         resizedOutcome.metrics.aspectRatio,
       )
-    assertTrue(resizedMatch.isDuplicate)
+    assertTrue("Expected resized duplicate to match", resizedMatch.isDuplicate)
 
     val paddedMatch =
       CoverImageProcessor.compareSignatures(
@@ -421,5 +424,402 @@ class CoverIntelligenceEngineTest {
     val raw = encodeBitmap(bmp, Bitmap.CompressFormat.PNG, 100)
     bmp.recycle()
     return if (raw.size > 11_500) raw else raw + ByteArray(12_000 - raw.size) { 0 }
+  }
+
+  @Test
+  fun stage11_testA_exactDuplicateCovers_consolidatedToSingleBestCandidate() = runBlocking {
+    val master = renderScarletClassicCover(420, 630)
+    val bytes = encodeBitmap(master, Bitmap.CompressFormat.JPEG, 94)
+    master.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/exact_ol.jpg" to ("image/jpeg" to bytes),
+          "https://cdn.test/exact_gb.jpg" to ("image/jpeg" to bytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val gallery =
+      engine.analyzeAndDeduplicateGallery(
+        listOf(
+          CoverCandidate(imageUrl = "https://cdn.test/exact_gb.jpg", source = MetadataSource.CROSSREF, matchesIsbn = false),
+          CoverCandidate(imageUrl = "https://cdn.test/exact_ol.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true),
+        )
+      )
+    assertEquals(1, gallery.size)
+    assertEquals("https://cdn.test/exact_ol.jpg", gallery.first().imageUrl)
+    assertTrue(gallery.first().matchesIsbn)
+    assertTrue(gallery.first().fallbackImageUrls.contains("https://cdn.test/exact_gb.jpg"))
+  }
+
+  @Test
+  fun stage11_testB_resizedDuplicateCovers_retainsSharperHigherResolutionVersion() = runBlocking {
+    val master = renderScarletClassicCover(600, 900)
+    val highResBytes = encodeBitmap(master, Bitmap.CompressFormat.JPEG, 94)
+    val smallBytes = scaleBitmapBytes(master, 180, 270, Bitmap.CompressFormat.JPEG, 90)
+    master.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/resized_small.jpg" to ("image/jpeg" to smallBytes),
+          "https://cdn.test/resized_hd.jpg" to ("image/jpeg" to highResBytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val gallery =
+      engine.analyzeAndDeduplicateGallery(
+        listOf(
+          CoverCandidate(imageUrl = "https://cdn.test/resized_small.jpg", source = MetadataSource.OPEN_LIBRARY, widthHint = 180, heightHint = 270),
+          CoverCandidate(imageUrl = "https://cdn.test/resized_hd.jpg", source = MetadataSource.GOOGLE_BOOKS, widthHint = 600, heightHint = 900),
+        )
+      )
+    assertEquals(1, gallery.size)
+    assertEquals("https://cdn.test/resized_hd.jpg", gallery.first().imageUrl)
+  }
+
+  @Test
+  fun stage11_testC_recompressedDuplicateCovers_detectedAsDuplicateAndBestRetained() = runBlocking {
+    val master = renderScarletClassicCover(420, 630)
+    val crispBytes = encodeBitmap(master, Bitmap.CompressFormat.JPEG, 95)
+    val recompressedBytes = encodeBitmap(master, Bitmap.CompressFormat.JPEG, 15)
+    master.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/crisp_master.jpg" to ("image/jpeg" to crispBytes),
+          "https://cdn.test/recompressed_q15.jpg" to ("image/jpeg" to recompressedBytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val sigCrisp = engine.inspectUrl("https://cdn.test/crisp_master.jpg") as CoverInspectionOutcome.Valid
+    val sigRecomp = engine.inspectUrl("https://cdn.test/recompressed_q15.jpg") as CoverInspectionOutcome.Valid
+    val sim = CoverImageProcessor.compareSignatures(sigCrisp.signature, sigRecomp.signature, sigCrisp.metrics.aspectRatio, sigRecomp.metrics.aspectRatio)
+    assertTrue("Recompressed duplicate must still match", sim.isDuplicate)
+
+    val gallery =
+      engine.analyzeAndDeduplicateGallery(
+        listOf(
+          CoverCandidate(imageUrl = "https://cdn.test/recompressed_q15.jpg", source = MetadataSource.GOOGLE_BOOKS),
+          CoverCandidate(imageUrl = "https://cdn.test/crisp_master.jpg", source = MetadataSource.OPEN_LIBRARY),
+        )
+      )
+    assertEquals(1, gallery.size)
+    assertEquals("https://cdn.test/crisp_master.jpg", gallery.first().imageUrl)
+  }
+
+  @Test
+  fun stage11_testD_differentEditionsDifferentArtwork_bothRemainVisibleAndUnsuppressed() = runBlocking {
+    val art1 = renderScarletClassicCover(360, 540)
+    val art2 = renderEmeraldDiagonalCover(360, 540)
+    val bytes1 = encodeBitmap(art1, Bitmap.CompressFormat.JPEG, 92)
+    val bytes2 = encodeBitmap(art2, Bitmap.CompressFormat.JPEG, 92)
+    art1.recycle()
+    art2.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/ed1_cover.jpg" to ("image/jpeg" to bytes1),
+          "https://cdn.test/ed2_cover.jpg" to ("image/jpeg" to bytes2),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+
+    val ed1 =
+      SearchEditionCandidate(
+        candidateId = "ed1",
+        workTitle = "Senhor dos Anéis",
+        isbn13 = "9781234567890",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/ed1_cover.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true)),
+      )
+    val ed2 =
+      SearchEditionCandidate(
+        candidateId = "ed2",
+        workTitle = "Senhor dos Anéis",
+        isbn13 = "9780987654321",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/ed2_cover.jpg", source = MetadataSource.GOOGLE_BOOKS, matchesIsbn = true)),
+      )
+
+    val level1 = CoverRanker.applyGalleryCoverHygieneToEditions(listOf(ed1, ed2))
+    assertEquals(2, level1.size)
+    assertTrue(level1.none { it.suppressDuplicateGalleryCover })
+
+    val group =
+      com.example.core.model.SearchWorkGroup(
+        groupId = "wg_lotr",
+        canonicalTitle = "Senhor dos Anéis",
+        editions = level1,
+      )
+    val refined = engine.refineWorkGroupGalleryCovers(group)
+    assertEquals(2, refined.editions.size)
+    assertTrue(refined.editions.none { it.suppressDuplicateGalleryCover })
+    assertEquals("https://cdn.test/ed1_cover.jpg", refined.editions[0].bestCover?.imageUrl)
+    assertEquals("https://cdn.test/ed2_cover.jpg", refined.editions[1].bestCover?.imageUrl)
+  }
+
+  @Test
+  fun stage11_testE_publisherTemplateSimilarity_classifiedDistinctAndBothVisible() = runBlocking {
+    val tpl1 = renderPublisherTemplateCover(300, 450, artworkVariant = 1)
+    val tpl2 = renderPublisherTemplateCover(300, 450, artworkVariant = 2)
+    val bytes1 = encodeBitmap(tpl1, Bitmap.CompressFormat.JPEG, 92)
+    val bytes2 = encodeBitmap(tpl2, Bitmap.CompressFormat.JPEG, 92)
+    val sig1 = CoverImageProcessor.analyzeBitmapInternal(tpl1, 300, 450).signature!!
+    val sig2 = CoverImageProcessor.analyzeBitmapInternal(tpl2, 300, 450).signature!!
+    tpl1.recycle()
+    tpl2.recycle()
+
+    val match = CoverImageProcessor.compareSignatures(sig1, sig2, 300f / 450f, 300f / 450f)
+    assertEquals(CoverSimilarityVerdict.DISTINCT, match.verdict)
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/template_vol1.jpg" to ("image/jpeg" to bytes1),
+          "https://cdn.test/template_vol2.jpg" to ("image/jpeg" to bytes2),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val group =
+      com.example.core.model.SearchWorkGroup(
+        groupId = "wg_series",
+        canonicalTitle = "Edição Clássica",
+        editions =
+          listOf(
+            SearchEditionCandidate(
+              candidateId = "tpl_ed1",
+              workTitle = "Edição Clássica Vol 1",
+              isbn13 = "9788535900001",
+              coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/template_vol1.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true)),
+            ),
+            SearchEditionCandidate(
+              candidateId = "tpl_ed2",
+              workTitle = "Edição Clássica Vol 2",
+              isbn13 = "9788535900002",
+              coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/template_vol2.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true)),
+            ),
+          ),
+      )
+    val refined = engine.refineWorkGroupGalleryCovers(group)
+    assertTrue(refined.editions.none { it.suppressDuplicateGalleryCover })
+    assertEquals(2, refined.editions.mapNotNull { it.bestCover?.imageUrl }.distinct().size)
+  }
+
+  @Test
+  fun stage11_testF_workLevelFallbackCollision_neverSuppressesEditionSpecificCover() = runBlocking {
+    val sharedArt = renderScarletClassicCover(360, 540)
+    val sharedBytes = encodeBitmap(sharedArt, Bitmap.CompressFormat.JPEG, 92)
+    sharedArt.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/work_fallback.jpg" to ("image/jpeg" to sharedBytes),
+          "https://cdn.test/isbn_edition_cover.jpg" to ("image/jpeg" to sharedBytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+
+    // Edition 1 has only a generic work fallback.
+    // Edition 2 has an ISBN-matched edition-specific cover (even sharing artwork).
+    // Edition 3 has only the same generic work fallback.
+    val ed1Fallback =
+      SearchEditionCandidate(
+        candidateId = "ed1_fb",
+        workTitle = "Livro Exemplo",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/work_fallback.jpg", source = MetadataSource.OPEN_LIBRARY, isWorkFallback = true)),
+      )
+    val ed2EditionSpecific =
+      SearchEditionCandidate(
+        candidateId = "ed2_specific",
+        workTitle = "Livro Exemplo",
+        isbn13 = "9788532530001",
+        coverCandidates =
+          listOf(
+            CoverCandidate(imageUrl = "https://cdn.test/work_fallback.jpg", source = MetadataSource.OPEN_LIBRARY, isWorkFallback = true, widthHint = 1000, heightHint = 1500),
+            CoverCandidate(imageUrl = "https://cdn.test/isbn_edition_cover.jpg", source = MetadataSource.GOOGLE_BOOKS, matchesIsbn = true, isWorkFallback = false),
+          ),
+      )
+    val ed3Fallback =
+      SearchEditionCandidate(
+        candidateId = "ed3_fb",
+        workTitle = "Livro Exemplo",
+        isbn13 = "9788532530002",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/work_fallback.jpg", source = MetadataSource.OPEN_LIBRARY, isWorkFallback = true)),
+      )
+
+    val group =
+      com.example.core.model.SearchWorkGroup(
+        groupId = "wg_fallback",
+        canonicalTitle = "Livro Exemplo",
+        editions = CoverRanker.applyGalleryCoverHygieneToEditions(listOf(ed1Fallback, ed2EditionSpecific, ed3Fallback)),
+      )
+    val refined = engine.refineWorkGroupGalleryCovers(group)
+    assertTrue("First work fallback edition remains visible", !refined.editions[0].suppressDuplicateGalleryCover)
+    assertTrue("Edition-specific cover must NEVER be suppressed by a work fallback", !refined.editions[1].suppressDuplicateGalleryCover)
+    assertEquals("https://cdn.test/isbn_edition_cover.jpg", refined.editions[1].bestCover?.imageUrl)
+    assertTrue("Duplicate fallback-only reprint is cleanly suppressed without hiding edition", refined.editions[2].suppressDuplicateGalleryCover)
+  }
+
+  @Test
+  fun stage11_testG_uncertainSimilarity_preservesBothCovers() = runBlocking {
+    val coverA = renderUncertainAmbiguousCover(320, 480, variant = 1)
+    val coverB = renderUncertainAmbiguousCover(320, 480, variant = 2)
+    val bytesA = encodeBitmap(coverA, Bitmap.CompressFormat.JPEG, 92)
+    val bytesB = encodeBitmap(coverB, Bitmap.CompressFormat.JPEG, 92)
+    val sigA = CoverImageProcessor.analyzeBitmapInternal(coverA, 320, 480).signature!!
+    val sigB = CoverImageProcessor.analyzeBitmapInternal(coverB, 320, 480).signature!!
+    coverA.recycle()
+    coverB.recycle()
+
+    val sim = CoverImageProcessor.compareSignatures(sigA, sigB, 320f / 480f, 320f / 480f)
+    assertEquals(CoverSimilarityVerdict.DISTINCT, sim.verdict)
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/uncertain_a.jpg" to ("image/jpeg" to bytesA),
+          "https://cdn.test/uncertain_b.jpg" to ("image/jpeg" to bytesB),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val gallery =
+      engine.analyzeAndDeduplicateGallery(
+        listOf(
+          CoverCandidate(imageUrl = "https://cdn.test/uncertain_a.jpg", source = MetadataSource.OPEN_LIBRARY),
+          CoverCandidate(imageUrl = "https://cdn.test/uncertain_b.jpg", source = MetadataSource.GOOGLE_BOOKS),
+        )
+      )
+    assertEquals(2, gallery.size)
+  }
+
+  @Test
+  fun stage11_testH_duplicateGalleryQuality_sharpWinsOverBlurryUpscaled() = runBlocking {
+    val master = renderScarletClassicCover(360, 540)
+    val sharpBytes = encodeBitmap(master, Bitmap.CompressFormat.JPEG, 94)
+    val blurryBytes = createUpscaledBlurryCover(master, smallW = 48, smallH = 72, targetW = 720, targetH = 1080)
+    master.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/blurry_720.jpg" to ("image/jpeg" to blurryBytes),
+          "https://cdn.test/sharp_360.jpg" to ("image/jpeg" to sharpBytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val gallery =
+      engine.analyzeAndDeduplicateGallery(
+        listOf(
+          CoverCandidate(imageUrl = "https://cdn.test/blurry_720.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true, widthHint = 720, heightHint = 1080),
+          CoverCandidate(imageUrl = "https://cdn.test/sharp_360.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true, widthHint = 360, heightHint = 540),
+        )
+      )
+    assertEquals(1, gallery.size)
+    assertEquals("https://cdn.test/sharp_360.jpg", gallery.first().imageUrl)
+  }
+
+  @Test
+  fun stage11_testI_noCoverAvailable_usesTypographicFallbackWithoutAffectingOtherEditions() = runBlocking {
+    val validCover = renderEmeraldDiagonalCover(360, 540)
+    val validBytes = encodeBitmap(validCover, Bitmap.CompressFormat.JPEG, 92)
+    validCover.recycle()
+
+    val client =
+      buildFakeImageClient(
+        mapOf(
+          "https://cdn.test/valid_edition.jpg" to ("image/jpeg" to validBytes),
+        ),
+        AtomicInteger(0),
+      )
+    val engine = CoverIntelligenceEngine(cacheDir = testCacheDir, imageClient = client)
+    val edNoCover =
+      SearchEditionCandidate(
+        candidateId = "ed_none",
+        workTitle = "Obras Completas",
+        isbn13 = "9788500000001",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/missing_404.jpg", source = MetadataSource.OPEN_LIBRARY)),
+      )
+    val edValidCover =
+      SearchEditionCandidate(
+        candidateId = "ed_valid",
+        workTitle = "Obras Completas",
+        isbn13 = "9788500000002",
+        coverCandidates = listOf(CoverCandidate(imageUrl = "https://cdn.test/valid_edition.jpg", source = MetadataSource.OPEN_LIBRARY, matchesIsbn = true)),
+      )
+    val group =
+      com.example.core.model.SearchWorkGroup(
+        groupId = "wg_nocover",
+        canonicalTitle = "Obras Completas",
+        editions = listOf(edNoCover, edValidCover),
+      )
+    val refined = engine.refineWorkGroupGalleryCovers(group)
+    assertEquals(2, refined.editions.size)
+    assertTrue("No-cover edition clears invalid candidates for clean typographic fallback", refined.editions[0].coverCandidates.isEmpty())
+    assertTrue(!refined.editions[0].suppressDuplicateGalleryCover)
+    assertTrue("Other edition remains valid and unsuppressed", !refined.editions[1].suppressDuplicateGalleryCover)
+    assertEquals("https://cdn.test/valid_edition.jpg", refined.editions[1].bestCover?.imageUrl)
+  }
+
+  private fun renderPublisherTemplateCover(w: Int, h: Int, artworkVariant: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    // Shared publisher frame & palette (classic dark crimson border + top title banner + bottom series band)
+    canvas.drawColor(Color.rgb(122, 24, 30))
+    val goldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(232, 188, 74) }
+    val creamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(245, 236, 210) }
+    val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(34, 18, 20) }
+    canvas.drawRect(w * 0.08f, h * 0.06f, w * 0.92f, h * 0.20f, goldPaint)
+    canvas.drawRect(w * 0.13f, h * 0.09f, w * 0.87f, h * 0.17f, darkPaint)
+    for (i in 0..4) {
+      val y = h * (0.81f + i * 0.025f)
+      canvas.drawRect(w * 0.16f, y, w * 0.84f, y + 4f, if (i % 2 == 0) goldPaint else creamPaint)
+    }
+
+    // Distinct central illustration inside template frame (x: 0.15..0.85, y: 0.24..0.76)
+    if (artworkVariant == 1) {
+      canvas.drawRect(w * 0.15f, h * 0.24f, w * 0.85f, h * 0.76f, creamPaint)
+      canvas.drawCircle(w * 0.50f, h * 0.50f, w * 0.22f, goldPaint)
+    } else {
+      val navy = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(22, 68, 128) }
+      val cyan = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(66, 178, 196) }
+      canvas.drawRect(w * 0.15f, h * 0.24f, w * 0.85f, h * 0.76f, navy)
+      val mountain =
+        Path().apply {
+          moveTo(w * 0.15f, h * 0.76f)
+          lineTo(w * 0.48f, h * 0.30f)
+          lineTo(w * 0.85f, h * 0.76f)
+          close()
+        }
+      canvas.drawPath(mountain, cyan)
+    }
+    return bmp
+  }
+
+  private fun renderUncertainAmbiguousCover(w: Int, h: Int, variant: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    canvas.drawColor(Color.rgb(42, 46, 62))
+    val warm = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(214, 168, 92) }
+    val muted = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(186, 194, 210) }
+    canvas.drawRect(w * 0.12f, h * 0.08f, w * 0.88f, h * 0.22f, warm)
+    if (variant == 1) {
+      canvas.drawCircle(w * 0.38f, h * 0.52f, w * 0.22f, muted)
+      canvas.drawRect(w * 0.56f, h * 0.36f, w * 0.82f, h * 0.74f, warm)
+    } else {
+      canvas.drawRect(w * 0.18f, h * 0.36f, w * 0.44f, h * 0.74f, muted)
+      canvas.drawCircle(w * 0.64f, h * 0.52f, w * 0.20f, warm)
+    }
+    return bmp
   }
 }

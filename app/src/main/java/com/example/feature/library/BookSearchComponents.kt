@@ -1067,9 +1067,13 @@ private fun SearchEditionGalleryTile(
     }
   }
 
+  val hasEditionSpecificCover =
+    remember(edition.coverCandidates) {
+      edition.coverCandidates.any { it.matchesIsbn || !it.isWorkFallback }
+    }
   val compactEditionCovers =
-    remember(edition.candidateId, edition.orderedCoverUrls, edition.suppressDuplicateGalleryCover) {
-      if (edition.suppressDuplicateGalleryCover) {
+    remember(edition.candidateId, edition.orderedCoverUrls, edition.suppressDuplicateGalleryCover, hasEditionSpecificCover) {
+      if (edition.suppressDuplicateGalleryCover && !hasEditionSpecificCover) {
         emptyList()
       } else {
         CoverRanker.selectForDisplaySize(edition.orderedCoverUrls, maxWidthDp = 120)
