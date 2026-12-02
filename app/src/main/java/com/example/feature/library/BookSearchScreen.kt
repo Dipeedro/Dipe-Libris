@@ -993,42 +993,103 @@ private fun LazyListScope.flattenedWorkGroupItems(
     val isSecondaryEditionsExpanded = group.groupId in expandedSecondaryEditionGroupIds
     val isLoadingMore = group.groupId in loadingMoreEditionsForGroups
     val isExpansionExhausted = group.groupId in exhaustedEditionGroupIds
+    val editionLimit = windowLimitFor(group.groupId)
+    val editionsById = group.editions.associateBy { it.candidateId }
+    val visibleSlots = group.visibleGallerySlots(isSecondaryEditionsExpanded)
+    val useSlotGallery = visibleSlots.isNotEmpty()
+    val displayedSlotModels =
+      if (isVisuallyRendered && useSlotGallery) {
+        visibleSlots.take(editionLimit).mapNotNull { slot ->
+          val baseEdition =
+            editionsById[slot.primaryEditionId]
+              ?: slot.editionIds.firstNotNullOfOrNull { editionsById[it] }
+              ?: return@mapNotNull null
+          val activeEdition =
+            if (selectedEditionId != null && selectedEditionId in slot.editionIds) {
+              editionsById[selectedEditionId] ?: baseEdition
+            } else {
+              baseEdition
+            }
+          GallerySlotTileModel(
+            slot = slot,
+            primaryEdition = baseEdition,
+            displayEdition = activeEdition,
+          )
+        }
+      } else {
+        emptyList()
+      }
     val visibleEditions =
       if (isSecondaryEditionsExpanded) {
         group.primaryTierEditions + group.secondaryTierEditions
       } else {
         group.primaryTierEditions
       }
-    val editionLimit = windowLimitFor(group.groupId)
-    val displayedEditions = if (isVisuallyRendered) visibleEditions.take(editionLimit) else emptyList()
+    val displayedEditions =
+      if (isVisuallyRendered && !useSlotGallery) {
+        visibleEditions.take(editionLimit)
+      } else {
+        emptyList()
+      }
+    val footerCoverlessEditions =
+      if (isVisuallyRendered && useSlotGallery) {
+        group.visibleCoverlessEditions(isSecondaryEditionsExpanded)
+      } else {
+        emptyList()
+      }
     val remainingEditions =
-      if (isVisuallyRendered) (visibleEditions.size - displayedEditions.size).coerceAtLeast(0) else 0
+      if (!isVisuallyRendered) {
+        0
+      } else if (useSlotGallery) {
+        (visibleSlots.size - displayedSlotModels.size).coerceAtLeast(0)
+      } else {
+        (visibleEditions.size - displayedEditions.size).coerceAtLeast(0)
+      }
     val canLoadMoreRemote =
       isVisuallyRendered &&
         (group.externalWorkKey != null || group.displayAuthors.isNotBlank()) &&
         !isExpansionExhausted
-    val selectedEditionInGroup =
-      if (isVisuallyRendered && selectedEditionId != null) {
-        displayedEditions.firstOrNull { it.candidateId == selectedEditionId }
+    val selectedSlotModel =
+      if (isVisuallyRendered && useSlotGallery && selectedEditionId != null) {
+        displayedSlotModels.firstOrNull { selectedEditionId in it.slot.editionIds }
       } else {
         null
       }
+    val selectedCoverlessEdition =
+      if (isVisuallyRendered && useSlotGallery && selectedEditionId != null) {
+        footerCoverlessEditions.firstOrNull { it.candidateId == selectedEditionId }
+      } else {
+        null
+      }
+    val selectedEditionInGroup =
+      if (!isVisuallyRendered || selectedEditionId == null) {
+        null
+      } else if (useSlotGallery) {
+        selectedSlotModel?.displayEdition ?: selectedCoverlessEdition
+      } else {
+        displayedEditions.firstOrNull { it.candidateId == selectedEditionId }
+      }
+    val selectedSlotEditions =
+      selectedSlotModel?.let { group.editionsForSlot(it.slot, isSecondaryEditionsExpanded) }.orEmpty()
+    val renderedGalleryCount =
+      if (useSlotGallery) displayedSlotModels.size else displayedEditions.size
     val showActionsFooter =
       isVisuallyRendered &&
         (selectedEditionInGroup != null ||
           remainingEditions > 0 ||
           group.secondaryTierEditions.isNotEmpty() ||
           canLoadMoreRemote ||
-          displayedEditions.size > editionColumns)
+          footerCoverlessEditions.isNotEmpty() ||
+          renderedGalleryCount > editionColumns)
     val genreName = group.suggestedGenreSlug?.let { genresBySlug[it]?.localizedName(language) }
 
     item(
       key = "${sectionPrefix}_hdr_$uniqueKeySuffix",
       contentType = "search_work_header",
     ) {
-      val hasExpandedContentBelow by remember(group.groupId, isVisuallyRendered, displayedEditions.size, showActionsFooter, reduceMotion) {
+      val hasExpandedContentBelow by remember(group.groupId, isVisuallyRendered, renderedGalleryCount, showActionsFooter, reduceMotion) {
         derivedStateOf {
-          if (!isVisuallyRendered || (displayedEditions.isEmpty() && !showActionsFooter)) {
+          if (!isVisuallyRendered || (renderedGalleryCount == 0 && !showActionsFooter)) {
             false
           } else if (reduceMotion) {
             isExpanded
@@ -1058,7 +1119,39 @@ private fun LazyListScope.flattenedWorkGroupItems(
       )
     }
 
-    if (displayedEditions.isNotEmpty()) {
+    if (useSlotGallery && displayedSlotModels.isNotEmpty()) {
+      val slotRows = displayedSlotModels.chunked(editionColumns)
+      itemsIndexed(
+        items = slotRows,
+        key = { rowIdx, rowSlots ->
+          "${sectionPrefix}_slotrow_${uniqueKeySuffix}_${rowIdx}_${rowSlots.firstOrNull()?.slot?.slotId.orEmpty()}"
+        },
+        contentType = { _, _ -> "search_slot_gallery_row" },
+      ) { rowIdx, rowSlots ->
+        val isLastItemInGroup = !showActionsFooter && rowIdx == slotRows.lastIndex
+        SearchGallerySlotRowItem(
+          slotItems = rowSlots,
+          columnsCount = editionColumns,
+          groupIndex = groupIndex,
+          rowIndex = rowIdx,
+          rowStartIndex = rowIdx * editionColumns,
+          isFirstGalleryRow = rowIdx == 0,
+          isLastItemInGroup = isLastItemInGroup,
+          selectedEditionId = selectedEditionId,
+          expansionProgressProvider = expansionProgressProvider,
+          onToggleSlotSelection = { slotModel ->
+            val currentSelectedInSlot =
+              if (selectedEditionId != null && selectedEditionId in slotModel.slot.editionIds) {
+                editionsById[selectedEditionId]
+              } else {
+                null
+              }
+            onToggleEdition(currentSelectedInSlot ?: slotModel.displayEdition)
+          },
+          modifier = Modifier.graphicsLayer { alpha = resultsAlphaProvider() },
+        )
+      }
+    } else if (!useSlotGallery && displayedEditions.isNotEmpty()) {
       val editionRows = displayedEditions.chunked(editionColumns)
       itemsIndexed(
         items = editionRows,
@@ -1096,7 +1189,7 @@ private fun LazyListScope.flattenedWorkGroupItems(
           isSecondaryEditionsExpanded = isSecondaryEditionsExpanded,
           canLoadMoreRemoteEditions = canLoadMoreRemote,
           isLoadingMore = isLoadingMore,
-          showCollapseAction = displayedEditions.size > editionColumns,
+          showCollapseAction = renderedGalleryCount > editionColumns,
           selectedEdition = selectedEditionInGroup,
           expansionProgressProvider = expansionProgressProvider,
           onConfirmSelectedEdition = onConfirmSelectedEdition,
@@ -1104,6 +1197,9 @@ private fun LazyListScope.flattenedWorkGroupItems(
           onToggleSecondaryEditions = { onToggleSecondaryEditions(group.groupId) },
           onLoadMoreRemoteEditions = { onLoadMoreEditions(group) },
           onCollapseGroup = { onToggleExpand(group.groupId) },
+          selectedSlotEditions = selectedSlotEditions,
+          coverlessEditions = footerCoverlessEditions,
+          onSwitchSelectedEdition = onToggleEdition,
           modifier = Modifier.graphicsLayer { alpha = resultsAlphaProvider() },
         )
       }

@@ -276,27 +276,29 @@ class BookSearchViewModel(
             )
             .collect { partialOrFinal ->
               if (searchGenerationId.get() != activeGeneration) return@collect
-              response.value = partialOrFinal
+              val prevResp = response.value
+              val mergedWithRefined = preserveUnchangedRefinedPresentations(prevResp, partialOrFinal)
+              response.value = mergedWithRefined
               hasSearched.value = true
               hasSearchError.value = false
-              if (!partialOrFinal.isPartialResult) {
+              if (!mergedWithRefined.isPartialResult) {
                 hasPartialFailureWarning.value = false
               }
-              localLiveMatches.value = partialOrFinal.localMatches
+              localLiveMatches.value = mergedWithRefined.localMatches
 
               // Auto-expand only on completion if there is 1 work group or ISBN lookup and user hasn't clicked yet
-              if (!partialOrFinal.isPartialResult && !userToggledGroupInCurrentSearch) {
+              if (!mergedWithRefined.isPartialResult && !userToggledGroupInCurrentSearch) {
                 val allVisible =
-                  partialOrFinal.workGroups
-                    .ifEmpty { partialOrFinal.secondaryWorkGroups }
-                    .ifEmpty { partialOrFinal.derivativeWorkGroups }
-                if (allVisible.size == 1 || partialOrFinal.isIsbnQuery) {
+                  mergedWithRefined.workGroups
+                    .ifEmpty { mergedWithRefined.secondaryWorkGroups }
+                    .ifEmpty { mergedWithRefined.derivativeWorkGroups }
+                if (allVisible.size == 1 || mergedWithRefined.isIsbnQuery) {
                   val autoExpanded = allVisible.take(1).map { it.groupId }.toSet()
                   expandedGroupIds.value = autoExpanded
-                  autoExpanded.forEach(::scheduleGalleryCoverRefinementIfNeeded)
                 }
               }
-              isSearching.value = partialOrFinal.isPartialResult
+              expandedGroupIds.value.forEach(::scheduleGalleryCoverRefinementIfNeeded)
+              isSearching.value = mergedWithRefined.isPartialResult
             }
         } catch (ce: CancellationException) {
           throw ce
@@ -326,6 +328,39 @@ class BookSearchViewModel(
       }
   }
 
+  private fun preserveUnchangedRefinedPresentations(
+    previous: HybridSearchResponse?,
+    incoming: HybridSearchResponse,
+  ): HybridSearchResponse {
+    if (previous == null) return incoming
+    val prevRefined =
+      (previous.workGroups + previous.secondaryWorkGroups + previous.derivativeWorkGroups)
+        .filter { it.galleryPresentation?.slots?.any { slot -> slot.isLevel2Refined } == true }
+        .associateBy { it.groupId }
+    if (prevRefined.isEmpty()) return incoming
+
+    fun mergeList(groups: List<SearchWorkGroup>): List<SearchWorkGroup> =
+      groups.map { group ->
+        val prev = prevRefined[group.groupId] ?: return@map group
+        val prevKeys = prev.editions.map { it.candidateId to it.orderedCoverUrls }
+        val newKeys = group.editions.map { it.candidateId to it.orderedCoverUrls }
+        if (prevKeys == newKeys) {
+          group.copy(
+            editions = prev.editions,
+            galleryPresentation = prev.galleryPresentation,
+          )
+        } else {
+          group
+        }
+      }
+
+    return incoming.copy(
+      workGroups = mergeList(incoming.workGroups),
+      secondaryWorkGroups = mergeList(incoming.secondaryWorkGroups),
+      derivativeWorkGroups = mergeList(incoming.derivativeWorkGroups),
+    )
+  }
+
   fun dismissPartialFailureWarning() {
     hasPartialFailureWarning.value = false
   }
@@ -348,8 +383,9 @@ class BookSearchViewModel(
               expandSecondary = currentResp.expandedSecondarySources,
             )
           if (searchGenerationId.get() == activeGeneration) {
-            response.value = updated
+            response.value = preserveUnchangedRefinedPresentations(currentResp, updated)
             hasPartialFailureWarning.value = false
+            expandedGroupIds.value.forEach(::scheduleGalleryCoverRefinementIfNeeded)
           }
         } catch (ce: CancellationException) {
           throw ce
@@ -391,12 +427,18 @@ class BookSearchViewModel(
       expandedSecondaryEditionGroupIds.value.let { current ->
         if (groupId in current) current - groupId else current + groupId
       }
+    if (groupId in expandedGroupIds.value) {
+      scheduleGalleryCoverRefinementIfNeeded(groupId)
+    }
   }
 
   fun expandLocalEditionsWindow(groupId: String) {
     val current = editionWindowLimits.value
     val nextLimit = (current[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE) + EDITION_WINDOW_INCREMENT
     editionWindowLimits.value = current + (groupId to nextLimit)
+    if (groupId in expandedGroupIds.value) {
+      scheduleGalleryCoverRefinementIfNeeded(groupId)
+    }
   }
 
   fun loadMoreEditionsForWork(group: SearchWorkGroup) {
@@ -464,17 +506,31 @@ class BookSearchViewModel(
         ?: return
     if (group.editions.isEmpty()) return
 
-    val signature = buildGalleryCoverSignature(group)
-    if (refinedGroupCoverSignatures[groupId] == signature) return
+    val windowLimit = editionWindowLimits.value[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+    val includeSecondary = groupId in expandedSecondaryEditionGroupIds.value
+    val maxInspect = maxOf(12, windowLimit * 2)
+
+    val signature = buildGalleryCoverSignature(group, windowLimit, includeSecondary)
+    val alreadyFullyRefinedForRequest =
+      group.galleryPresentation?.isFullyRefined == true &&
+        refinedGroupCoverSignatures[groupId] == signature
+    if (alreadyFullyRefinedForRequest || refinedGroupCoverSignatures[groupId] == signature) return
 
     val activeGeneration = searchGenerationId.get()
     activeCoverRefinements.remove(groupId)?.cancel()
     activeCoverRefinements[groupId] =
       viewModelScope.launch {
         try {
-          val refinedGroup = engine.refineWorkGroupGalleryCovers(group)
+          val refinedGroup =
+            engine.refineWorkGroupGalleryCovers(
+              group = group,
+              maxEditionsToInspect = maxInspect,
+              targetVisibleSlots = windowLimit,
+              includeSecondaryTier = includeSecondary,
+            )
           if (searchGenerationId.get() != activeGeneration) return@launch
-          refinedGroupCoverSignatures[groupId] = buildGalleryCoverSignature(refinedGroup)
+          refinedGroupCoverSignatures[groupId] =
+            buildGalleryCoverSignature(refinedGroup, windowLimit, includeSecondary)
           val latestResp = response.value ?: return@launch
           response.value =
             latestResp.copy(
@@ -482,6 +538,7 @@ class BookSearchViewModel(
               secondaryWorkGroups = latestResp.secondaryWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
               derivativeWorkGroups = latestResp.derivativeWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
             )
+          orchestrator.updateCachedGroupPresentation(refinedGroup)
         } catch (ce: CancellationException) {
           throw ce
         } catch (_: Throwable) {
@@ -492,10 +549,21 @@ class BookSearchViewModel(
       }
   }
 
-  private fun buildGalleryCoverSignature(group: SearchWorkGroup): String =
-    group.editions.take(8).joinToString("|") { ed ->
-      "${ed.candidateId}:${ed.bestCover?.imageUrl.orEmpty()}:${ed.suppressDuplicateGalleryCover}"
-    }
+  private fun buildGalleryCoverSignature(
+    group: SearchWorkGroup,
+    windowLimit: Int,
+    includeSecondary: Boolean,
+  ): String {
+    val inspectLimit = maxOf(12, windowLimit * 2)
+    val inspectedMeta =
+      "w=$windowLimit:sec=$includeSecondary:total=${group.editions.size}:" +
+        "refined=${group.galleryPresentation?.inspectedEditionCount ?: -1}"
+    val editionPart =
+      group.editions.take(inspectLimit).joinToString("|") { ed ->
+        "${ed.candidateId}:${ed.bestCover?.imageUrl.orEmpty()}"
+      }
+    return "$inspectedMeta::$editionPart"
+  }
 
   private fun cancelCoverRefinements() {
     activeCoverRefinements.values.forEach { it.cancel() }

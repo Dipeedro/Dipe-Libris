@@ -5,6 +5,10 @@ import android.util.LruCache
 import com.example.core.bibliographic.domain.CoverRanker
 import com.example.core.bibliographic.network.BibliographicHttpClients
 import com.example.core.model.CoverCandidate
+import com.example.core.model.GalleryCoverClusterConfidence
+import com.example.core.model.GalleryCoverPresentation
+import com.example.core.model.GalleryCoverSlot
+import com.example.core.model.LanguageTier
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
 import java.io.File
@@ -202,166 +206,378 @@ class CoverIntelligenceEngine(
   }
 
   /**
-   * Refines covers across editions inside an expanded [SearchWorkGroup] gallery:
-   * - Validates and upgrades placeholders via fallback URLs
-   * - Runs Level 2 perceptual similarity across editions to prevent duplicate artwork tiles
-   * - Promotes unique alternate covers or marks [SearchEditionCandidate.suppressDuplicateGalleryCover]
+   * Level-2 visual refinement for a [SearchWorkGroup]:
+   * - Validates covers via network/cache and perceptual quality scoring
+   * - Clusters visually identical/near-duplicate covers across ALL providers and cover flags
+   *   (no matchesIsbn or !isWorkFallback exemptions) into shared [GalleryCoverSlot]s
+   * - Preserves every [SearchEditionCandidate] intact (zero deleted or hidden editions)
+   * - Moves editions whose every URL is confirmed invalid/placeholder into coverless lists
    */
   suspend fun refineWorkGroupGalleryCovers(
     group: SearchWorkGroup,
-    maxEditionsToInspect: Int = 8,
+    maxEditionsToInspect: Int = 12,
+    targetVisibleSlots: Int = 6,
+    includeSecondaryTier: Boolean = false,
   ): SearchWorkGroup {
-    if (group.editions.isEmpty()) return group
-    val inspectCount = minOf(group.editions.size, maxEditionsToInspect.coerceAtLeast(1))
-    val headEditions = group.editions.take(inspectCount)
-    val tailEditions = group.editions.drop(inspectCount)
+    if (group.editions.isEmpty()) {
+      return group.copy(galleryPresentation = GalleryCoverPresentation(isFullyRefined = true))
+    }
 
-    // For each head edition, inspect its Level-1 consolidated gallery candidates (up to 3 per edition)
-    val editionAnalyses =
-      coroutineScope {
-        headEditions.map { edition ->
-          async {
-            val consolidated = CoverRanker.consolidateForGallery(edition.coverCandidates)
-            val toCheck = consolidated.take(3)
-            val uncheckedTail = consolidated.drop(toCheck.size)
-            val inspected = toCheck.map { c -> inspectCandidateWithOutcome(c) }
-            val validList = inspected.filter { it.outcome is CoverInspectionOutcome.Valid }
-            val transientList =
-              inspected.filter { it.outcome is CoverInspectionOutcome.TransientFailure }
-            edition to (validList to (transientList.map { it.candidate } + uncheckedTail))
-          }
-        }.awaitAll()
-      }
-
-    val acceptedSignatures = mutableListOf<Triple<String, CoverInspectionOutcome.Valid, Boolean>>()
-    val refinedHead = mutableListOf<SearchEditionCandidate>()
-
-    for ((edition, pair) in editionAnalyses) {
-      val (validList, fallbackTail) = pair
-      val orderedValid =
-        validList.sortedByDescending { entry ->
-          val outcome = entry.outcome as CoverInspectionOutcome.Valid
-          clusterSelectionPriority(entry.candidate, outcome)
-        }
-
-      if (orderedValid.isEmpty() && fallbackTail.isEmpty()) {
-        // Every candidate URL was confirmed invalid/placeholder -> fall back cleanly to typographic cover
-        refinedHead.add(
-          edition.copy(
-            coverCandidates = emptyList(),
-            suppressDuplicateGalleryCover = false,
-          )
-        )
-        continue
-      }
-
-      if (orderedValid.isEmpty()) {
-        // Transient network issues only; apply Level-1 asset hygiene without dropping URLs
-        val hasSpecificTail = fallbackTail.any { it.matchesIsbn || !it.isWorkFallback }
-        refinedHead.add(
-          edition.copy(
-            coverCandidates = fallbackTail,
-            suppressDuplicateGalleryCover = if (hasSpecificTail) false else edition.suppressDuplicateGalleryCover,
-          )
-        )
-        continue
-      }
-
-      val nonCollidingEntry =
-        orderedValid.firstOrNull { entry ->
-          val outcome = entry.outcome as CoverInspectionOutcome.Valid
-          val assetKey = entry.candidate.identityKey ?: CoverRanker.coverIdentityKey(entry.candidate.imageUrl)
-          val candIsWorkFallback = entry.candidate.isWorkFallback && !entry.candidate.matchesIsbn
-          !collidesWithAccepted(
-            assetKey = assetKey,
-            outcome = outcome,
-            candidateIsWorkFallback = candIsWorkFallback,
-            accepted = acceptedSignatures,
-          )
-        }
-
-      if (nonCollidingEntry != null) {
-        val outcome = nonCollidingEntry.outcome as CoverInspectionOutcome.Valid
-        val assetKey =
-          nonCollidingEntry.candidate.identityKey
-            ?: CoverRanker.coverIdentityKey(nonCollidingEntry.candidate.imageUrl)
-        val isFallbackOnly = nonCollidingEntry.candidate.isWorkFallback && !nonCollidingEntry.candidate.matchesIsbn
-        acceptedSignatures.add(Triple(assetKey, outcome, isFallbackOnly))
-        val remainingCandidates =
-          (listOf(nonCollidingEntry.candidate) +
-            orderedValid.filter { it.candidate.imageUrl != nonCollidingEntry.candidate.imageUrl }.map { it.candidate } +
-            fallbackTail)
-        refinedHead.add(
-          edition.copy(
-            coverCandidates = remainingCandidates,
-            suppressDuplicateGalleryCover = false,
-          )
-        )
+    val rawPrimary = group.editions.filter { it.languageTierRank <= LanguageTier.EN.rank }
+    val primaryTierIds =
+      if (rawPrimary.isEmpty()) {
+        group.editions.mapTo(HashSet()) { it.candidateId }
       } else {
-        // All validated covers collide with an earlier edition:
-        // Never suppress an edition that owns any edition-specific or ISBN-matched cover;
-        // only suppress when all candidates are generic work-level fallbacks.
-        val allKept = orderedValid.map { it.candidate } + fallbackTail
-        val editionSpecific = allKept.filter { it.matchesIsbn || !it.isWorkFallback }
-        val keptCandidates =
-          if (editionSpecific.isNotEmpty()) {
-            editionSpecific + allKept.filterNot { it.matchesIsbn || !it.isWorkFallback }
-          } else {
-            allKept
-          }
-        val hasEditionSpecific = editionSpecific.isNotEmpty()
-        if (hasEditionSpecific) {
-          val bestValid =
-            orderedValid.firstOrNull { it.candidate.matchesIsbn || !it.candidate.isWorkFallback }
-              ?: orderedValid.first()
-          val bestOutcome = bestValid.outcome as CoverInspectionOutcome.Valid
-          val bestKey = bestValid.candidate.identityKey ?: CoverRanker.coverIdentityKey(bestValid.candidate.imageUrl)
-          acceptedSignatures.add(Triple(bestKey, bestOutcome, false))
-        }
-        refinedHead.add(
-          edition.copy(
-            coverCandidates = keptCandidates,
-            suppressDuplicateGalleryCover = !hasEditionSpecific,
-          )
-        )
+        rawPrimary.mapTo(HashSet()) { it.candidateId }
+      }
+
+    val inspectPool =
+      if (includeSecondaryTier) {
+        group.editions
+      } else {
+        group.primaryTierEditions
+      }
+    val inspectBudget = minOf(inspectPool.size, maxEditionsToInspect.coerceAtLeast(1))
+    val targetSlots = targetVisibleSlots.coerceAtLeast(1)
+
+    data class MutableGalleryCluster(
+      val validEntries: MutableList<InspectedCandidateEntry> = mutableListOf(),
+      val fallbackCovers: MutableList<CoverCandidate> = mutableListOf(),
+      val editions: MutableList<SearchEditionCandidate> = mutableListOf(),
+      val assetKeys: MutableSet<String> = LinkedHashSet(),
+      val normalizedUrls: MutableSet<String> = LinkedHashSet(),
+      var confidence: GalleryCoverClusterConfidence = GalleryCoverClusterConfidence.EXACT_URL,
+      var isLevel2Refined: Boolean = false,
+    )
+
+    val clusters = mutableListOf<MutableGalleryCluster>()
+    val urlToCluster = LinkedHashMap<String, MutableGalleryCluster>()
+    val keyToCluster = LinkedHashMap<String, MutableGalleryCluster>()
+    val coverlessPrimary = mutableListOf<String>()
+    val coverlessSecondary = mutableListOf<String>()
+    val updatedEditionById = LinkedHashMap<String, SearchEditionCandidate>()
+    val inspectedIds = HashSet<String>()
+
+    fun recordCoverless(editionId: String) {
+      if (editionId in primaryTierIds) {
+        if (editionId !in coverlessPrimary) coverlessPrimary.add(editionId)
+      } else {
+        if (editionId !in coverlessSecondary) coverlessSecondary.add(editionId)
       }
     }
 
-    val headAssetKeys =
-      refinedHead
-        .filterNot { it.suppressDuplicateGalleryCover }
-        .mapNotNull { ed ->
-          ed.bestCover?.let { it.identityKey?.takeIf { k -> k.isNotBlank() } ?: CoverRanker.coverIdentityKey(it.imageUrl) }
-        }
-        .filter { it.isNotBlank() }
-        .toSet()
-    val refinedTail =
-      if (tailEditions.isEmpty()) emptyList()
-      else CoverRanker.applyGalleryCoverHygieneToEditions(tailEditions, initialSeenKeys = headAssetKeys)
-    return group.copy(editions = refinedHead + refinedTail)
-  }
-
-  private fun collidesWithAccepted(
-    assetKey: String,
-    outcome: CoverInspectionOutcome.Valid,
-    candidateIsWorkFallback: Boolean,
-    accepted: List<Triple<String, CoverInspectionOutcome.Valid, Boolean>>,
-  ): Boolean {
-    for ((acceptedKey, acceptedOutcome, acceptedIsWorkFallback) in accepted) {
-      // A generic work-level fallback accepted on another edition must never suppress/demote
-      // a legitimate edition-specific or ISBN-matched cover.
-      if (!candidateIsWorkFallback && acceptedIsWorkFallback) continue
-      if (assetKey.isNotBlank() && assetKey == acceptedKey) return true
-      val sim =
-        CoverImageProcessor.compareSignatures(
-          a = outcome.signature,
-          b = acceptedOutcome.signature,
-          aspectA = outcome.metrics.aspectRatio,
-          aspectB = acceptedOutcome.metrics.aspectRatio,
-        )
-      if (sim.isDuplicate) return true
+    fun registerClusterLookup(cluster: MutableGalleryCluster, url: String, key: String) {
+      urlToCluster.putIfAbsent(url, cluster)
+      cluster.normalizedUrls.add(url)
+      if (key.isNotBlank()) {
+        keyToCluster.putIfAbsent(key, cluster)
+        cluster.assetKeys.add(key)
+      }
     }
-    return false
+
+    fun findVisualClusterMatch(
+      entry: InspectedCandidateEntry,
+    ): Pair<MutableGalleryCluster, GalleryCoverClusterConfidence>? {
+      val url = entry.candidate.imageUrl
+      val key =
+        entry.candidate.identityKey?.takeIf { it.isNotBlank() } ?: CoverRanker.coverIdentityKey(url)
+      urlToCluster[url]?.let { return it to GalleryCoverClusterConfidence.EXACT_URL }
+      if (key.isNotBlank()) {
+        keyToCluster[key]?.let { return it to GalleryCoverClusterConfidence.CANONICAL_ASSET }
+      }
+      val outcome = entry.outcome as? CoverInspectionOutcome.Valid ?: return null
+      for (cluster in clusters) {
+        val matched =
+          cluster.validEntries.any { existing ->
+            val mOutcome = existing.outcome as? CoverInspectionOutcome.Valid ?: return@any false
+            CoverImageProcessor.compareSignatures(
+              a = outcome.signature,
+              b = mOutcome.signature,
+              aspectA = outcome.metrics.aspectRatio,
+              aspectB = mOutcome.metrics.aspectRatio,
+            ).isDuplicate
+          }
+        if (matched) {
+          return cluster to GalleryCoverClusterConfidence.PERCEPTUAL_HIGH
+        }
+      }
+      return null
+    }
+
+    fun choosePreferredValidEntry(orderedValid: List<InspectedCandidateEntry>): InspectedCandidateEntry {
+      if (orderedValid.size <= 1) return orderedValid.first()
+      val best = orderedValid.first()
+      val bestIsFallbackOnly = best.candidate.isWorkFallback && !best.candidate.matchesIsbn
+      if (bestIsFallbackOnly && findVisualClusterMatch(best) != null) {
+        val uncollidingSpecific =
+          orderedValid.firstOrNull { cand ->
+            (!cand.candidate.isWorkFallback || cand.candidate.matchesIsbn) &&
+              findVisualClusterMatch(cand) == null
+          }
+        if (uncollidingSpecific != null) return uncollidingSpecific
+      }
+      return best
+    }
+
+    val batchSize = 4
+    var inspectedCount = 0
+    var index = 0
+    while (index < inspectBudget) {
+      val validatedSlotCount = clusters.count { it.isLevel2Refined }
+      if (validatedSlotCount >= targetSlots && index > 0) {
+        break
+      }
+      val remainingNeeded = (targetSlots - validatedSlotCount).coerceAtLeast(1)
+      val end = minOf(inspectBudget, index + minOf(batchSize, remainingNeeded))
+      val batch = inspectPool.subList(index, end)
+      val batchAnalyses =
+        coroutineScope {
+          batch.map { edition ->
+            async {
+              val consolidated = CoverRanker.consolidateForGallery(edition.coverCandidates)
+              if (consolidated.isEmpty()) {
+                Triple(edition, emptyList<InspectedCandidateEntry>(), emptyList<CoverCandidate>())
+              } else {
+                val toCheck = consolidated.take(3)
+                val uncheckedTail = consolidated.drop(toCheck.size)
+                val inspected = toCheck.map { c -> inspectCandidateWithOutcome(c) }
+                Triple(edition, inspected, uncheckedTail)
+              }
+            }
+          }.awaitAll()
+        }
+
+      for ((edition, inspected, uncheckedTail) in batchAnalyses) {
+        inspectedIds.add(edition.candidateId)
+        inspectedCount++
+
+        val validList =
+          inspected
+            .filter { it.outcome is CoverInspectionOutcome.Valid }
+            .sortedByDescending { entry ->
+              val outcome = entry.outcome as CoverInspectionOutcome.Valid
+              clusterSelectionPriority(entry.candidate, outcome)
+            }
+        val transientCandidates =
+          inspected
+            .filter { it.outcome is CoverInspectionOutcome.TransientFailure }
+            .map { it.candidate }
+        val fallbackTail = transientCandidates + uncheckedTail
+
+        if (validList.isEmpty() && fallbackTail.isEmpty()) {
+          updatedEditionById[edition.candidateId] =
+            edition.copy(
+              coverCandidates = emptyList(),
+              suppressDuplicateGalleryCover = false,
+            )
+          recordCoverless(edition.candidateId)
+          continue
+        }
+
+        if (validList.isEmpty()) {
+          updatedEditionById[edition.candidateId] =
+            edition.copy(
+              coverCandidates = fallbackTail,
+              suppressDuplicateGalleryCover = false,
+            )
+          val topFallback = fallbackTail.first()
+          val fKey =
+            topFallback.identityKey?.takeIf { it.isNotBlank() }
+              ?: CoverRanker.coverIdentityKey(topFallback.imageUrl)
+          val match = urlToCluster[topFallback.imageUrl] ?: fKey.takeIf { it.isNotBlank() }?.let { keyToCluster[it] }
+          if (match != null) {
+            match.fallbackCovers.add(topFallback)
+            if (match.editions.none { it.candidateId == edition.candidateId }) {
+              match.editions.add(edition)
+            }
+            registerClusterLookup(match, topFallback.imageUrl, fKey)
+          } else {
+            val created =
+              MutableGalleryCluster(
+                fallbackCovers = mutableListOf(topFallback),
+                editions = mutableListOf(edition),
+                confidence = GalleryCoverClusterConfidence.EXACT_URL,
+                isLevel2Refined = false,
+              )
+            clusters.add(created)
+            registerClusterLookup(created, topFallback.imageUrl, fKey)
+          }
+          continue
+        }
+
+        val chosen = choosePreferredValidEntry(validList)
+        val orderedCandidates =
+          (listOf(chosen.candidate) +
+            validList.filter { it.candidate.imageUrl != chosen.candidate.imageUrl }.map { it.candidate } +
+            fallbackTail)
+        val updatedEdition =
+          edition.copy(
+            coverCandidates = orderedCandidates,
+            suppressDuplicateGalleryCover = false,
+          )
+        updatedEditionById[edition.candidateId] = updatedEdition
+
+        val chosenUrl = chosen.candidate.imageUrl
+        val chosenKey =
+          chosen.candidate.identityKey?.takeIf { it.isNotBlank() }
+            ?: CoverRanker.coverIdentityKey(chosenUrl)
+        val clusterMatch = findVisualClusterMatch(chosen)
+        if (clusterMatch != null) {
+          val (targetCluster, matchConfidence) = clusterMatch
+          targetCluster.validEntries.add(chosen)
+          if (targetCluster.editions.none { it.candidateId == updatedEdition.candidateId }) {
+            targetCluster.editions.add(updatedEdition)
+          }
+          targetCluster.isLevel2Refined = true
+          if (matchConfidence.ordinal > targetCluster.confidence.ordinal) {
+            targetCluster.confidence = matchConfidence
+          }
+          registerClusterLookup(targetCluster, chosenUrl, chosenKey)
+        } else {
+          val created =
+            MutableGalleryCluster(
+              validEntries = mutableListOf(chosen),
+              editions = mutableListOf(updatedEdition),
+              confidence = GalleryCoverClusterConfidence.EXACT_URL,
+              isLevel2Refined = true,
+            )
+          clusters.add(created)
+          registerClusterLookup(created, chosenUrl, chosenKey)
+        }
+      }
+      index = end
+    }
+
+    // Attach remaining uninspected editions (tail beyond window/budget and secondary tier when collapsed)
+    // to existing slots or unrefined Level-1 slots without dropping or duplicating assets.
+    for (edition in group.editions) {
+      if (edition.candidateId in inspectedIds) continue
+      val consolidated = CoverRanker.consolidateForGallery(edition.coverCandidates)
+      val cleanEdition =
+        edition.copy(
+          coverCandidates = consolidated,
+          suppressDuplicateGalleryCover = false,
+        )
+      updatedEditionById[edition.candidateId] = cleanEdition
+      if (consolidated.isEmpty()) {
+        recordCoverless(edition.candidateId)
+        continue
+      }
+      val primary = consolidated.first()
+      val primaryUrl = primary.imageUrl
+      val primaryKey =
+        primary.identityKey?.takeIf { it.isNotBlank() } ?: CoverRanker.coverIdentityKey(primaryUrl)
+      val matchedCluster =
+        urlToCluster[primaryUrl] ?: primaryKey.takeIf { it.isNotBlank() }?.let { keyToCluster[it] }
+      if (matchedCluster != null) {
+        matchedCluster.fallbackCovers.add(primary)
+        if (matchedCluster.editions.none { it.candidateId == cleanEdition.candidateId }) {
+          matchedCluster.editions.add(cleanEdition)
+        }
+        registerClusterLookup(matchedCluster, primaryUrl, primaryKey)
+      } else {
+        val created =
+          MutableGalleryCluster(
+            fallbackCovers = mutableListOf(primary),
+            editions = mutableListOf(cleanEdition),
+            confidence = GalleryCoverClusterConfidence.EXACT_URL,
+            isLevel2Refined = false,
+          )
+        clusters.add(created)
+        registerClusterLookup(created, primaryUrl, primaryKey)
+      }
+    }
+
+    val slots =
+      clusters.mapIndexed { slotIdx, cluster ->
+        val winner =
+          if (cluster.validEntries.isNotEmpty()) {
+            val bestValid =
+              cluster.validEntries.maxByOrNull { entry ->
+                val outcome = entry.outcome as CoverInspectionOutcome.Valid
+                clusterSelectionPriority(entry.candidate, outcome)
+              }!!
+            val allPool =
+              cluster.validEntries.map { it.candidate } + cluster.fallbackCovers
+            val mergedFallbacks =
+              allPool
+                .flatMap { listOf(it.imageUrl) + it.fallbackImageUrls }
+                .mapNotNull(CoverRanker::normalizeCoverUrl)
+                .filter { it != bestValid.candidate.imageUrl }
+                .distinct()
+                .take(8)
+            bestValid.candidate.copy(
+              matchesIsbn = allPool.any { it.matchesIsbn },
+              matchesPublisherYear = allPool.any { it.matchesPublisherYear },
+              matchesLanguage = allPool.any { it.matchesLanguage },
+              isWorkFallback = allPool.all { it.isWorkFallback },
+              fallbackImageUrls = mergedFallbacks,
+              visualQualityScore = allPool.mapNotNull { it.visualQualityScore }.maxOrNull(),
+            )
+          } else {
+            val bestFallback =
+              cluster.fallbackCovers.maxByOrNull { c ->
+                CoverRanker.scoreCandidateForGallery(c) + (c.visualQualityScore ?: 0)
+              }!!
+            val mergedFallbacks =
+              cluster.fallbackCovers
+                .flatMap { listOf(it.imageUrl) + it.fallbackImageUrls }
+                .mapNotNull(CoverRanker::normalizeCoverUrl)
+                .filter { it != bestFallback.imageUrl }
+                .distinct()
+                .take(8)
+            bestFallback.copy(
+              matchesIsbn = cluster.fallbackCovers.any { it.matchesIsbn },
+              matchesPublisherYear = cluster.fallbackCovers.any { it.matchesPublisherYear },
+              matchesLanguage = cluster.fallbackCovers.any { it.matchesLanguage },
+              isWorkFallback = cluster.fallbackCovers.all { it.isWorkFallback },
+              fallbackImageUrls = mergedFallbacks,
+            )
+          }
+
+        val sortedSlotEditions =
+          cluster.editions.sortedWith(
+            compareBy<SearchEditionCandidate> { if (it.candidateId in primaryTierIds) 0 else 1 }
+              .thenBy { it.languageTierRank }
+              .thenBy { if (it.hasLanguageConflict) 1 else 0 }
+              .thenByDescending { it.reliabilityScore }
+              .thenByDescending { if (it.bestIsbn != null) 1 else 0 }
+              .thenByDescending { it.publicationYear ?: 0 }
+          )
+        val primaryEdition = sortedSlotEditions.first()
+        val isSecondaryTier = sortedSlotEditions.none { it.candidateId in primaryTierIds }
+        val baseKey = cluster.assetKeys.firstOrNull()?.takeIf { it.isNotBlank() } ?: winner.imageUrl
+        GalleryCoverSlot(
+          slotId = "slot_${slotIdx}_${baseKey.hashCode().toUInt().toString(16)}",
+          representativeCover = winner,
+          editionIds = sortedSlotEditions.map { it.candidateId }.distinct(),
+          primaryEditionId = primaryEdition.candidateId,
+          clusterConfidence = cluster.confidence,
+          isSecondaryLanguageTier = isSecondaryTier,
+          isLevel2Refined = cluster.isLevel2Refined,
+        )
+      }
+
+    val refinedEditions =
+      group.editions.map { original ->
+        updatedEditionById[original.candidateId] ?: original.copy(suppressDuplicateGalleryCover = false)
+      }
+    val allPoolInspected = inspectPool.all { it.candidateId in inspectedIds }
+    val presentation =
+      GalleryCoverPresentation(
+        slots = slots,
+        coverlessEditionIds = coverlessPrimary.distinct(),
+        secondaryCoverlessEditionIds = coverlessSecondary.distinct(),
+        hasAnyValidatedCover = slots.isNotEmpty(),
+        inspectedEditionCount = inspectedCount,
+        inspectedSlotCount = slots.count { it.isLevel2Refined },
+        isFullyRefined = allPoolInspected && (includeSecondaryTier || group.secondaryTierEditions.isEmpty()),
+      )
+
+    return group.copy(
+      editions = refinedEditions,
+      galleryPresentation = presentation,
+    )
   }
 
   private fun clusterVisuallySimilarCandidates(
@@ -483,7 +699,12 @@ class CoverIntelligenceEngine(
 
     val analysis =
       withContext(cpuDispatcher) {
-        CoverImageProcessor.analyzeBytes(canonicalUrl, payload.contentType, payload.bytes)
+        CoverImageProcessor.analyzeBytes(
+          url = canonicalUrl,
+          contentType = payload.contentType,
+          bytes = payload.bytes,
+          skipGooglePixelPlaceholderCheck = payload.alreadyPlaceholderChecked,
+        )
       }
     return if (analysis.isValidCover && analysis.signature != null && analysis.metrics != null) {
       CoverInspectionOutcome.Valid(canonicalUrl, analysis.signature, analysis.metrics)
@@ -497,6 +718,7 @@ class CoverIntelligenceEngine(
     val isSuccessful: Boolean,
     val contentType: String?,
     val bytes: ByteArray?,
+    val alreadyPlaceholderChecked: Boolean,
   )
 
   private suspend fun executeBytesCall(request: Request): HttpBytesSnapshot =
@@ -520,6 +742,7 @@ class CoverIntelligenceEngine(
                 val body = resp.body
                 val contentLength = body?.contentLength() ?: -1L
                 val contentType = body?.contentType()?.toString()
+                val alreadyPlaceholderChecked = resp.header("X-Dipe-Placeholder-Checked") == "1"
                 val bytes =
                   if (resp.isSuccessful && body != null && contentLength <= MAX_IMAGE_BYTES) {
                     body.bytes()
@@ -533,6 +756,7 @@ class CoverIntelligenceEngine(
                       isSuccessful = resp.isSuccessful,
                       contentType = contentType,
                       bytes = bytes,
+                      alreadyPlaceholderChecked = alreadyPlaceholderChecked,
                     )
                   )
                 }

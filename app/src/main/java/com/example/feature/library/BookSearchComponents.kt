@@ -73,6 +73,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -149,6 +150,7 @@ import com.example.core.designsystem.components.MinimalLanguageBadge
 import com.example.core.designsystem.components.resolveBackArtworkRenderPalette
 import com.example.core.model.CatalogBook
 import com.example.core.model.DuplicateAssessment
+import com.example.core.model.GalleryCoverSlot
 import com.example.core.model.MetadataSource
 import com.example.core.model.ProviderOutcomeState
 import com.example.core.model.SearchEditionCandidate
@@ -580,6 +582,112 @@ internal fun SearchWorkHeaderItem(
   }
 }
 
+@Immutable
+internal data class GallerySlotTileModel(
+  val slot: GalleryCoverSlot,
+  val primaryEdition: SearchEditionCandidate,
+  val displayEdition: SearchEditionCandidate = primaryEdition,
+)
+
+@Composable
+internal fun SearchGallerySlotRowItem(
+  slotItems: List<GallerySlotTileModel>,
+  columnsCount: Int,
+  groupIndex: Int,
+  rowIndex: Int,
+  rowStartIndex: Int,
+  isFirstGalleryRow: Boolean,
+  isLastItemInGroup: Boolean,
+  selectedEditionId: String?,
+  expansionProgressProvider: () -> Float,
+  onToggleSlotSelection: (GallerySlotTileModel) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val reduceMotion = DipeTheme.motion.reduceMotion
+  val density = LocalDensity.current
+  val glidePx = remember(density) { with(density) { (-5).dp.toPx() } }
+
+  val itemShape =
+    if (isLastItemInGroup) {
+      RoundedCornerShape(
+        topStart = 0.dp,
+        topEnd = 0.dp,
+        bottomStart = DipeRadii.surface,
+        bottomEnd = DipeRadii.surface,
+      )
+    } else {
+      RectangleShape
+    }
+
+  val rowBgColor = MaterialTheme.colorScheme.surfaceContainer
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+          val p = if (reduceMotion) 1f else expansionProgressProvider().coerceIn(0f, 1f)
+          clip = isLastItemInGroup || p < 0.999f
+          shape = itemShape
+        }
+        .background(color = rowBgColor, shape = itemShape)
+        .layout { measurable, constraints ->
+          val placeable = measurable.measure(constraints)
+          val p = if (reduceMotion) 1f else expansionProgressProvider().coerceIn(0f, 1f)
+          val heightPx = (placeable.height * p).roundToInt().coerceAtLeast(0)
+          layout(placeable.width, heightPx) {
+            placeable.placeRelative(0, 0)
+          }
+        },
+  ) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .graphicsLayer {
+            val p = if (reduceMotion) 1f else expansionProgressProvider().coerceIn(0f, 1f)
+            val contentAlpha = smoothstep01(0.14f, 0.88f, p)
+            alpha = contentAlpha
+            translationY = (1f - p) * glidePx
+          }
+          .padding(
+            start = 14.dp,
+            end = 14.dp,
+            top = if (isFirstGalleryRow) 10.dp else 6.dp,
+            bottom = if (isLastItemInGroup) 14.dp else 6.dp,
+          ),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      verticalAlignment = Alignment.Bottom,
+    ) {
+      for (colIdx in 0 until columnsCount) {
+        val slotItem = slotItems.getOrNull(colIdx)
+        if (slotItem != null) {
+          val globalIdx = rowStartIndex + colIdx
+          val isPriorityTile = groupIndex == 0 && rowIndex == 0 && colIdx == 0
+          val staggerMs = ((rowIndex * columnsCount + colIdx).coerceIn(0, 10)) * 28L
+          val slotUrls =
+            remember(slotItem.slot.slotId, slotItem.slot.representativeCover) {
+              (listOf(slotItem.slot.representativeCover.imageUrl) +
+                slotItem.slot.representativeCover.fallbackImageUrls).distinct()
+            }
+          val isSelected = selectedEditionId != null && selectedEditionId in slotItem.slot.editionIds
+          SearchEditionGalleryTile(
+            edition = slotItem.displayEdition,
+            isSelected = isSelected,
+            coverUrlsOverride = slotUrls,
+            sharedEditionCount = slotItem.slot.editionIds.size,
+            isPriorityTile = isPriorityTile,
+            lazyAnalysisStaggerMs = staggerMs,
+            testTag = "search_edition_select_${groupIndex}_$globalIdx",
+            onClick = { onToggleSlotSelection(slotItem) },
+            modifier = Modifier.weight(1f),
+          )
+        } else {
+          Spacer(modifier = Modifier.weight(1f))
+        }
+      }
+    }
+  }
+}
+
 @Composable
 internal fun SearchEditionGalleryRowItem(
   editions: List<SearchEditionCandidate>,
@@ -997,6 +1105,8 @@ private fun SearchEditionGalleryTile(
   testTag: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  coverUrlsOverride: List<String>? = null,
+  sharedEditionCount: Int = 1,
   isPriorityTile: Boolean = false,
   lazyAnalysisStaggerMs: Long = 0L,
 ) {
@@ -1067,17 +1177,10 @@ private fun SearchEditionGalleryTile(
     }
   }
 
-  val hasEditionSpecificCover =
-    remember(edition.coverCandidates) {
-      edition.coverCandidates.any { it.matchesIsbn || !it.isWorkFallback }
-    }
   val compactEditionCovers =
-    remember(edition.candidateId, edition.orderedCoverUrls, edition.suppressDuplicateGalleryCover, hasEditionSpecificCover) {
-      if (edition.suppressDuplicateGalleryCover && !hasEditionSpecificCover) {
-        emptyList()
-      } else {
-        CoverRanker.selectForDisplaySize(edition.orderedCoverUrls, maxWidthDp = 120)
-      }
+    remember(edition.candidateId, coverUrlsOverride, edition.orderedCoverUrls) {
+      val sourceUrls = coverUrlsOverride ?: edition.orderedCoverUrls
+      CoverRanker.selectForDisplaySize(sourceUrls, maxWidthDp = 120)
     }
   val thicknessSpec =
     remember(edition.totalPages) { calculateBookThicknessSpec(edition.totalPages) }
@@ -1633,6 +1736,40 @@ private fun SearchEditionGalleryTile(
           lazyAnalysisStaggerMs = lazyAnalysisStaggerMs,
         )
 
+        if (sharedEditionCount > 1 && !isShowingBack) {
+          val sharedCd = stringResource(R.string.search_slot_edition_count_cd, sharedEditionCount)
+          Box(
+            modifier =
+              Modifier.align(Alignment.TopStart)
+                .padding(5.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f))
+                .border(
+                  0.8.dp,
+                  MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                  CircleShape,
+                )
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .semantics { contentDescription = sharedCd }
+                .testTag("${testTag}_edition_count_badge"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = sharedEditionCount.toString(),
+              style =
+                TextStyle(
+                  fontFamily = InterFontFamily,
+                  fontWeight = FontWeight.SemiBold,
+                  fontSize = 10.sp,
+                  lineHeight = 12.sp,
+                  fontFeatureSettings = "tnum",
+                ),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
+          }
+        }
+
         AnimatedVisibility(
           visible = isSelected && !isShowingBack,
           enter = fadeIn(animationSpec = motion.standardTween(140)),
@@ -1706,6 +1843,7 @@ private fun SearchEditionGalleryTile(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SearchWorkActionsFooterItem(
   groupIndex: Int,
@@ -1723,11 +1861,15 @@ internal fun SearchWorkActionsFooterItem(
   onLoadMoreRemoteEditions: () -> Unit,
   onCollapseGroup: () -> Unit,
   modifier: Modifier = Modifier,
+  selectedSlotEditions: List<SearchEditionCandidate> = emptyList(),
+  coverlessEditions: List<SearchEditionCandidate> = emptyList(),
+  onSwitchSelectedEdition: (SearchEditionCandidate) -> Unit = {},
 ) {
   val motion = DipeTheme.motion
   val reduceMotion = motion.reduceMotion
   val density = LocalDensity.current
   val glideOffsetPx = remember(density) { with(density) { (-4).dp.toPx() } }
+  var isCoverlessExpanded by remember(groupIndex, coverlessEditions.size) { mutableStateOf(false) }
 
   val footerShape =
     RoundedCornerShape(
@@ -1745,7 +1887,11 @@ internal fun SearchWorkActionsFooterItem(
       fontFeatureSettings = "tnum",
     )
   val hasSecondaryControls =
-    remainingEditions > 0 || canLoadMoreRemoteEditions || secondaryEditionsCount > 0 || showCollapseAction
+    remainingEditions > 0 ||
+      canLoadMoreRemoteEditions ||
+      secondaryEditionsCount > 0 ||
+      coverlessEditions.isNotEmpty() ||
+      showCollapseAction
 
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1790,11 +1936,76 @@ internal fun SearchWorkActionsFooterItem(
             shrinkVertically(animationSpec = motion.standardTween(120)),
       ) {
         selectedEdition?.let { edition ->
-          Box(
+          Column(
             modifier =
               Modifier.fillMaxWidth()
                 .padding(end = 4.dp, bottom = if (hasSecondaryControls) 8.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            if (selectedSlotEditions.size > 1) {
+              Text(
+                text =
+                  stringResource(
+                    R.string.search_slot_shared_editions_label,
+                    selectedSlotEditions.size,
+                  ),
+                style = searchSansMetadataStyle(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("search_slot_shared_editions_header_$groupIndex"),
+              )
+              FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                selectedSlotEditions.forEachIndexed { idx, slotEdition ->
+                  val isVariantActive = slotEdition.candidateId == edition.candidateId
+                  val variantLabel =
+                    buildEditionCompactLabel(
+                      edition = slotEdition,
+                      fallbackPrefix = stringResource(R.string.search_edition_no_cover_label),
+                    )
+                  Surface(
+                    onClick = {
+                      if (!isVariantActive) {
+                        onSwitchSelectedEdition(slotEdition)
+                      }
+                    },
+                    shape = CircleShape,
+                    color =
+                      if (isVariantActive) MaterialTheme.colorScheme.secondaryContainer
+                      else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    contentColor =
+                      if (isVariantActive) MaterialTheme.colorScheme.onSecondaryContainer
+                      else MaterialTheme.colorScheme.onSurface,
+                    modifier =
+                      Modifier.heightIn(min = 48.dp)
+                        .testTag("search_slot_edition_option_${groupIndex}_$idx"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                      if (isVariantActive) {
+                        Icon(
+                          imageVector = Icons.Outlined.Check,
+                          contentDescription = null,
+                          modifier = Modifier.size(14.dp),
+                        )
+                      }
+                      Text(
+                        text = variantLabel,
+                        style = actionPillTextStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+
             Button(
               onClick = { onConfirmSelectedEdition(edition) },
               shape = CircleShape,
@@ -1833,149 +2044,188 @@ internal fun SearchWorkActionsFooterItem(
       }
 
       if (hasSecondaryControls) {
-        Row(
+        FlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            if (remainingEditions > 0) {
-              val showMoreDesc =
-                stringResource(R.string.search_edition_show_more_local, remainingEditions)
-              Surface(
-                onClick = onShowMoreLocalEditions,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier =
-                  Modifier.minimumInteractiveComponentSize()
-                    .semantics { contentDescription = showMoreDesc }
-                    .testTag("search_edition_show_more_$groupIndex"),
+          if (remainingEditions > 0) {
+            val showMoreDesc =
+              stringResource(R.string.search_edition_show_more_local, remainingEditions)
+            Surface(
+              onClick = onShowMoreLocalEditions,
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+              contentColor = MaterialTheme.colorScheme.onSurface,
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .semantics { contentDescription = showMoreDesc }
+                  .testTag("search_edition_show_more_$groupIndex"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                  )
-                  Text(
-                    text = stringResource(R.string.search_edition_more_local_short, remainingEditions),
-                    style = actionPillTextStyle,
-                    maxLines = 1,
-                  )
-                }
-              }
-            } else if (canLoadMoreRemoteEditions) {
-              val loadMoreDesc = stringResource(R.string.search_edition_load_more)
-              Surface(
-                onClick = onLoadMoreRemoteEditions,
-                enabled = !isLoadingMore,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier =
-                  Modifier.minimumInteractiveComponentSize()
-                    .semantics { contentDescription = loadMoreDesc }
-                    .testTag("search_edition_load_more_$groupIndex"),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  if (isLoadingMore) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(13.dp),
-                      strokeWidth = 1.6.dp,
-                      color = MaterialTheme.colorScheme.secondary,
-                    )
-                  } else {
-                    Icon(
-                      imageVector = Icons.Outlined.Search,
-                      contentDescription = null,
-                      modifier = Modifier.size(15.dp),
-                    )
-                  }
-                  Text(
-                    text = stringResource(R.string.search_edition_load_more_short),
-                    style = actionPillTextStyle,
-                    maxLines = 1,
-                  )
-                }
+                Icon(
+                  imageVector = Icons.Outlined.Add,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = stringResource(R.string.search_edition_more_local_short, remainingEditions),
+                  style = actionPillTextStyle,
+                  maxLines = 1,
+                )
               }
             }
-
-            if (secondaryEditionsCount > 0) {
-              val secondaryDesc =
-                if (isSecondaryEditionsExpanded) {
-                  stringResource(R.string.search_edition_hide_secondary_langs)
-                } else {
-                  stringResource(
-                    R.string.search_edition_show_secondary_langs,
-                    secondaryEditionsCount,
-                  )
-                }
-              val langBg by
-                animateColorAsState(
-                  targetValue =
-                    if (isSecondaryEditionsExpanded) {
-                      MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                      MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-                    },
-                  animationSpec = motion.standardTween(150),
-                  label = "secondary_lang_pill_bg",
-                )
-              val langTint by
-                animateColorAsState(
-                  targetValue =
-                    if (isSecondaryEditionsExpanded) {
-                      MaterialTheme.colorScheme.secondary
-                    } else {
-                      MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                  animationSpec = motion.standardTween(150),
-                  label = "secondary_lang_pill_tint",
-                )
-              Surface(
-                onClick = onToggleSecondaryEditions,
-                shape = CircleShape,
-                color = langBg,
-                contentColor = langTint,
-                modifier =
-                  Modifier.minimumInteractiveComponentSize()
-                    .semantics { contentDescription = secondaryDesc }
-                    .testTag("search_work_secondary_editions_toggle_$groupIndex"),
+          } else if (canLoadMoreRemoteEditions) {
+            val loadMoreDesc = stringResource(R.string.search_edition_load_more)
+            Surface(
+              onClick = onLoadMoreRemoteEditions,
+              enabled = !isLoadingMore,
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+              contentColor = MaterialTheme.colorScheme.onSurface,
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .semantics { contentDescription = loadMoreDesc }
+                  .testTag("search_edition_load_more_$groupIndex"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
+                if (isLoadingMore) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.6.dp,
+                    color = MaterialTheme.colorScheme.secondary,
+                  )
+                } else {
                   Icon(
-                    imageVector = Icons.Outlined.Language,
+                    imageVector = Icons.Outlined.Search,
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                   )
-                  Text(
-                    text = secondaryEditionsCount.toString(),
-                    style = actionPillTextStyle,
-                    maxLines = 1,
-                  )
                 }
+                Text(
+                  text = stringResource(R.string.search_edition_load_more_short),
+                  style = actionPillTextStyle,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+
+          if (secondaryEditionsCount > 0) {
+            val secondaryDesc =
+              if (isSecondaryEditionsExpanded) {
+                stringResource(R.string.search_edition_hide_secondary_langs)
+              } else {
+                stringResource(
+                  R.string.search_edition_show_secondary_langs,
+                  secondaryEditionsCount,
+                )
+              }
+            val langBg by
+              animateColorAsState(
+                targetValue =
+                  if (isSecondaryEditionsExpanded) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                  } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                  },
+                animationSpec = motion.standardTween(150),
+                label = "secondary_lang_pill_bg",
+              )
+            val langTint by
+              animateColorAsState(
+                targetValue =
+                  if (isSecondaryEditionsExpanded) {
+                    MaterialTheme.colorScheme.secondary
+                  } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                animationSpec = motion.standardTween(150),
+                label = "secondary_lang_pill_tint",
+              )
+            Surface(
+              onClick = onToggleSecondaryEditions,
+              shape = CircleShape,
+              color = langBg,
+              contentColor = langTint,
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .semantics { contentDescription = secondaryDesc }
+                  .testTag("search_work_secondary_editions_toggle_$groupIndex"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Language,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = secondaryEditionsCount.toString(),
+                  style = actionPillTextStyle,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+
+          if (coverlessEditions.isNotEmpty()) {
+            val coverlessLabel =
+              stringResource(R.string.search_coverless_editions_toggle, coverlessEditions.size)
+            Surface(
+              onClick = { isCoverlessExpanded = !isCoverlessExpanded },
+              shape = CircleShape,
+              color =
+                if (isCoverlessExpanded) {
+                  MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                  MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                },
+              contentColor =
+                if (isCoverlessExpanded) {
+                  MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .testTag("search_coverless_editions_toggle_$groupIndex"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector =
+                    if (isCoverlessExpanded) Icons.Outlined.ExpandLess
+                    else Icons.Outlined.AutoStories,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = coverlessLabel,
+                  style = actionPillTextStyle,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
 
           if (showCollapseAction) {
+            Spacer(modifier = Modifier.weight(1f, fill = false))
             IconButton(
               onClick = onCollapseGroup,
               modifier =
@@ -1991,9 +2241,83 @@ internal fun SearchWorkActionsFooterItem(
             }
           }
         }
+
+        AnimatedVisibility(
+          visible = coverlessEditions.isNotEmpty() && isCoverlessExpanded,
+          enter =
+            fadeIn(animationSpec = motion.standardTween(140)) +
+              expandVertically(animationSpec = motion.standardTween(150)),
+          exit =
+            fadeOut(animationSpec = motion.standardTween(100)) +
+              shrinkVertically(animationSpec = motion.standardTween(110)),
+        ) {
+          FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            coverlessEditions.forEachIndexed { idx, covEdition ->
+              val isCovSelected = selectedEdition?.candidateId == covEdition.candidateId
+              val covLabel =
+                buildEditionCompactLabel(
+                  edition = covEdition,
+                  fallbackPrefix = stringResource(R.string.search_edition_no_cover_label),
+                )
+              Surface(
+                onClick = { onSwitchSelectedEdition(covEdition) },
+                shape = CircleShape,
+                color =
+                  if (isCovSelected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                contentColor =
+                  if (isCovSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                  else MaterialTheme.colorScheme.onSurface,
+                modifier =
+                  Modifier.heightIn(min = 48.dp)
+                    .testTag("search_coverless_edition_${groupIndex}_$idx"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  if (isCovSelected) {
+                    Icon(
+                      imageVector = Icons.Outlined.Check,
+                      contentDescription = null,
+                      modifier = Modifier.size(14.dp),
+                    )
+                  }
+                  Text(
+                    text = covLabel,
+                    style = actionPillTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
+}
+
+private fun buildEditionCompactLabel(
+  edition: SearchEditionCandidate,
+  fallbackPrefix: String,
+): String {
+  val parts = buildList {
+    edition.publisher?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    edition.publicationYear?.takeIf { it in 1400..2100 }?.let { add(it.toString()) }
+    edition.bestIsbn?.takeLast(4)?.let { add("ISBN $it") }
+    if (isEmpty()) {
+      edition.language?.uppercase(Locale.ROOT)?.let { add(it) }
+      edition.sources.firstOrNull()?.name?.let { add(it.lowercase(Locale.ROOT).replace('_', ' ')) }
+    }
+  }
+  return parts.joinToString(" · ").ifBlank { fallbackPrefix }
 }
 
 @Composable

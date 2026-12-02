@@ -224,7 +224,11 @@ object BibliographicHttpClients {
             .body(ByteArray(0).toResponseBody(null))
             .build()
         }
-        response.newBuilder().body(bytes.toResponseBody(mediaType)).build()
+        response
+          .newBuilder()
+          .header("X-Dipe-Placeholder-Checked", "1")
+          .body(bytes.toResponseBody(mediaType))
+          .build()
       }
       .build()
   }

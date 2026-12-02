@@ -79,21 +79,29 @@ object CoverImageProcessor {
     url: String?,
     contentType: String?,
     bytes: ByteArray,
+    skipGooglePixelPlaceholderCheck: Boolean = false,
   ): ProcessedCoverAnalysis {
     if (!CoverPlaceholderDetector.isValidImageContentType(contentType)) {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "invalid_content_type")
     }
-    if (bytes.size < 256) {
+    if (bytes.size < CoverPlaceholderDetector.MIN_VALID_BYTES) {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "tiny_payload")
-    }
-    if (CoverPlaceholderDetector.isGooglePlaceholderBytes(url, contentType, bytes)) {
-      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
     }
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth < MIN_VALID_DIMENSION_PX || bounds.outHeight < MIN_VALID_DIMENSION_PX) {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "dimensions_too_small")
+    }
+    if (
+      CoverPlaceholderDetector.isGoogleHdSmallPlaceholder(
+        url = url,
+        payloadBytes = bytes.size.toLong(),
+        width = bounds.outWidth,
+        height = bounds.outHeight,
+      )
+    ) {
+      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
     }
     val aspect = bounds.outWidth.toFloat() / bounds.outHeight.toFloat().coerceAtLeast(1f)
     if (aspect < MIN_VALID_ASPECT || aspect > MAX_VALID_ASPECT) {
@@ -111,6 +119,13 @@ object CoverImageProcessor {
         ?: return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "corrupt_decode")
 
     return try {
+      if (
+        !skipGooglePixelPlaceholderCheck &&
+          CoverPlaceholderDetector.isGoogleBooksHost(url) &&
+          CoverPlaceholderDetector.isKnownGooglePlaceholderBitmap(bitmap)
+      ) {
+        return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
+      }
       analyzeBitmapInternal(
         bitmap = bitmap,
         nativeWidth = bounds.outWidth,
@@ -128,18 +143,33 @@ object CoverImageProcessor {
     url: String?,
     contentType: String?,
     file: File,
+    skipGooglePixelPlaceholderCheck: Boolean = false,
   ): ProcessedCoverAnalysis {
-    if (!file.exists() || file.length() < 256L) {
+    if (!CoverPlaceholderDetector.isValidImageContentType(contentType)) {
+      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "invalid_content_type")
+    }
+    if (!file.exists()) {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "missing_or_tiny_file")
     }
-    if (CoverPlaceholderDetector.isGooglePlaceholderFile(url, contentType, file)) {
-      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
+    val length = file.length()
+    if (length < CoverPlaceholderDetector.MIN_VALID_BYTES) {
+      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "missing_or_tiny_file")
     }
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     if (bounds.outWidth < MIN_VALID_DIMENSION_PX || bounds.outHeight < MIN_VALID_DIMENSION_PX) {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "dimensions_too_small")
+    }
+    if (
+      CoverPlaceholderDetector.isGoogleHdSmallPlaceholder(
+        url = url,
+        payloadBytes = length,
+        width = bounds.outWidth,
+        height = bounds.outHeight,
+      )
+    ) {
+      return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
     }
     val aspect = bounds.outWidth.toFloat() / bounds.outHeight.toFloat().coerceAtLeast(1f)
     if (aspect < MIN_VALID_ASPECT || aspect > MAX_VALID_ASPECT) {
@@ -157,6 +187,13 @@ object CoverImageProcessor {
         ?: return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "corrupt_decode")
 
     return try {
+      if (
+        !skipGooglePixelPlaceholderCheck &&
+          CoverPlaceholderDetector.isGoogleBooksHost(url) &&
+          CoverPlaceholderDetector.isKnownGooglePlaceholderBitmap(bitmap)
+      ) {
+        return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "google_placeholder")
+      }
       analyzeBitmapInternal(
         bitmap = bitmap,
         nativeWidth = bounds.outWidth,
@@ -451,6 +488,8 @@ object CoverImageProcessor {
     var step1GradientSum = 0.0
     var step4GradientSum = 0.0
     var laplacianSum = 0.0
+    var edgeLapSum = 0.0
+    var edgeSamples = 0
     var gradSamples = 0
     var step4Samples = 0
 
@@ -460,9 +499,14 @@ object CoverImageProcessor {
         val c = luma[row + x]
         val gx = abs(luma[row + x + 1] - c)
         val gy = abs(luma[row + bw + x] - c)
-        step1GradientSum += (gx + gy)
+        val g1 = gx + gy
+        step1GradientSum += g1
         val lap = abs(4f * c - luma[row + x - 1] - luma[row + x + 1] - luma[row - bw + x] - luma[row + bw + x])
         laplacianSum += lap
+        if (g1 >= 12f) {
+          edgeLapSum += lap
+          edgeSamples++
+        }
         gradSamples++
 
         if (x + 4 < bw && y + 4 < bh) {
@@ -475,10 +519,13 @@ object CoverImageProcessor {
     val meanStep1 = if (gradSamples > 0) (step1GradientSum / gradSamples).toFloat() else 0f
     val meanStep4 = if (step4Samples > 0) (step4GradientSum / step4Samples).toFloat() else 0f
     val meanLap = if (gradSamples > 0) (laplacianSum / gradSamples).toFloat() else 0f
+    val meanEdgeLap = if (edgeSamples > 0) (edgeLapSum / edgeSamples).toFloat() else 0f
     val fineToCoarseRatio = if (meanStep4 > 1f) meanStep1 / meanStep4 else 1f
+    val hasRazorSharpEdges = edgeSamples >= 16 && meanEdgeLap >= 30f
 
     val isBlurryOrUpscaled =
       nativeWidth >= 280 &&
+        !hasRazorSharpEdges &&
         ((meanStep1 < 3.4f && fineToCoarseRatio < 0.42f) || meanLap < 2.2f)
 
     val rawSharpness =
@@ -486,24 +533,30 @@ object CoverImageProcessor {
     val sharpnessScore =
       if (isBlurryOrUpscaled) (rawSharpness / 3).coerceAtMost(8) else rawSharpness
 
-    // 8x8 JPEG block boundary discontinuity penalty comparing grid steps (% 8 == 7) vs mid-block control (% 8 == 3)
+    // 8x8 JPEG block boundary discontinuity penalty (at sampleSize=1 -> 8x8 grid; at sampleSize=2 -> 4x4 grid)
     var artifactPenalty = 0
-    if (sampleSize == 1 && bw >= 64 && bh >= 64) {
+    if ((sampleSize == 1 || sampleSize == 2) && bw >= 64 && bh >= 64) {
+      val blockMask = if (sampleSize == 1) 7 else 3
+      val gridMod = blockMask
+      val midMod = if (sampleSize == 1) 3 else 1
+      val startOffset = if (sampleSize == 1) 5 else 2
+      val minCross = if (sampleSize == 1) 1.6 else 0.75
+      val minExcessFloor = if (sampleSize == 1) 40.0 else 16.0
       var gridStepExcess = 0.0
       var gridSamples = 0
       var midStepExcess = 0.0
       var midSamples = 0
       for (y in 4 until bh - 4 step 2) {
         val row = y * bw
-        for (x in 5 until bw - 6) {
-          val mod = x and 7
-          if (mod == 7 || mod == 3) {
+        for (x in startOffset until bw - 6) {
+          val mod = x and blockMask
+          if (mod == gridMod || mod == midMod) {
             val cross = abs(luma[row + x + 1] - luma[row + x]).toDouble()
             val neighborMean =
               (abs(luma[row + x] - luma[row + x - 1]) + abs(luma[row + x + 2] - luma[row + x + 1])) * 0.5
-            if (cross >= 1.6 && cross > neighborMean * 1.45) {
+            if (cross >= minCross && cross > neighborMean * 1.45) {
               val excess = cross - neighborMean
-              if (mod == 7) {
+              if (mod == gridMod) {
                 gridStepExcess += excess
                 gridSamples++
               } else {
@@ -515,15 +568,15 @@ object CoverImageProcessor {
         }
       }
       for (x in 4 until bw - 4 step 2) {
-        for (y in 5 until bh - 6) {
-          val mod = y and 7
-          if (mod == 7 || mod == 3) {
+        for (y in startOffset until bh - 6) {
+          val mod = y and blockMask
+          if (mod == gridMod || mod == midMod) {
             val cross = abs(luma[(y + 1) * bw + x] - luma[y * bw + x]).toDouble()
             val neighborMean =
               (abs(luma[y * bw + x] - luma[(y - 1) * bw + x]) + abs(luma[(y + 2) * bw + x] - luma[(y + 1) * bw + x])) * 0.5
-            if (cross >= 1.6 && cross > neighborMean * 1.45) {
+            if (cross >= minCross && cross > neighborMean * 1.45) {
               val excess = cross - neighborMean
-              if (mod == 7) {
+              if (mod == gridMod) {
                 gridStepExcess += excess
                 gridSamples++
               } else {
@@ -534,7 +587,7 @@ object CoverImageProcessor {
           }
         }
       }
-      if (gridSamples >= 24 && gridStepExcess > midStepExcess * 1.35 + 40.0) {
+      if (gridSamples >= 24 && gridStepExcess > midStepExcess * 1.35 + minExcessFloor) {
         val ratio = gridStepExcess / midStepExcess.coerceAtLeast(15.0)
         artifactPenalty = ((ratio - 1.25) * 14.0).roundToInt().coerceIn(8, 26)
       }

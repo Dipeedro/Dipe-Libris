@@ -1,6 +1,10 @@
 package com.example.core.bibliographic.domain
 
 import com.example.core.model.CoverCandidate
+import com.example.core.model.GalleryCoverClusterConfidence
+import com.example.core.model.GalleryCoverPresentation
+import com.example.core.model.GalleryCoverSlot
+import com.example.core.model.LanguageTier
 import com.example.core.model.MetadataSource
 import com.example.core.model.SearchEditionCandidate
 import java.net.URI
@@ -137,75 +141,190 @@ object CoverRanker {
       .sortedByDescending { it.score }
   }
 
+  fun buildLevel1GalleryPresentation(
+    editions: List<SearchEditionCandidate>,
+  ): GalleryCoverPresentation {
+    if (editions.isEmpty()) {
+      return GalleryCoverPresentation()
+    }
+    val rawPrimary = editions.filter { it.languageTierRank <= LanguageTier.EN.rank }
+    val primaryTierIds =
+      if (rawPrimary.isEmpty()) {
+        editions.mapTo(HashSet()) { it.candidateId }
+      } else {
+        rawPrimary.mapTo(HashSet()) { it.candidateId }
+      }
+
+    data class MutableSlotCluster(
+      val normalizedUrl: String,
+      val identityKey: String,
+      val covers: MutableList<CoverCandidate>,
+      val editions: MutableList<SearchEditionCandidate>,
+      var confidence: GalleryCoverClusterConfidence,
+    )
+
+    val clusters = mutableListOf<MutableSlotCluster>()
+    val byUrl = LinkedHashMap<String, MutableSlotCluster>()
+    val byIdentityKey = LinkedHashMap<String, MutableSlotCluster>()
+    val coverlessPrimary = mutableListOf<String>()
+    val coverlessSecondary = mutableListOf<String>()
+
+    for (edition in editions) {
+      val consolidated = consolidateForGallery(edition.coverCandidates)
+      if (consolidated.isEmpty()) {
+        if (edition.candidateId in primaryTierIds) {
+          coverlessPrimary.add(edition.candidateId)
+        } else {
+          coverlessSecondary.add(edition.candidateId)
+        }
+        continue
+      }
+
+      val primary = consolidated.first()
+      val primaryKey =
+        primary.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(primary.imageUrl)
+
+      // Only if the top candidate is an untargeted work fallback that already appears in a slot
+      // and this edition carries a distinct, uncolliding edition-specific cover, promote that cover.
+      val chosenCover =
+        if (
+          primary.isWorkFallback &&
+            !primary.matchesIsbn &&
+            (primary.imageUrl in byUrl || (primaryKey.isNotEmpty() && primaryKey in byIdentityKey))
+        ) {
+          consolidated.firstOrNull { cand ->
+            if (cand.isWorkFallback && !cand.matchesIsbn) return@firstOrNull false
+            val k = cand.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(cand.imageUrl)
+            cand.imageUrl !in byUrl && (k.isEmpty() || k !in byIdentityKey)
+          } ?: primary
+        } else {
+          primary
+        }
+
+      val chosenUrl = chosenCover.imageUrl
+      val chosenKey =
+        chosenCover.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(chosenUrl)
+
+      val existingByUrl = byUrl[chosenUrl]
+      val existingByKey = chosenKey.takeIf { it.isNotEmpty() }?.let { byIdentityKey[it] }
+      val targetCluster = existingByUrl ?: existingByKey
+
+      if (targetCluster != null) {
+        targetCluster.covers.add(chosenCover)
+        // Include secondary covers of this edition only as variant fallbacks on representative later if same asset
+        for (extra in consolidated) {
+          if (extra.imageUrl != chosenUrl) {
+            val extraKey =
+              extra.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(extra.imageUrl)
+            if (extraKey == chosenKey && chosenKey.isNotEmpty()) {
+              targetCluster.covers.add(extra)
+            }
+          }
+        }
+        if (targetCluster.editions.none { it.candidateId == edition.candidateId }) {
+          targetCluster.editions.add(edition)
+        }
+        if (existingByUrl == null && existingByKey != null &&
+          targetCluster.confidence == GalleryCoverClusterConfidence.EXACT_URL
+        ) {
+          targetCluster.confidence = GalleryCoverClusterConfidence.CANONICAL_ASSET
+        }
+        byUrl.putIfAbsent(chosenUrl, targetCluster)
+        if (chosenKey.isNotEmpty()) {
+          byIdentityKey.putIfAbsent(chosenKey, targetCluster)
+        }
+      } else {
+        val created =
+          MutableSlotCluster(
+            normalizedUrl = chosenUrl,
+            identityKey = chosenKey,
+            covers = mutableListOf(chosenCover),
+            editions = mutableListOf(edition),
+            confidence = GalleryCoverClusterConfidence.EXACT_URL,
+          )
+        clusters.add(created)
+        byUrl[chosenUrl] = created
+        if (chosenKey.isNotEmpty()) {
+          byIdentityKey[chosenKey] = created
+        }
+      }
+    }
+
+    val slots =
+      clusters.mapIndexed { index, cluster ->
+        val winner =
+          cluster.covers.maxByOrNull { c ->
+            scoreCandidate(c) + (c.visualQualityScore ?: 0)
+          }!!
+        val mergedFallbacks =
+          (cluster.covers.flatMap { listOf(it.imageUrl) + it.fallbackImageUrls })
+            .mapNotNull(::normalizeCoverUrl)
+            .filter { it != winner.imageUrl && !isLikelyPlaceholder(it) }
+            .distinct()
+            .take(8)
+        val representative =
+          winner.copy(
+            matchesIsbn = cluster.covers.any { it.matchesIsbn },
+            matchesPublisherYear = cluster.covers.any { it.matchesPublisherYear },
+            matchesLanguage = cluster.covers.any { it.matchesLanguage },
+            isWorkFallback = cluster.covers.all { it.isWorkFallback },
+            fallbackImageUrls = mergedFallbacks,
+            visualQualityScore = cluster.covers.mapNotNull { it.visualQualityScore }.maxOrNull(),
+          )
+        val sortedSlotEditions =
+          cluster.editions.sortedWith(
+            compareBy<SearchEditionCandidate> { if (it.candidateId in primaryTierIds) 0 else 1 }
+              .thenBy { it.languageTierRank }
+              .thenBy { if (it.hasLanguageConflict) 1 else 0 }
+              .thenByDescending { it.reliabilityScore }
+              .thenByDescending { if (it.bestIsbn != null) 1 else 0 }
+              .thenByDescending { it.publicationYear ?: 0 }
+          )
+        val primaryEdition = sortedSlotEditions.first()
+        val isSecondaryTier = sortedSlotEditions.none { it.candidateId in primaryTierIds }
+        val baseKey = cluster.identityKey.ifBlank { winner.imageUrl }
+        GalleryCoverSlot(
+          slotId = "slot_${index}_${baseKey.hashCode().toUInt().toString(16)}",
+          representativeCover = representative,
+          editionIds = sortedSlotEditions.map { it.candidateId }.distinct(),
+          primaryEditionId = primaryEdition.candidateId,
+          clusterConfidence = cluster.confidence,
+          isSecondaryLanguageTier = isSecondaryTier,
+          isLevel2Refined = false,
+        )
+      }
+
+    return GalleryCoverPresentation(
+      slots = slots,
+      coverlessEditionIds = coverlessPrimary.distinct(),
+      secondaryCoverlessEditionIds = coverlessSecondary.distinct(),
+      hasAnyValidatedCover = slots.isNotEmpty(),
+      inspectedEditionCount = 0,
+      inspectedSlotCount = slots.size,
+      isFullyRefined = false,
+    )
+  }
+
   /**
-   * Ensures an expanded edition gallery inside a single work card never shows the exact same
-   * cover asset repeated across multiple editions (e.g. Open Library work-level cover_i fallbacks).
-   * Tries promoting a distinct non-colliding cover from the edition first; otherwise marks
-   * [SearchEditionCandidate.suppressDuplicateGalleryCover] so the tile renders its typographic
-   * cover instead of repeating identical artwork.
+   * Normalizes and ranks per-edition cover candidates without suppressing editions or setting
+   * destructive duplicate suppression flags. Visual gallery clustering happens cleanly inside
+   * [buildLevel1GalleryPresentation] and Level-2 [CoverIntelligenceEngine].
    */
   fun applyGalleryCoverHygieneToEditions(
     editions: List<SearchEditionCandidate>,
-    initialSeenKeys: Set<String> = emptySet(),
+    @Suppress("UNUSED_PARAMETER") initialSeenKeys: Set<String> = emptySet(),
   ): List<SearchEditionCandidate> {
     if (editions.isEmpty()) return editions
-    if (editions.size == 1 && initialSeenKeys.isEmpty()) {
-      return editions.map { if (it.suppressDuplicateGalleryCover) it.copy(suppressDuplicateGalleryCover = false) else it }
-    }
-    val seenAssetKeys = HashSet<String>(initialSeenKeys)
     return editions.map { edition ->
-      val covers = rankAndDeduplicate(edition.coverCandidates)
-      if (covers.isEmpty()) {
-        return@map edition.copy(suppressDuplicateGalleryCover = false)
-      }
-      val primary = covers.first()
-      val primaryKey = primary.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(primary.imageUrl)
-      val editionSpecificCovers = covers.filter { it.matchesIsbn || !it.isWorkFallback }
-      if (editionSpecificCovers.isNotEmpty()) {
-        // Edition has at least one edition-specific / ISBN-matched cover: NEVER suppress it.
-        // If primary was a colliding work fallback, promote the best edition-specific candidate instead.
-        val primaryIsFallback = primary.isWorkFallback && !primary.matchesIsbn
-        val ordered =
-          if (primaryIsFallback && primaryKey in seenAssetKeys) {
-            val chosen =
-              editionSpecificCovers.firstOrNull { cand ->
-                val k = cand.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(cand.imageUrl)
-                k.isNotEmpty() && k !in seenAssetKeys
-              } ?: editionSpecificCovers.first()
-            listOf(chosen) + covers.filter { it.imageUrl != chosen.imageUrl }
-          } else {
-            covers
-          }
-        val activeKey = ordered.first().let { it.identityKey?.takeIf { k -> k.isNotBlank() } ?: coverIdentityKey(it.imageUrl) }
-        if (activeKey.isNotEmpty()) {
-          seenAssetKeys.add(activeKey)
-        }
-        edition.copy(coverCandidates = ordered, suppressDuplicateGalleryCover = false)
-      } else if (primaryKey !in seenAssetKeys) {
-        if (primaryKey.isNotEmpty()) {
-          seenAssetKeys.add(primaryKey)
-        }
-        edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = false)
-      } else {
-        val uniqueReplacement =
-          covers.firstOrNull { cand ->
-            val k = cand.identityKey?.takeIf { it.isNotBlank() } ?: coverIdentityKey(cand.imageUrl)
-            k.isNotEmpty() && k !in seenAssetKeys
-          }
-        if (uniqueReplacement != null) {
-          val uKey =
-            uniqueReplacement.identityKey?.takeIf { it.isNotBlank() }
-              ?: coverIdentityKey(uniqueReplacement.imageUrl)
-          seenAssetKeys.add(uKey)
-          val reordered = listOf(uniqueReplacement) + covers.filter { it.imageUrl != uniqueReplacement.imageUrl }
-          edition.copy(coverCandidates = reordered, suppressDuplicateGalleryCover = false)
-        } else {
-          // Only generic work-level fallbacks remain and exact asset is already shown by an earlier edition
-          edition.copy(coverCandidates = covers, suppressDuplicateGalleryCover = true)
-        }
-      }
+      val consolidated = consolidateForGallery(edition.coverCandidates)
+      edition.copy(
+        coverCandidates = consolidated,
+        suppressDuplicateGalleryCover = false,
+      )
     }
   }
+
+  internal fun scoreCandidateForGallery(candidate: CoverCandidate): Int = scoreCandidate(candidate)
 
   /**
    * Para miniaturas compactas em listas/cards de pesquisa (<= 120.dp), prioriza variantes leves

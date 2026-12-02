@@ -123,6 +123,36 @@ enum class MatchTier(val rank: Int) {
   DERIVATIVE_OR_ACADEMIC(6),
 }
 
+enum class GalleryCoverClusterConfidence {
+  EXACT_URL,
+  CANONICAL_ASSET,
+  PERCEPTUAL_HIGH,
+}
+
+@Immutable
+@Serializable
+data class GalleryCoverSlot(
+  val slotId: String,
+  val representativeCover: CoverCandidate,
+  val editionIds: List<String>,
+  val primaryEditionId: String,
+  val clusterConfidence: GalleryCoverClusterConfidence,
+  val isSecondaryLanguageTier: Boolean = false,
+  val isLevel2Refined: Boolean = false,
+)
+
+@Immutable
+@Serializable
+data class GalleryCoverPresentation(
+  val slots: List<GalleryCoverSlot> = emptyList(),
+  val coverlessEditionIds: List<String> = emptyList(),
+  val secondaryCoverlessEditionIds: List<String> = emptyList(),
+  val hasAnyValidatedCover: Boolean = slots.isNotEmpty(),
+  val inspectedEditionCount: Int = 0,
+  val inspectedSlotCount: Int = 0,
+  val isFullyRefined: Boolean = false,
+)
+
 @Immutable
 @Serializable
 data class SearchWorkGroup(
@@ -143,6 +173,7 @@ data class SearchWorkGroup(
   val totalAvailableEditionsHint: Int? = null,
   val matchTierName: String = MatchTier.EXACT_WORK.name,
   val bundleKindName: String = TitleBundleKind.SINGLE.name,
+  val galleryPresentation: GalleryCoverPresentation? = null,
 ) {
   val effectiveMatchTier: MatchTier
     get() = MatchTier.entries.firstOrNull { it.name == matchTierName } ?: MatchTier.EXACT_WORK
@@ -154,12 +185,19 @@ data class SearchWorkGroup(
     get() = primaryAuthors.joinToString(", ") { it.name }
 
   val previewCoverUrl: String?
-    get() = editions.firstNotNullOfOrNull { it.bestCover?.imageUrl }
+    get() =
+      galleryPresentation?.slots?.firstOrNull()?.representativeCover?.imageUrl
+        ?: editions.firstNotNullOfOrNull { it.bestCover?.imageUrl }
 
   val previewFallbackCoverUrls: List<String>
     get() {
       val primary = previewCoverUrl
-      return editions.flatMap { it.orderedCoverUrls }.distinct().filterNot { it == primary }.take(10)
+      val slotUrls =
+        galleryPresentation?.slots?.flatMap {
+          listOf(it.representativeCover.imageUrl) + it.representativeCover.fallbackImageUrls
+        }.orEmpty()
+      val editionUrls = editions.flatMap { it.orderedCoverUrls }
+      return (slotUrls + editionUrls).distinct().filterNot { it == primary }.take(10)
     }
 
   val primaryTierEditions: List<SearchEditionCandidate>
@@ -173,6 +211,53 @@ data class SearchWorkGroup(
       val primary = editions.filter { it.languageTierRank <= LanguageTier.EN.rank }
       return if (primary.isEmpty()) emptyList() else editions.filter { it.languageTierRank > LanguageTier.EN.rank }
     }
+
+  fun effectiveGalleryPresentation(): GalleryCoverPresentation =
+    galleryPresentation ?: com.example.core.bibliographic.domain.CoverRanker.buildLevel1GalleryPresentation(editions)
+
+  fun visibleGallerySlots(includeSecondaryTier: Boolean): List<GalleryCoverSlot> {
+    val presentation = effectiveGalleryPresentation()
+    if (includeSecondaryTier) return presentation.slots
+    val visibleSet = primaryTierEditions.mapTo(HashSet()) { it.candidateId }
+    return presentation.slots.mapNotNull { slot ->
+      val visibleIds = slot.editionIds.filter { it in visibleSet }
+      if (visibleIds.isEmpty()) {
+        null
+      } else {
+        val primaryId =
+          if (slot.primaryEditionId in visibleIds) slot.primaryEditionId else visibleIds.first()
+        slot.copy(
+          editionIds = visibleIds,
+          primaryEditionId = primaryId,
+          isSecondaryLanguageTier = false,
+        )
+      }
+    }
+  }
+
+  fun editionsForSlot(slot: GalleryCoverSlot, includeSecondaryTier: Boolean): List<SearchEditionCandidate> {
+    val allowedIds =
+      if (includeSecondaryTier) {
+        slot.editionIds.toHashSet()
+      } else {
+        val primarySet = primaryTierEditions.mapTo(HashSet()) { it.candidateId }
+        slot.editionIds.filterTo(HashSet()) { it in primarySet }
+      }
+    val byId = editions.associateBy { it.candidateId }
+    return slot.editionIds.mapNotNull { id -> if (id in allowedIds) byId[id] else null }
+  }
+
+  fun visibleCoverlessEditions(includeSecondaryTier: Boolean): List<SearchEditionCandidate> {
+    val presentation = effectiveGalleryPresentation()
+    val allowedIds =
+      if (includeSecondaryTier) {
+        (presentation.coverlessEditionIds + presentation.secondaryCoverlessEditionIds).toHashSet()
+      } else {
+        presentation.coverlessEditionIds.toHashSet()
+      }
+    val editionPool = if (includeSecondaryTier) editions else primaryTierEditions
+    return editionPool.filter { it.candidateId in allowedIds }
+  }
 }
 
 enum class ProviderOutcomeState {

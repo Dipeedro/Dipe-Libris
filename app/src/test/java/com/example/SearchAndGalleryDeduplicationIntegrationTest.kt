@@ -335,14 +335,17 @@ class SearchAndGalleryDeduplicationIntegrationTest {
       assertEquals("0747532699", mergedStandard.isbn10)
       assertTrue(mergedStandard.sources.containsAll(listOf(MetadataSource.OPEN_LIBRARY, MetadataSource.GOOGLE_BOOKS)))
 
-      // Verify expanded gallery displays ZERO repeated cover photos
-      val visibleGalleryCoverUrls =
-        finalGroupEditions
-          .filterNot { it.suppressDuplicateGalleryCover }
-          .mapNotNull { it.bestCover?.imageUrl }
+      val finalGroup = finalResp!!.workGroups.single()
+      val slots = finalGroup.visibleGallerySlots(includeSecondaryTier = false)
+      val visibleGalleryCoverUrls = slots.map { it.representativeCover.imageUrl }
       assertEquals(visibleGalleryCoverUrls.distinct().size, visibleGalleryCoverUrls.size)
       val schEdition = finalGroupEditions.first { it.isbn13 == "9780439708180" }
-      assertTrue("Scholastic edition sharing same cover artwork should suppress duplicate gallery photo", schEdition.suppressDuplicateGalleryCover)
+      val sharedScarletSlot = slots.firstOrNull { mergedStandard.candidateId in it.editionIds }
+      assertNotNull("Bloomsbury standard edition must have a gallery cover slot", sharedScarletSlot)
+      assertTrue(
+        "Scholastic edition sharing same cover artwork should share the consolidated gallery slot without deleting the edition",
+        schEdition.candidateId in sharedScarletSlot!!.editionIds,
+      )
 
       // Pass merged standard edition into BookReviewViewModel -> verify gallery collapses all variants & visually identical covers!
       draftStore.setReviewDraft(ReviewDraftPayload(mode = BookReviewMode.IMPORTED, candidate = mergedStandard))

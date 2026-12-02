@@ -450,6 +450,7 @@ object WorkGroupingEngine {
             isDerivative = isDerivativeClass,
           )
 
+        val presentation = CoverRanker.buildLevel1GalleryPresentation(enrichedEditions)
         val group =
           SearchWorkGroup(
             groupId = deterministicGroupId,
@@ -468,6 +469,7 @@ object WorkGroupingEngine {
             totalAvailableEditionsHint = totalHints,
             matchTierName = bestTier.name,
             bundleKindName = bestBundleKind.name,
+            galleryPresentation = presentation,
           )
 
         val bundleOrder =
@@ -841,11 +843,19 @@ object WorkGroupingEngine {
             candForms.maxOfOrNull { cf -> BibliographicMath.tokenSimilarity(gf, cf) } ?: 0f
           } ?: 0f
 
+        val groupSubNorm = BibliographicMath.normalizeText(workGroup.subtitle)
+        val candSubNorm = struct.subtitleNormalized
+        val groupEd = RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(groupSubNorm)
+        val candEd = RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(candSubNorm)
         val subOk =
-          struct.subtitleNormalized.isEmpty() ||
-            RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(struct.subtitleNormalized) ||
-            (workGroup.subtitle != null &&
-              BibliographicMath.tokenSimilarity(workGroup.subtitle, struct.subtitleNormalized) >= 0.70f)
+          areSubtitlesCompatibleForSameWork(
+            subA = groupSubNorm,
+            subB = candSubNorm,
+            edA = groupEd,
+            edB = candEd,
+            sharesSameWorkKey = sharesWorkKey,
+            authorBothPresent = groupAuthorSurname.isNotEmpty() && candSurname.isNotEmpty(),
+          )
 
         val acceptsIntoWork =
           sharesWorkKey || (maxTitleSim >= 0.85f && subOk)
@@ -929,15 +939,101 @@ object WorkGroupingEngine {
       sources = mergedSources,
       primaryLanguageTierRank = sortedEditions.minOfOrNull { it.languageTierRank } ?: workGroup.primaryLanguageTierRank,
       totalAvailableEditionsHint = updatedHint,
+      galleryPresentation = CoverRanker.buildLevel1GalleryPresentation(sortedEditions),
     )
   }
 
-  private fun belongsToSameWork(itemA: EvaluatedCandidate, itemB: EvaluatedCandidate): Boolean {
+  private val descriptiveTaglineSubtitleRegex =
+    Regex(
+      "^(?:(?:um|uma|a|an|the|o|os|as)\\s+)?" +
+        "(?:romance|novela|ficcao|fiction|thriller|suspense|misterio|mystery|terror|horror|fantasia|fantasy|" +
+        "conto|contos|short\\s+stories|novel|story|stories|tale|memoir|biography|biografia|" +
+        "bestseller|best[- ]seller|international\\s+bestseller|" +
+        "edicao|edition|classic|classico|drama|aventura|adventure|" +
+        "(?:a\\s+)?serie\\s+.*|series\\b.*|(?:livro|book|vol(?:ume)?\\.?)[\\s\\-:#]*[0-9ivx]+\\b.*)\\b.*",
+      RegexOption.IGNORE_CASE,
+    )
+
+  private fun isDescriptiveTaglineOrSeriesSubtitle(subNorm: String): Boolean {
+    if (subNorm.isBlank()) return true
+    if (RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(subNorm)) return true
+    if (RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(subNorm)) return false
+    return descriptiveTaglineSubtitleRegex.matches(subNorm)
+  }
+
+  private fun areSubtitlesCompatibleForSameWork(
+    subA: String,
+    subB: String,
+    edA: Boolean,
+    edB: Boolean,
+    sharesSameWorkKey: Boolean,
+    authorBothPresent: Boolean,
+  ): Boolean {
+    if (subA.isEmpty() && subB.isEmpty()) return true
+    if (edA && edB) return true
+
+    if (subA.isNotEmpty() && subB.isNotEmpty()) {
+      if (!edA && !edB) {
+        val cueA = RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(subA)
+        val cueB = RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(subB)
+        if (cueA != cueB) return false
+        return BibliographicMath.tokenSimilarity(subA, subB) >= 0.70f
+      }
+      val nonEdSub = if (!edA) subA else subB
+      if (RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(nonEdSub)) return false
+      if (sharesSameWorkKey) return true
+      return authorBothPresent && isDescriptiveTaglineOrSeriesSubtitle(nonEdSub)
+    }
+
+    val nonEmptySub = if (subA.isNotEmpty()) subA else subB
+    if (RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(nonEmptySub)) return false
+    if (sharesSameWorkKey) return authorBothPresent
+    if (isDescriptiveTaglineOrSeriesSubtitle(nonEmptySub)) {
+      return authorBothPresent
+    }
+    return false
+  }
+
+  internal data class WorkGroupingDecision(
+    val sameWork: Boolean,
+    val reason: String,
+  )
+
+  internal fun assessWorkPairDiagnostic(
+    candA: SearchEditionCandidate,
+    candB: SearchEditionCandidate,
+    isAcademicA: Boolean = false,
+    isAcademicB: Boolean = false,
+  ): WorkGroupingDecision {
+    val itemA =
+      EvaluatedCandidate(
+        candidate = candA,
+        evaluation = CandidateMatchEvaluation(accepted = true, queryMatchScore = 100, titleMatchScore = 100, authorMatchScore = 100, significantTokenCoverage = 1f, isAcademicOrDerivative = isAcademicA),
+        titleStructure = BibliographicMath.extractTitleStructure(candA.editionTitle ?: candA.workTitle, candA.subtitle),
+      )
+    val itemB =
+      EvaluatedCandidate(
+        candidate = candB,
+        evaluation = CandidateMatchEvaluation(accepted = true, queryMatchScore = 100, titleMatchScore = 100, authorMatchScore = 100, significantTokenCoverage = 1f, isAcademicOrDerivative = isAcademicB),
+        titleStructure = BibliographicMath.extractTitleStructure(candB.editionTitle ?: candB.workTitle, candB.subtitle),
+      )
+    return evaluateSameWorkDecision(itemA, itemB)
+  }
+
+  private fun belongsToSameWork(itemA: EvaluatedCandidate, itemB: EvaluatedCandidate): Boolean =
+    evaluateSameWorkDecision(itemA, itemB).sameWork
+
+  private fun evaluateSameWorkDecision(
+    itemA: EvaluatedCandidate,
+    itemB: EvaluatedCandidate,
+  ): WorkGroupingDecision {
     val structA = itemA.titleStructure
     val structB = itemB.titleStructure
 
     // Barreira #1: Derivado/Acadêmico jamais se funde à obra literária
-    if (itemA.evaluation.isAcademicOrDerivative != itemB.evaluation.isAcademicOrDerivative) return false
+    if (itemA.evaluation.isAcademicOrDerivative != itemB.evaluation.isAcademicOrDerivative) {
+      return WorkGroupingDecision(false, "academic_or_derivative_barrier")
+    }
 
     val a = itemA.candidate
     val b = itemB.candidate
@@ -951,57 +1047,73 @@ object WorkGroupingEngine {
     val subB = structB.subtitleNormalized
     val edA = RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(subA)
     val edB = RelevanceAndDerivativeFilter.isEditionOrVolumeSubtitle(subB)
+    val authorBothPresent = surnameA.isNotEmpty() && surnameB.isNotEmpty()
 
     // Barreira #2: Pacote estrutural (COLLECTION_OR_BOX e OMNIBUS jamais se misturam;
-    // SINGLE <-> SERIES_VOLUME só se conecta quando compartilha título-núcleo exato sem subtítulo temático, ex: "(Livro 3)")
+    // SINGLE <-> SERIES_VOLUME conecta quando compartilha título-núcleo exato e subtítulos compatíveis sem volume conflitante)
     if (structA.bundleKind != structB.bundleKind) {
+      val singleVsSeries =
+        (structA.bundleKind == TitleBundleKind.SINGLE && structB.bundleKind == TitleBundleKind.SERIES_VOLUME) ||
+          (structA.bundleKind == TitleBundleKind.SERIES_VOLUME && structB.bundleKind == TitleBundleKind.SINGLE)
+      val subsBridgeOk =
+        areSubtitlesCompatibleForSameWork(
+          subA = subA,
+          subB = subB,
+          edA = edA,
+          edB = edB,
+          sharesSameWorkKey = sharesSameWorkKey,
+          authorBothPresent = authorBothPresent,
+        )
       val singleVolumeBridgeAllowed =
-        ((structA.bundleKind == TitleBundleKind.SINGLE && structB.bundleKind == TitleBundleKind.SERIES_VOLUME) ||
-          (structA.bundleKind == TitleBundleKind.SERIES_VOLUME && structB.bundleKind == TitleBundleKind.SINGLE)) &&
+        singleVsSeries &&
           structA.coreNormalized.isNotEmpty() &&
           structA.coreNormalized == structB.coreNormalized &&
-          edA &&
-          edB &&
-          (sharesSameWorkKey || (surnameA.isNotEmpty() && surnameB.isNotEmpty()))
-      if (!singleVolumeBridgeAllowed) return false
+          subsBridgeOk &&
+          (sharesSameWorkKey || authorBothPresent)
+      if (!singleVolumeBridgeAllowed) {
+        return WorkGroupingDecision(false, "bundle_kind_conflict")
+      }
     }
 
     // Barreira #3: Volume numérico e Subtítulo temático distinto em séries
     if (structA.volumeNumber != null && structB.volumeNumber != null && structA.volumeNumber != structB.volumeNumber) {
-      return false
+      return WorkGroupingDecision(false, "explicit_volume_conflict")
     }
     if ((structA.volumeNumber ?: 1) > 1 && structB.volumeNumber == null && structA.coreNormalized != structB.coreNormalized) {
-      return false
+      return WorkGroupingDecision(false, "series_volume_core_mismatch")
     }
     if ((structB.volumeNumber ?: 1) > 1 && structA.volumeNumber == null && structA.coreNormalized != structB.coreNormalized) {
-      return false
+      return WorkGroupingDecision(false, "series_volume_core_mismatch")
     }
 
     // Barreira #4: Autor principal (impede fusão de homônimos como "Coraline" de autores distintos)
     val authorCompat =
-      if (surnameA.isNotEmpty() && surnameB.isNotEmpty()) {
+      if (authorBothPresent) {
         BibliographicMath.tokenSimilarity(surnameA, surnameB) >= 0.70f
       } else {
         true
       }
-    if (!authorCompat) return false
+    if (!authorCompat) {
+      return WorkGroupingDecision(false, "author_mismatch")
+    }
 
-    if (subA.isNotEmpty() && subB.isNotEmpty()) {
-      if (!edA && !edB) {
-        val subSim = BibliographicMath.tokenSimilarity(subA, subB)
-        if (subSim < 0.70f) return false
-      }
-    } else if ((subA.isNotEmpty() && !edA) || (subB.isNotEmpty() && !edB)) {
-      // Barreira #3b: Um candidato possui subtítulo explicativo não-editorial e o outro não tem subtítulo
-      val nonEmptySub = if (subA.isNotEmpty()) subA else subB
-      if (surnameA.isEmpty() || surnameB.isEmpty()) return false
-      if (RelevanceAndDerivativeFilter.hasExplanatoryCompanionOrAcademicCue(nonEmptySub)) return false
-      if (!sharesSameWorkKey) return false
+    // Barreira #3b: Compatibilidade simétrica/assimétrica de subtítulos sem impedir taglines editoriais entre fontes
+    if (
+      !areSubtitlesCompatibleForSameWork(
+        subA = subA,
+        subB = subB,
+        edA = edA,
+        edB = edB,
+        sharesSameWorkKey = sharesSameWorkKey,
+        authorBothPresent = authorBothPresent,
+      )
+    ) {
+      return WorkGroupingDecision(false, "subtitle_conflict")
     }
 
     // Evidência forte por chave de obra / Wikidata (após passar nas 4 barreiras!)
     if (sharesSameWorkKey) {
-      return true
+      return WorkGroupingDecision(true, "shared_work_key")
     }
 
     // Comparação cruzada considerando título da obra, título traduzido da edição e título original
@@ -1033,10 +1145,18 @@ object WorkGroupingEngine {
         formsB.maxOfOrNull { fb -> BibliographicMath.tokenSimilarity(fa, fb) } ?: 0f
       } ?: 0f
 
-    if (surnameA.isEmpty() || surnameB.isEmpty()) {
-      return maxFormSim >= 0.94f
+    if (!authorBothPresent) {
+      return if (maxFormSim >= 0.94f && (subA.isEmpty() && subB.isEmpty())) {
+        WorkGroupingDecision(true, "missing_author_exact_title")
+      } else {
+        WorkGroupingDecision(false, "missing_author_insufficient_title_match")
+      }
     }
-    return maxFormSim >= 0.86f
+    return if (maxFormSim >= 0.86f) {
+      WorkGroupingDecision(true, "title_and_author_match")
+    } else {
+      WorkGroupingDecision(false, "title_similarity_below_threshold")
+    }
   }
 
   private fun pickCanonicalTitle(

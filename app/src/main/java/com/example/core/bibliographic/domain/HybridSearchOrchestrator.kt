@@ -242,19 +242,17 @@ open class HybridSearchOrchestrator(
                     parsedIntent = intent,
                   )
                 } else {
+                  fun sanitizeCachedGroup(group: SearchWorkGroup): SearchWorkGroup {
+                    val hygienicEditions = CoverRanker.applyGalleryCoverHygieneToEditions(group.editions)
+                    return group.copy(
+                      editions = hygienicEditions,
+                      galleryPresentation = CoverRanker.buildLevel1GalleryPresentation(hygienicEditions),
+                    )
+                  }
                   GroupedSearchOutcome(
-                    primaryGroups =
-                      decodedPayload.primaryGroups.map {
-                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
-                      },
-                    secondaryGroups =
-                      decodedPayload.secondaryGroups.map {
-                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
-                      },
-                    derivativeGroups =
-                      decodedPayload.derivativeGroups.map {
-                        it.copy(editions = CoverRanker.applyGalleryCoverHygieneToEditions(it.editions))
-                      },
+                    primaryGroups = decodedPayload.primaryGroups.map(::sanitizeCachedGroup),
+                    secondaryGroups = decodedPayload.secondaryGroups.map(::sanitizeCachedGroup),
+                    derivativeGroups = decodedPayload.derivativeGroups.map(::sanitizeCachedGroup),
                   )
                 }
               val precomputedLocal = precomputeLocalCatalog(allLocalBooks)
@@ -812,6 +810,33 @@ open class HybridSearchOrchestrator(
     return nextResponse
   }
 
+  open fun updateCachedGroupPresentation(refinedGroup: SearchWorkGroup) {
+    synchronized(memoryCacheLock) {
+      val keysToUpdate = mutableListOf<Pair<String, MemoryCacheEntry>>()
+      for ((key, entry) in memoryCache.entries) {
+        val resp = entry.response
+        val matchFound =
+          resp.workGroups.any { it.groupId == refinedGroup.groupId } ||
+            resp.secondaryWorkGroups.any { it.groupId == refinedGroup.groupId } ||
+            resp.derivativeWorkGroups.any { it.groupId == refinedGroup.groupId }
+        if (matchFound) {
+          fun replaceInList(list: List<SearchWorkGroup>): List<SearchWorkGroup> =
+            list.map { if (it.groupId == refinedGroup.groupId) refinedGroup else it }
+          val updatedResp =
+            resp.copy(
+              workGroups = replaceInList(resp.workGroups),
+              secondaryWorkGroups = replaceInList(resp.secondaryWorkGroups),
+              derivativeWorkGroups = replaceInList(resp.derivativeWorkGroups),
+            )
+          keysToUpdate.add(key to entry.copy(response = updatedResp))
+        }
+      }
+      for ((key, updatedEntry) in keysToUpdate) {
+        memoryCache[key] = updatedEntry
+      }
+    }
+  }
+
   suspend fun expandWorkEditions(
     workGroup: SearchWorkGroup,
     preferredLanguage: String? = null,
@@ -1091,9 +1116,9 @@ open class HybridSearchOrchestrator(
     val langPart = BibliographicMath.normalizeLanguageCode(preferredLanguage).orEmpty()
     val isbn = intent.parsedIsbn
     return if (isbn != null) {
-      "v7:isbn:${isbn.isbn13 ?: isbn.cleaned}:lang=$langPart"
+      "v8:isbn:${isbn.isbn13 ?: isbn.cleaned}:lang=$langPart"
     } else {
-      "v7:q:${intent.normalizedQuery}:exl=${intent.explicitLanguageRequest.orEmpty()}:pref=$langPart:exp=$expandSecondary"
+      "v8:q:${intent.normalizedQuery}:exl=${intent.explicitLanguageRequest.orEmpty()}:pref=$langPart:exp=$expandSecondary"
     }
   }
 
@@ -1122,7 +1147,7 @@ open class HybridSearchOrchestrator(
         .take(MAX_CACHED_CANDIDATES)
         .map { cand ->
           cand.copy(
-            coverCandidates = cand.coverCandidates.take(4),
+            coverCandidates = CoverRanker.consolidateForGallery(cand.coverCandidates).take(8),
             synopsisCandidates =
               cand.synopsisCandidates.take(1).map { syn ->
                 if (syn.text.length > 600) syn.copy(text = syn.text.take(600)) else syn

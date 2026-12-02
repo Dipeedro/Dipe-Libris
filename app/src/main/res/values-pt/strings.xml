@@ -542,4 +542,8 @@
     <string name="cd_hide_edition_details">Voltar à capa da edição</string>
     <string name="cd_edition_verso_details">Dados da edição: %1$s</string>
     <string name="cd_edition_verso_no_details">Verso da capa, sem detalhes bibliográficos</string>
+    <string name="search_slot_shared_editions_label">Edições com esta capa (%1$d)</string>
+    <string name="search_coverless_editions_toggle">Edições sem capa (%1$d)</string>
+    <string name="search_edition_no_cover_label">Edição</string>
+    <string name="search_slot_edition_count_cd">%1$d edições compartilham esta capa</string>
 </resources>

@@ -565,4 +565,8 @@
     <string name="cd_hide_edition_details">Return to edition cover</string>
     <string name="cd_edition_verso_details">Edition details: %1$s</string>
     <string name="cd_edition_verso_no_details">Edition back cover, no bibliographic details</string>
+    <string name="search_slot_shared_editions_label">Editions sharing this cover (%1$d)</string>
+    <string name="search_coverless_editions_toggle">Editions without cover (%1$d)</string>
+    <string name="search_edition_no_cover_label">Edition</string>
+    <string name="search_slot_edition_count_cd">%1$d editions sharing this cover</string>
 </resources>

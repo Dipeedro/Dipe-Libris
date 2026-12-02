@@ -560,6 +560,8 @@ class CoverIntelligenceEngineTest {
     val refined = engine.refineWorkGroupGalleryCovers(group)
     assertEquals(2, refined.editions.size)
     assertTrue(refined.editions.none { it.suppressDuplicateGalleryCover })
+    assertEquals(2, refined.visibleGallerySlots(false).size)
+    assertTrue(refined.visibleCoverlessEditions(false).isEmpty())
     assertEquals("https://cdn.test/ed1_cover.jpg", refined.editions[0].bestCover?.imageUrl)
     assertEquals("https://cdn.test/ed2_cover.jpg", refined.editions[1].bestCover?.imageUrl)
   }
@@ -610,6 +612,7 @@ class CoverIntelligenceEngineTest {
     val refined = engine.refineWorkGroupGalleryCovers(group)
     assertTrue(refined.editions.none { it.suppressDuplicateGalleryCover })
     assertEquals(2, refined.editions.mapNotNull { it.bestCover?.imageUrl }.distinct().size)
+    assertEquals(2, refined.visibleGallerySlots(false).size)
   }
 
   @Test
@@ -663,10 +666,13 @@ class CoverIntelligenceEngineTest {
         editions = CoverRanker.applyGalleryCoverHygieneToEditions(listOf(ed1Fallback, ed2EditionSpecific, ed3Fallback)),
       )
     val refined = engine.refineWorkGroupGalleryCovers(group)
-    assertTrue("First work fallback edition remains visible", !refined.editions[0].suppressDuplicateGalleryCover)
-    assertTrue("Edition-specific cover must NEVER be suppressed by a work fallback", !refined.editions[1].suppressDuplicateGalleryCover)
+    assertEquals(3, refined.editions.size)
+    assertTrue(refined.editions.none { it.suppressDuplicateGalleryCover })
     assertEquals("https://cdn.test/isbn_edition_cover.jpg", refined.editions[1].bestCover?.imageUrl)
-    assertTrue("Duplicate fallback-only reprint is cleanly suppressed without hiding edition", refined.editions[2].suppressDuplicateGalleryCover)
+    val slots = refined.visibleGallerySlots(false)
+    assertEquals("Visually identical fallback and ISBN artwork consolidate into 1 gallery slot", 1, slots.size)
+    assertEquals("https://cdn.test/isbn_edition_cover.jpg", slots.first().representativeCover.imageUrl)
+    assertEquals(setOf("ed1_fb", "ed2_specific", "ed3_fb"), slots.first().editionIds.toSet())
   }
 
   @Test
@@ -765,10 +771,13 @@ class CoverIntelligenceEngineTest {
       )
     val refined = engine.refineWorkGroupGalleryCovers(group)
     assertEquals(2, refined.editions.size)
-    assertTrue("No-cover edition clears invalid candidates for clean typographic fallback", refined.editions[0].coverCandidates.isEmpty())
+    assertTrue("No-cover edition clears invalid candidates", refined.editions[0].coverCandidates.isEmpty())
     assertTrue(!refined.editions[0].suppressDuplicateGalleryCover)
-    assertTrue("Other edition remains valid and unsuppressed", !refined.editions[1].suppressDuplicateGalleryCover)
+    assertTrue(!refined.editions[1].suppressDuplicateGalleryCover)
     assertEquals("https://cdn.test/valid_edition.jpg", refined.editions[1].bestCover?.imageUrl)
+    assertEquals(1, refined.visibleGallerySlots(false).size)
+    assertEquals("ed_valid", refined.visibleGallerySlots(false).single().primaryEditionId)
+    assertEquals(listOf("ed_none"), refined.visibleCoverlessEditions(false).map { it.candidateId })
   }
 
   private fun renderPublisherTemplateCover(w: Int, h: Int, artworkVariant: Int): Bitmap {

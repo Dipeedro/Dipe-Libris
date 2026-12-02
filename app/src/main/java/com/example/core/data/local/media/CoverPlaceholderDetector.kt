@@ -16,9 +16,9 @@ import kotlin.math.min
  */
 object CoverPlaceholderDetector {
 
-  private const val MIN_VALID_BYTES = 256L
-  private const val GOOGLE_HD_PLACEHOLDER_MAX_BYTES = 11_000L
-  private const val MIN_VALID_DIMENSION_PX = 49
+  internal const val MIN_VALID_BYTES = 256L
+  internal const val GOOGLE_HD_PLACEHOLDER_MAX_BYTES = 11_000L
+  internal const val MIN_VALID_DIMENSION_PX = 49
 
   fun isGoogleBooksHost(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
@@ -31,6 +31,16 @@ object CoverPlaceholderDetector {
     val lower = url!!.lowercase()
     return "fife=w" in lower || "zoom=0" in lower || "/frontcovers/" in lower
   }
+
+  fun isGoogleHdSmallPlaceholder(
+    url: String?,
+    payloadBytes: Long,
+    width: Int,
+    height: Int,
+  ): Boolean =
+    isGoogleHdProbeUrl(url) &&
+      payloadBytes <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES &&
+      (width < 200 || height < 250)
 
   fun isValidImageContentType(contentType: String?): Boolean {
     val clean = contentType?.substringBefore(';')?.trim()?.lowercase() ?: return true
@@ -50,10 +60,7 @@ object CoverPlaceholderDetector {
     if (bounds.outWidth < MIN_VALID_DIMENSION_PX || bounds.outHeight < MIN_VALID_DIMENSION_PX) {
       return true
     }
-    if (isGoogleHdProbeUrl(url) &&
-      bytes.size <= GOOGLE_HD_PLACEHOLDER_MAX_BYTES &&
-      (bounds.outWidth < 200 || bounds.outHeight < 250)
-    ) {
+    if (isGoogleHdSmallPlaceholder(url, bytes.size.toLong(), bounds.outWidth, bounds.outHeight)) {
       return true
     }
 
