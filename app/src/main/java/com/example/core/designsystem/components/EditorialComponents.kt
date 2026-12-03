@@ -1,12 +1,15 @@
 package com.example.core.designsystem.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -48,7 +51,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -411,10 +416,13 @@ fun EditorialMetadataStrip(
 
 @Composable
 fun EditorialEmptyState(
-  icon: ImageVector,
+  icon: ImageVector? = null,
   title: String,
   body: String,
   modifier: Modifier = Modifier,
+  @DrawableRes illustrationRes: Int? = null,
+  illustrationSize: Dp = 100.dp,
+  illustrationTestTag: String? = null,
   actionLabel: String? = null,
   actionTestTag: String? = null,
   onAction: (() -> Unit)? = null,
@@ -424,55 +432,72 @@ fun EditorialEmptyState(
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
     contentPadding = PaddingValues(DipeSpacing.lg),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalAlignment = Alignment.Start,
-      verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-    ) {
-      Box(
-        modifier =
-          Modifier.size(40.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center,
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val resolvedIllustrationSize =
+        if (maxWidth >= 520.dp) illustrationSize + 12.dp else illustrationSize
+
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.secondary,
-          modifier = Modifier.size(20.dp),
-        )
-      }
-      Spacer(modifier = Modifier.height(DipeSpacing.xxs))
-      Text(
-        text = title,
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      if (body.isNotBlank()) {
-        Text(
-          text = body,
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      if (actionLabel != null && onAction != null) {
-        Spacer(modifier = Modifier.height(DipeSpacing.xs))
-        OutlinedButton(
-          onClick = onAction,
-          shape = CircleShape,
-          border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
-          contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.sm),
-          modifier =
-            Modifier.minimumInteractiveComponentSize().let { base ->
-              if (actionTestTag != null) base.testTag(actionTestTag) else base
-            },
-        ) {
-          Text(
-            text = actionLabel,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        if (illustrationRes != null) {
+          Image(
+            painter = painterResource(id = illustrationRes),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier =
+              Modifier.size(resolvedIllustrationSize).let { base ->
+                if (illustrationTestTag != null) base.testTag(illustrationTestTag) else base
+              },
           )
+        } else if (icon != null) {
+          Box(
+            modifier =
+              Modifier.size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(DipeSpacing.xxs))
+        Text(
+          text = title,
+          style = MaterialTheme.typography.headlineSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (body.isNotBlank()) {
+          Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (actionLabel != null && onAction != null) {
+          Spacer(modifier = Modifier.height(DipeSpacing.xs))
+          OutlinedButton(
+            onClick = onAction,
+            shape = CircleShape,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+            contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.sm),
+            modifier =
+              Modifier.minimumInteractiveComponentSize().let { base ->
+                if (actionTestTag != null) base.testTag(actionTestTag) else base
+              },
+          ) {
+            Text(
+              text = actionLabel,
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
         }
       }
     }

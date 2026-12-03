@@ -10,7 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,18 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -310,6 +306,7 @@ fun HomeScreen(
         ) {
           if (featuredReading == null) {
             HomeEmptyStage(
+              stageAvailableHeight = minStageHeight,
               onChooseFromLibrary = onChooseFromLibrary,
               onCatalogBook = onCatalogBook,
               modifier = Modifier.testTag("home_empty_stage"),
@@ -1011,6 +1008,7 @@ private val HomeEmptyCopyVariants =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeEmptyStage(
+  stageAvailableHeight: Dp = 520.dp,
   onChooseFromLibrary: () -> Unit,
   onCatalogBook: () -> Unit,
   modifier: Modifier = Modifier,
@@ -1090,13 +1088,19 @@ private fun HomeEmptyStage(
     val useTwoColumns = maxWidth >= 520.dp
 
     if (useTwoColumns) {
+      val illustrationSize =
+        if (maxWidth >= 700.dp && stageAvailableHeight >= 320.dp) {
+          212.dp
+        } else {
+          (stageAvailableHeight * 0.72f).coerceIn(140.dp, 188.dp)
+        }
       Row(
-        modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(vertical = DipeSpacing.sm),
+        modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(vertical = DipeSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xl, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         HomeEmptyBookEmblem(
-          circleSize = 132.dp,
+          illustrationSize = illustrationSize,
           reduceMotion = reduceMotion,
           idlePhaseProvider = idlePhaseProvider,
           modifier =
@@ -1162,12 +1166,13 @@ private fun HomeEmptyStage(
         }
       }
     } else {
+      val illustrationSize = (stageAvailableHeight * 0.34f).coerceIn(148.dp, 184.dp)
       Column(
         modifier = Modifier.fillMaxWidth().widthIn(max = 400.dp).padding(vertical = DipeSpacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         HomeEmptyBookEmblem(
-          circleSize = 112.dp,
+          illustrationSize = illustrationSize,
           reduceMotion = reduceMotion,
           idlePhaseProvider = idlePhaseProvider,
           modifier =
@@ -1178,7 +1183,7 @@ private fun HomeEmptyStage(
             },
         )
 
-        Spacer(modifier = Modifier.height(DipeSpacing.lg))
+        Spacer(modifier = Modifier.height(DipeSpacing.md))
 
         Column(
           modifier =
@@ -1285,170 +1290,33 @@ private fun HomeEmptySecondaryActionButton(
 
 @Composable
 private fun HomeEmptyBookEmblem(
-  circleSize: Dp,
+  illustrationSize: Dp,
   reduceMotion: Boolean,
   idlePhaseProvider: () -> Float,
   modifier: Modifier = Modifier,
 ) {
-  val discColor = MaterialTheme.colorScheme.secondaryContainer
-  val accentColor = MaterialTheme.colorScheme.secondary
-  val pageHighlightColor = MaterialTheme.colorScheme.surfaceContainerLowest
+  val density = LocalDensity.current
+  val maxFloatPx = remember(density) { with(density) { 2.5.dp.toPx() } }
 
   Box(
-    modifier = modifier.size(circleSize),
+    modifier = modifier.size(illustrationSize),
     contentAlignment = Alignment.Center,
   ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val t = if (reduceMotion) 0.5f else idlePhaseProvider()
-      // Smooth sine wave in [0f, 1f]
-      val wave = ((1f - kotlin.math.cos(t * kotlin.math.PI.toFloat())) * 0.5f)
-      val floatShiftY = if (reduceMotion) 0f else (0.5f - wave) * 4.5.dp.toPx()
-      val radius = minOf(size.width, size.height) * 0.5f
-      val centerX = size.width * 0.5f
-      val centerY = size.height * 0.5f
-
-      // Calm outer editorial halo ring
-      drawCircle(
-        color = accentColor.copy(alpha = if (reduceMotion) 0.14f else 0.10f + (0.10f * wave)),
-        radius = radius - 1.dp.toPx(),
-        style = Stroke(width = 1.dp.toPx()),
-      )
-
-      // Tonal medallion disc
-      drawCircle(
-        color = discColor,
-        radius = radius - 6.dp.toPx(),
-      )
-
-      // Prominent open book symbol scaled for clear visual hierarchy inside the medallion
-      val bookWidth = (radius * 2f) * 0.58f
-      val bookHeight = bookWidth * 0.72f
-      val leftX = centerX - (bookWidth * 0.5f)
-      val rightX = centerX + (bookWidth * 0.5f)
-      val topY = centerY - (bookHeight * 0.5f) + floatShiftY
-      val bottomY = centerY + (bookHeight * 0.5f) + floatShiftY
-      val pageLift = if (reduceMotion) 0f else (wave - 0.5f) * 1.4.dp.toPx()
-      val spineDip = bookHeight * 0.14f
-      val strokeMain = (bookWidth * 0.055f).coerceAtLeast(2.2.dp.toPx())
-      val strokeThin = (bookWidth * 0.036f).coerceAtLeast(1.4.dp.toPx())
-
-      val leftPagePath =
-        Path().apply {
-          moveTo(centerX, topY + spineDip)
-          cubicTo(
-            centerX - bookWidth * 0.16f,
-            topY - pageLift,
-            leftX + bookWidth * 0.12f,
-            topY - pageLift,
-            leftX,
-            topY + bookHeight * 0.07f,
-          )
-          lineTo(leftX, bottomY - bookHeight * 0.05f)
-          cubicTo(
-            leftX + bookWidth * 0.14f,
-            bottomY - bookHeight * 0.09f,
-            centerX - bookWidth * 0.16f,
-            bottomY - bookHeight * 0.09f,
-            centerX,
-            bottomY + spineDip * 0.45f,
-          )
-          close()
-        }
-
-      val rightPagePath =
-        Path().apply {
-          moveTo(centerX, topY + spineDip)
-          cubicTo(
-            centerX + bookWidth * 0.16f,
-            topY - pageLift,
-            rightX - bookWidth * 0.12f,
-            topY - pageLift,
-            rightX,
-            topY + bookHeight * 0.07f,
-          )
-          lineTo(rightX, bottomY - bookHeight * 0.05f)
-          cubicTo(
-            rightX - bookWidth * 0.14f,
-            bottomY - bookHeight * 0.09f,
-            centerX + bookWidth * 0.16f,
-            bottomY - bookHeight * 0.09f,
-            centerX,
-            bottomY + spineDip * 0.45f,
-          )
-          close()
-        }
-
-      drawPath(path = leftPagePath, color = pageHighlightColor.copy(alpha = 0.72f))
-      drawPath(path = rightPagePath, color = pageHighlightColor.copy(alpha = 0.88f))
-
-      drawPath(
-        path = leftPagePath,
-        color = accentColor,
-        style = Stroke(width = strokeMain, cap = StrokeCap.Round, join = StrokeJoin.Round),
-      )
-      drawPath(
-        path = rightPagePath,
-        color = accentColor,
-        style = Stroke(width = strokeMain, cap = StrokeCap.Round, join = StrokeJoin.Round),
-      )
-
-      // Central spine crease
-      drawLine(
-        color = accentColor,
-        start = Offset(centerX, topY + spineDip),
-        end = Offset(centerX, bottomY + spineDip * 0.45f),
-        strokeWidth = strokeThin,
-        cap = StrokeCap.Round,
-      )
-
-      // Subtle typographic lines on both open pages
-      val lineY1 = topY + bookHeight * 0.36f
-      val lineY2 = topY + bookHeight * 0.56f
-      drawLine(
-        color = accentColor.copy(alpha = 0.52f),
-        start = Offset(leftX + bookWidth * 0.11f, lineY1),
-        end = Offset(centerX - bookWidth * 0.10f, lineY1 - bookHeight * 0.03f),
-        strokeWidth = strokeThin,
-        cap = StrokeCap.Round,
-      )
-      drawLine(
-        color = accentColor.copy(alpha = 0.42f),
-        start = Offset(leftX + bookWidth * 0.11f, lineY2),
-        end = Offset(centerX - bookWidth * 0.14f, lineY2 - bookHeight * 0.03f),
-        strokeWidth = strokeThin,
-        cap = StrokeCap.Round,
-      )
-      drawLine(
-        color = accentColor.copy(alpha = 0.52f),
-        start = Offset(centerX + bookWidth * 0.10f, lineY1 - bookHeight * 0.03f),
-        end = Offset(rightX - bookWidth * 0.11f, lineY1),
-        strokeWidth = strokeThin,
-        cap = StrokeCap.Round,
-      )
-      drawLine(
-        color = accentColor.copy(alpha = 0.42f),
-        start = Offset(centerX + bookWidth * 0.10f, lineY2 - bookHeight * 0.03f),
-        end = Offset(rightX - bookWidth * 0.16f, lineY2),
-        strokeWidth = strokeThin,
-        cap = StrokeCap.Round,
-      )
-
-      // Bookmark ribbon extending softly below the spine
-      val ribbonX = centerX + bookWidth * 0.09f
-      val ribbonTop = bottomY - bookHeight * 0.02f
-      val ribbonBottom = bottomY + bookHeight * 0.24f
-      val ribbonWidth = bookWidth * 0.09f
-      val ribbonPath =
-        Path().apply {
-          moveTo(ribbonX - ribbonWidth * 0.5f, ribbonTop)
-          lineTo(ribbonX + ribbonWidth * 0.5f, ribbonTop)
-          lineTo(ribbonX + ribbonWidth * 0.5f, ribbonBottom)
-          lineTo(ribbonX, ribbonBottom - ribbonWidth * 0.48f)
-          lineTo(ribbonX - ribbonWidth * 0.5f, ribbonBottom)
-          close()
-        }
-      drawPath(path = ribbonPath, color = accentColor)
-    }
+    Image(
+      painter = painterResource(id = R.drawable.ill_empty_library),
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            if (!reduceMotion) {
+              val t = idlePhaseProvider()
+              val wave = (1f - kotlin.math.cos(t * kotlin.math.PI.toFloat())) * 0.5f
+              translationY = (0.5f - wave) * maxFloatPx
+            }
+          }
+          .testTag("home_empty_illustration"),
+    )
   }
 }
 

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -922,7 +921,8 @@ fun BookSearchScreen(
         } else if (!uiState.hasSearched && !uiState.isSearching && uiState.localLiveMatches.isEmpty()) {
           item(key = "search_initial_prompt", contentType = "empty_state") {
             EditorialEmptyState(
-              icon = Icons.Outlined.Search,
+              illustrationRes = R.drawable.ill_book_search,
+              illustrationTestTag = "search_empty_prompt_illustration",
               title = stringResource(R.string.search_empty_prompt_title),
               body = stringResource(R.string.search_empty_prompt_body),
               actionLabel = stringResource(R.string.search_action_manual),

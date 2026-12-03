@@ -542,7 +542,8 @@ fun LibraryScreen(
                 contentAlignment = Alignment.Center,
               ) {
                 EditorialEmptyState(
-                  icon = Icons.AutoMirrored.Outlined.LibraryBooks,
+                  illustrationRes = R.drawable.ill_catalogue_book,
+                  illustrationTestTag = "library_empty_catalogue_illustration",
                   title = stringResource(R.string.library_empty_title),
                   body = stringResource(R.string.library_empty_body),
                   actionLabel = stringResource(R.string.library_add_book),
