@@ -20,7 +20,12 @@ import com.example.core.model.SearchWorkGroup
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +60,7 @@ data class BookSearchUiState(
   val hasPartialFailureWarning: Boolean = false,
   val hasSearchError: Boolean = false,
   val selectedEditionId: String? = null,
+  val refiningGroupIds: Set<String> = emptySet(),
 )
 
 class BookSearchViewModel(
@@ -84,6 +90,7 @@ class BookSearchViewModel(
   private val hasPartialFailureWarning = MutableStateFlow(false)
   private val hasSearchError = MutableStateFlow(false)
   private val selectedEditionId = MutableStateFlow<String?>(null)
+  private val refiningGroupIds = MutableStateFlow<Set<String>>(emptySet())
 
   private val searchGenerationId = AtomicLong(0L)
   private var localSearchJob: Job? = null
@@ -141,19 +148,31 @@ class BookSearchViewModel(
       QuadState(expanded, loadingMore, genres.associateBy { it.slug }, dupPrompt)
     }
 
+  private val selectionAndRefiningState =
+    combine(
+      detailState,
+      extraState,
+      selectedEditionId,
+      refiningGroupIds,
+    ) { quad, extra, selectedId, refiningIds ->
+      SelectionAndRefiningState(
+        quad = quad,
+        extra = extra,
+        selectedId = selectedId,
+        refiningGroupIds = refiningIds,
+      )
+    }
+
   val uiState: StateFlow<BookSearchUiState> =
     combine(
         query,
         isSearching,
         hasSearched,
         response,
-        combine(
-          detailState,
-          extraState,
-          selectedEditionId,
-        ) { quad, extra, selectedId -> Triple(quad, extra, selectedId) },
-      ) { currentQuery, searching, searched, searchResponse, combinedTriple ->
-        val (quad, extra, selectedId) = combinedTriple
+        selectionAndRefiningState,
+      ) { currentQuery, searching, searched, searchResponse, combined ->
+        val quad = combined.quad
+        val extra = combined.extra
         BookSearchUiState(
           query = currentQuery,
           isSearching = searching,
@@ -172,7 +191,8 @@ class BookSearchViewModel(
           editionWindowLimits = extra.editionWindowLimits,
           hasPartialFailureWarning = extra.hasPartialFailureWarning,
           hasSearchError = extra.hasSearchError,
-          selectedEditionId = selectedId,
+          selectedEditionId = combined.selectedId,
+          refiningGroupIds = combined.refiningGroupIds,
         )
       }
       .stateIn(
@@ -180,6 +200,13 @@ class BookSearchViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = BookSearchUiState(query = initialQuery?.trim().orEmpty()),
       )
+
+  private data class SelectionAndRefiningState(
+    val quad: QuadState,
+    val extra: ExtraSearchState,
+    val selectedId: String?,
+    val refiningGroupIds: Set<String>,
+  )
 
   private data class QuadState(
     val expanded: Set<String>,
@@ -261,11 +288,16 @@ class BookSearchViewModel(
     hasPartialFailureWarning.value = false
     hasSearchError.value = false
     selectedEditionId.value = null
+    if (response.value?.query?.trim()?.equals(q, ignoreCase = true) == false) {
+      response.value = null
+      hasSearched.value = false
+    }
 
     searchJob =
       viewModelScope.launch {
         isSearching.value = true
         searchActivityCoordinator?.onSearchStarted()
+        var lastPartialFallback: HybridSearchResponse? = null
         try {
           val preferredLang = preferencesRepository.preferences.first().language.tag
           orchestrator
@@ -276,44 +308,66 @@ class BookSearchViewModel(
             )
             .collect { partialOrFinal ->
               if (searchGenerationId.get() != activeGeneration) return@collect
+
+              if (partialOrFinal.localMatches.isNotEmpty()) {
+                localLiveMatches.value = partialOrFinal.localMatches
+              }
+
+              // Hold uncurated partial provider snapshots behind the loading state until
+              // aggregation + Stage 1.3 pre-display cover curation completes.
+              if (partialOrFinal.isPartialResult) {
+                if (hasAnyWorksInResponse(partialOrFinal)) {
+                  lastPartialFallback = partialOrFinal
+                }
+                return@collect
+              }
+
+              val curatedResp = prepareResponseForDisplayIfNeeded(partialOrFinal, refineTopThree = true)
+              if (searchGenerationId.get() != activeGeneration) return@collect
+
+              recordPreRefinedSignatures(curatedResp)
               val prevResp = response.value
-              val mergedWithRefined = preserveUnchangedRefinedPresentations(prevResp, partialOrFinal)
+              val mergedWithRefined = preserveUnchangedRefinedPresentations(prevResp, curatedResp)
               response.value = mergedWithRefined
               hasSearched.value = true
               hasSearchError.value = false
-              if (!mergedWithRefined.isPartialResult) {
-                hasPartialFailureWarning.value = false
-              }
+              hasPartialFailureWarning.value = false
               localLiveMatches.value = mergedWithRefined.localMatches
 
-              // Auto-expand only on completion if there is 1 work group or ISBN lookup and user hasn't clicked yet
-              if (!mergedWithRefined.isPartialResult && !userToggledGroupInCurrentSearch) {
+              // Auto-expand only on completion if there is 1 curated work group or ISBN lookup
+              if (!userToggledGroupInCurrentSearch) {
                 val allVisible =
                   mergedWithRefined.workGroups
                     .ifEmpty { mergedWithRefined.secondaryWorkGroups }
                     .ifEmpty { mergedWithRefined.derivativeWorkGroups }
                 if (allVisible.size == 1 || mergedWithRefined.isIsbnQuery) {
-                  val autoExpanded = allVisible.take(1).map { it.groupId }.toSet()
+                  val targetGroup = allVisible.first()
+                  val autoExpanded = setOf(targetGroup.groupId)
                   expandedGroupIds.value = autoExpanded
                 }
               }
-              expandedGroupIds.value.forEach(::scheduleGalleryCoverRefinementIfNeeded)
-              isSearching.value = mergedWithRefined.isPartialResult
+              isSearching.value = false
             }
         } catch (ce: CancellationException) {
           throw ce
         } catch (_: Exception) {
           if (searchGenerationId.get() == activeGeneration) {
+            val fallbackPartial = lastPartialFallback
             val currentResp = response.value
-            val hasVisibleResults =
-              currentResp != null && (
-                currentResp.workGroups.isNotEmpty() ||
-                  currentResp.secondaryWorkGroups.isNotEmpty() ||
-                  currentResp.derivativeWorkGroups.isNotEmpty() ||
-                  currentResp.localMatches.isNotEmpty()
-                )
-            if (hasVisibleResults) {
+            val currentHasResults = hasAnyWorksInResponse(currentResp)
+            if (currentHasResults) {
               hasPartialFailureWarning.value = true
+            } else if (fallbackPartial != null && hasAnyWorksInResponse(fallbackPartial)) {
+              val preparedFallback =
+                runCatching { prepareResponseForDisplayIfNeeded(fallbackPartial, refineTopThree = true) }
+                  .getOrElse { fallbackPartial }
+              if (searchGenerationId.get() == activeGeneration) {
+                recordPreRefinedSignatures(preparedFallback)
+                response.value = preparedFallback.copy(isPartialResult = false)
+                hasSearched.value = true
+                hasSearchError.value = false
+                hasPartialFailureWarning.value = true
+              }
             } else {
               hasSearchError.value = true
               hasSearched.value = true
@@ -382,10 +436,12 @@ class BookSearchViewModel(
               preferredLanguage = preferredLang,
               expandSecondary = currentResp.expandedSecondarySources,
             )
+          val validatedTail = prepareResponseForDisplayIfNeeded(updated, refineTopThree = false)
           if (searchGenerationId.get() == activeGeneration) {
-            response.value = preserveUnchangedRefinedPresentations(currentResp, updated)
+            val preserved = preserveUnchangedRefinedPresentations(currentResp, validatedTail)
+            recordPreRefinedSignatures(preserved)
+            response.value = preserved
             hasPartialFailureWarning.value = false
-            expandedGroupIds.value.forEach(::scheduleGalleryCoverRefinementIfNeeded)
           }
         } catch (ce: CancellationException) {
           throw ce
@@ -410,34 +466,71 @@ class BookSearchViewModel(
 
   fun toggleGroupExpanded(groupId: String) {
     userToggledGroupInCurrentSearch = true
-    val willExpand = groupId !in expandedGroupIds.value
-    expandedGroupIds.value =
-      expandedGroupIds.value.let { current ->
-        if (groupId in current) current - groupId else current + groupId
-      }
-    if (willExpand) {
-      scheduleGalleryCoverRefinementIfNeeded(groupId)
-    } else {
+    if (groupId in expandedGroupIds.value) {
+      expandedGroupIds.value = expandedGroupIds.value - groupId
       activeCoverRefinements.remove(groupId)?.cancel()
+      refiningGroupIds.value = refiningGroupIds.value - groupId
+      return
+    }
+    if (groupId in refiningGroupIds.value) {
+      activeCoverRefinements.remove(groupId)?.cancel()
+      refiningGroupIds.value = refiningGroupIds.value - groupId
+      return
+    }
+
+    val resp = response.value ?: return
+    val group =
+      (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
+        .firstOrNull { it.groupId == groupId }
+    if (group == null || !needsGalleryRefinementForGroup(group)) {
+      expandedGroupIds.value = expandedGroupIds.value + groupId
+      return
+    }
+
+    // Deferred group (index >= 3 or secondary/derivative): validate & cluster covers
+    // BEFORE revealing the expanded gallery cleanly in place.
+    refineGroupAndRunAfter(groupId) {
+      expandedGroupIds.value = expandedGroupIds.value + groupId
     }
   }
 
   fun toggleGroupSecondaryEditionsExpanded(groupId: String) {
-    expandedSecondaryEditionGroupIds.value =
-      expandedSecondaryEditionGroupIds.value.let { current ->
-        if (groupId in current) current - groupId else current + groupId
-      }
-    if (groupId in expandedGroupIds.value) {
-      scheduleGalleryCoverRefinementIfNeeded(groupId)
+    val nextExpandedState = groupId !in expandedSecondaryEditionGroupIds.value
+    if (groupId !in expandedGroupIds.value || coverIntelligenceEngine == null) {
+      expandedSecondaryEditionGroupIds.value =
+        expandedSecondaryEditionGroupIds.value.let { current ->
+          if (nextExpandedState) current + groupId else current - groupId
+        }
+      return
+    }
+    if (!nextExpandedState) {
+      expandedSecondaryEditionGroupIds.value = expandedSecondaryEditionGroupIds.value - groupId
+      return
+    }
+    val windowLimit = editionWindowLimits.value[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+    refineGroupAndRunAfter(
+      groupId = groupId,
+      windowLimitOverride = windowLimit,
+      includeSecondaryOverride = true,
+    ) {
+      expandedSecondaryEditionGroupIds.value = expandedSecondaryEditionGroupIds.value + groupId
     }
   }
 
   fun expandLocalEditionsWindow(groupId: String) {
     val current = editionWindowLimits.value
     val nextLimit = (current[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE) + EDITION_WINDOW_INCREMENT
-    editionWindowLimits.value = current + (groupId to nextLimit)
-    if (groupId in expandedGroupIds.value) {
-      scheduleGalleryCoverRefinementIfNeeded(groupId)
+    if (groupId !in expandedGroupIds.value || coverIntelligenceEngine == null) {
+      editionWindowLimits.value = current + (groupId to nextLimit)
+      return
+    }
+    val includeSecondary = groupId in expandedSecondaryEditionGroupIds.value
+    refineGroupAndRunAfter(
+      groupId = groupId,
+      windowLimitOverride = nextLimit,
+      includeSecondaryOverride = includeSecondary,
+    ) {
+      editionWindowLimits.value = editionWindowLimits.value + (groupId to nextLimit)
     }
   }
 
@@ -448,16 +541,43 @@ class BookSearchViewModel(
     ) {
       return
     }
+    val activeGeneration = searchGenerationId.get()
     viewModelScope.launch {
       loadingMoreEditions.value = loadingMoreEditions.value + group.groupId
       try {
         val preferredLang = preferencesRepository.preferences.first().language.tag
         val currentQuery = response.value?.query
         val expandedResult = orchestrator.expandWorkEditionsDetailed(group, preferredLang, currentQuery)
-        val updatedGroup = expandedResult.group
+        var updatedGroup = expandedResult.group
         if (!expandedResult.hasMoreToLoad) {
           exhaustedEditionGroupIds.value = exhaustedEditionGroupIds.value + group.groupId
         }
+        val nextLimit =
+          if (updatedGroup.editions.size > group.editions.size) {
+            val prevLimit = editionWindowLimits.value[group.groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+            if (updatedGroup.editions.size > prevLimit) updatedGroup.editions.size else prevLimit
+          } else {
+            editionWindowLimits.value[group.groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+          }
+        val includeSecondary = group.groupId in expandedSecondaryEditionGroupIds.value
+        val engine = coverIntelligenceEngine
+        if (engine != null && group.groupId in expandedGroupIds.value && updatedGroup.editions.isNotEmpty()) {
+          updatedGroup =
+            runCatching {
+              engine.refineWorkGroupGalleryCovers(
+                group = updatedGroup,
+                maxEditionsToInspect = maxOf(12, nextLimit * 2),
+                targetVisibleSlots = nextLimit,
+                includeSecondaryTier = includeSecondary,
+              )
+            }.getOrElse { err ->
+              if (err is CancellationException) throw err
+              updatedGroup
+            }
+          refinedGroupCoverSignatures[group.groupId] =
+            buildGalleryCoverSignature(updatedGroup, nextLimit, includeSecondary)
+        }
+        if (searchGenerationId.get() != activeGeneration) return@launch
         if (updatedGroup.editions.size > group.editions.size) {
           val currentLimits = editionWindowLimits.value
           val prevLimit = currentLimits[group.groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
@@ -466,27 +586,8 @@ class BookSearchViewModel(
           }
         }
         val currentResp = response.value ?: return@launch
-        val updatedPrimary =
-          currentResp.workGroups.map { existing ->
-            if (existing.groupId == group.groupId) updatedGroup else existing
-          }
-        val updatedSecondary =
-          currentResp.secondaryWorkGroups.map { existing ->
-            if (existing.groupId == group.groupId) updatedGroup else existing
-          }
-        val updatedDerivative =
-          currentResp.derivativeWorkGroups.map { existing ->
-            if (existing.groupId == group.groupId) updatedGroup else existing
-          }
-        response.value =
-          currentResp.copy(
-            workGroups = updatedPrimary,
-            secondaryWorkGroups = updatedSecondary,
-            derivativeWorkGroups = updatedDerivative,
-          )
-        if (group.groupId in expandedGroupIds.value) {
-          scheduleGalleryCoverRefinementIfNeeded(group.groupId)
-        }
+        response.value = replaceGroupInResponse(currentResp, updatedGroup)
+        orchestrator.persistUpdatedGroupPresentation(updatedGroup)
       } catch (ce: CancellationException) {
         throw ce
       } catch (_: Exception) {
@@ -497,27 +598,175 @@ class BookSearchViewModel(
     }
   }
 
-  private fun scheduleGalleryCoverRefinementIfNeeded(groupId: String) {
-    val engine = coverIntelligenceEngine ?: return
+  private fun hasAnyWorksInResponse(resp: HybridSearchResponse?): Boolean =
+    resp != null && (
+      resp.workGroups.isNotEmpty() ||
+        resp.secondaryWorkGroups.isNotEmpty() ||
+        resp.derivativeWorkGroups.isNotEmpty() ||
+        resp.localMatches.isNotEmpty()
+      )
+
+  private fun replaceGroupInResponse(
+    resp: HybridSearchResponse,
+    updatedGroup: SearchWorkGroup,
+  ): HybridSearchResponse =
+    resp.copy(
+      workGroups = resp.workGroups.map { if (it.groupId == updatedGroup.groupId) updatedGroup else it },
+      secondaryWorkGroups = resp.secondaryWorkGroups.map { if (it.groupId == updatedGroup.groupId) updatedGroup else it },
+      derivativeWorkGroups = resp.derivativeWorkGroups.map { if (it.groupId == updatedGroup.groupId) updatedGroup else it },
+    )
+
+  private suspend fun prepareResponseForDisplayIfNeeded(
+    resp: HybridSearchResponse,
+    refineTopThree: Boolean,
+  ): HybridSearchResponse {
+    val engine = coverIntelligenceEngine ?: return resp
+    val gate = Semaphore(4)
+
+    return coroutineScope {
+      val topPrimaryLimit =
+        if (refineTopThree && resp.workGroups.isNotEmpty()) minOf(3, resp.workGroups.size) else 0
+      val topSecondaryFallbackLimit =
+        if (refineTopThree && resp.workGroups.isEmpty()) minOf(3, resp.secondaryWorkGroups.size) else 0
+
+      suspend fun processGroup(
+        group: SearchWorkGroup,
+        idx: Int,
+        fullLimit: Int,
+        mainCoverCap: Int,
+      ): SearchWorkGroup {
+        val presentation = group.galleryPresentation
+        val alreadyCuratedFull =
+          presentation?.slots?.any { it.isLevel2Refined } == true ||
+            (presentation?.isFullyRefined == true)
+        val alreadyValidatedMain =
+          presentation != null && presentation.hasAnyValidatedCover
+        return when {
+          idx < fullLimit && !alreadyCuratedFull && group.editions.isNotEmpty() -> {
+            runCatching {
+              engine.refineWorkGroupGalleryCovers(
+                group = group,
+                maxEditionsToInspect = 12,
+                targetVisibleSlots = DEFAULT_EDITION_WINDOW_SIZE,
+                includeSecondaryTier = false,
+              )
+            }.getOrElse { err ->
+              if (err is CancellationException) throw err
+              group
+            }
+          }
+          idx >= fullLimit && idx < mainCoverCap && !alreadyValidatedMain && group.editions.isNotEmpty() -> {
+            gate.withPermit {
+              runCatching { engine.validateMainCoverForGroup(group) }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                group
+              }
+            }
+          }
+          else -> group
+        }
+      }
+
+      val priDeferred =
+        resp.workGroups.mapIndexed { idx, group ->
+          async { processGroup(group, idx, topPrimaryLimit, 15) }
+        }
+      val secDeferred =
+        resp.secondaryWorkGroups.mapIndexed { idx, group ->
+          async { processGroup(group, idx, topSecondaryFallbackLimit, 8) }
+        }
+      val derivDeferred =
+        resp.derivativeWorkGroups.mapIndexed { idx, group ->
+          async { processGroup(group, idx, 0, 8) }
+        }
+
+      resp.copy(
+        workGroups = priDeferred.awaitAll(),
+        secondaryWorkGroups = secDeferred.awaitAll(),
+        derivativeWorkGroups = derivDeferred.awaitAll(),
+      )
+    }
+  }
+
+  private fun recordPreRefinedSignatures(resp: HybridSearchResponse) {
+    (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups).forEach { group ->
+      val pres = group.galleryPresentation ?: return@forEach
+      if (pres.slots.any { it.isLevel2Refined } || pres.isFullyRefined) {
+        val windowLimit = editionWindowLimits.value[group.groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+        val includeSecondary = group.groupId in expandedSecondaryEditionGroupIds.value
+        refinedGroupCoverSignatures[group.groupId] =
+          buildGalleryCoverSignature(group, windowLimit, includeSecondary)
+      }
+    }
+  }
+
+  private fun needsGalleryRefinementForGroup(
+    group: SearchWorkGroup,
+    windowLimitOverride: Int? = null,
+    includeSecondaryOverride: Boolean? = null,
+  ): Boolean {
+    if (coverIntelligenceEngine == null || group.editions.isEmpty()) return false
+    val windowLimit = windowLimitOverride ?: editionWindowLimits.value[group.groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+    val includeSecondary = includeSecondaryOverride ?: (group.groupId in expandedSecondaryEditionGroupIds.value)
+    val signature = buildGalleryCoverSignature(group, windowLimit, includeSecondary)
+    if (refinedGroupCoverSignatures[group.groupId] == signature) return false
+    val pres = group.galleryPresentation ?: return true
+    if (pres.isFullyRefined && (!includeSecondary || group.secondaryTierEditions.isEmpty())) {
+      refinedGroupCoverSignatures[group.groupId] = signature
+      return false
+    }
+    val relevantSlots = group.visibleGallerySlots(includeSecondaryTier = includeSecondary)
+    val poolSize =
+      if (includeSecondary) {
+        group.editions.size
+      } else {
+        group.primaryTierEditions.size
+      }
+    val targetCount = minOf(windowLimit, poolSize)
+    val refinedVisibleCount = relevantSlots.count { it.isLevel2Refined }
+    val poolExhaustedByCount = pres.inspectedEditionCount >= poolSize
+    if (targetCount > 0 && refinedVisibleCount >= targetCount) {
+      refinedGroupCoverSignatures[group.groupId] = signature
+      return false
+    }
+    if (poolExhaustedByCount && relevantSlots.isNotEmpty() && refinedVisibleCount >= minOf(windowLimit, relevantSlots.size)) {
+      refinedGroupCoverSignatures[group.groupId] = signature
+      return false
+    }
+    return true
+  }
+
+  private fun refineGroupAndRunAfter(
+    groupId: String,
+    windowLimitOverride: Int? = null,
+    includeSecondaryOverride: Boolean? = null,
+    onCompleted: () -> Unit,
+  ) {
+    val engine = coverIntelligenceEngine
     val resp = response.value ?: return
     val group =
       (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
         .firstOrNull { it.groupId == groupId }
         ?: return
-    if (group.editions.isEmpty()) return
+    if (engine == null || group.editions.isEmpty()) {
+      onCompleted()
+      return
+    }
 
-    val windowLimit = editionWindowLimits.value[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
-    val includeSecondary = groupId in expandedSecondaryEditionGroupIds.value
+    val windowLimit = windowLimitOverride ?: editionWindowLimits.value[groupId] ?: DEFAULT_EDITION_WINDOW_SIZE
+    val includeSecondary = includeSecondaryOverride ?: (groupId in expandedSecondaryEditionGroupIds.value)
     val maxInspect = maxOf(12, windowLimit * 2)
-
     val signature = buildGalleryCoverSignature(group, windowLimit, includeSecondary)
-    val alreadyFullyRefinedForRequest =
-      group.galleryPresentation?.isFullyRefined == true &&
-        refinedGroupCoverSignatures[groupId] == signature
-    if (alreadyFullyRefinedForRequest || refinedGroupCoverSignatures[groupId] == signature) return
+
+    if (!needsGalleryRefinementForGroup(group, windowLimit, includeSecondary)) {
+      refinedGroupCoverSignatures[groupId] = signature
+      onCompleted()
+      return
+    }
 
     val activeGeneration = searchGenerationId.get()
     activeCoverRefinements.remove(groupId)?.cancel()
+    refiningGroupIds.value = refiningGroupIds.value + groupId
     activeCoverRefinements[groupId] =
       viewModelScope.launch {
         try {
@@ -532,19 +781,20 @@ class BookSearchViewModel(
           refinedGroupCoverSignatures[groupId] =
             buildGalleryCoverSignature(refinedGroup, windowLimit, includeSecondary)
           val latestResp = response.value ?: return@launch
-          response.value =
-            latestResp.copy(
-              workGroups = latestResp.workGroups.map { if (it.groupId == groupId) refinedGroup else it },
-              secondaryWorkGroups = latestResp.secondaryWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
-              derivativeWorkGroups = latestResp.derivativeWorkGroups.map { if (it.groupId == groupId) refinedGroup else it },
-            )
-          orchestrator.updateCachedGroupPresentation(refinedGroup)
+          response.value = replaceGroupInResponse(latestResp, refinedGroup)
+          orchestrator.persistUpdatedGroupPresentation(refinedGroup)
+          if (searchGenerationId.get() == activeGeneration) {
+            onCompleted()
+          }
         } catch (ce: CancellationException) {
           throw ce
         } catch (_: Throwable) {
-          // Preserve existing Level-1 covers if visual refinement fails
+          if (searchGenerationId.get() == activeGeneration) {
+            onCompleted()
+          }
         } finally {
           activeCoverRefinements.remove(groupId)
+          refiningGroupIds.value = refiningGroupIds.value - groupId
         }
       }
   }
@@ -569,6 +819,7 @@ class BookSearchViewModel(
     activeCoverRefinements.values.forEach { it.cancel() }
     activeCoverRefinements.clear()
     refinedGroupCoverSignatures.clear()
+    refiningGroupIds.value = emptySet()
   }
 
   override fun onCleared() {

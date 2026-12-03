@@ -101,6 +101,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
       bookDao = database.bookDao(),
       libraryRepository = libraryRepository,
       appleBooksAdapter = AppleBooksAdapter(),
+      coverIntelligenceEngine = coverIntelligenceEngine,
     )
   }
 

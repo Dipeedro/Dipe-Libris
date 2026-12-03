@@ -689,11 +689,9 @@ class BibliographicReconstructionAcceptanceTest {
     val elapsed = System.currentTimeMillis() - start
 
     assertTrue("Batch must complete within bounded deadline + margin, took ${elapsed}ms", elapsed < 4_600L)
-    assertTrue("Expected loading + progressive OL stream + final emission, got ${emissions.size}", emissions.size >= 2)
-    assertTrue(
-      "Expected progressive emission with Open Library work while Google Books was pending",
-      emissions.any { it.isPartialResult && it.workGroups.firstOrNull()?.canonicalTitle == "Jogos Vorazes" },
-    )
+    assertEquals("Expected loading frame + single finalized snapshot after bounded deadline, got ${emissions.size}", 2, emissions.size)
+    assertTrue("Initial emission must stay in loading state without uncurated works", emissions.first().isPartialResult && emissions.first().workGroups.isEmpty())
+    assertFalse("Final emission must be finalized", emissions.last().isPartialResult)
     assertEquals("Jogos Vorazes", emissions.last().workGroups.first().canonicalTitle)
     assertEquals(0, emptyCr.calls.get())
     assertTrue(

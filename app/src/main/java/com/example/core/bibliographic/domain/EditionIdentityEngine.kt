@@ -274,17 +274,6 @@ object EditionIdentityEngine {
       )
     }
 
-    if (titleResult.hasSubtitleConflict || titleResult.bestFormSimilarity < MIN_NON_ISBN_TITLE_SIMILARITY) {
-      if (titleResult.hasSubtitleConflict) conflicts += "subtitle_mismatch"
-      return EditionMatchAssessment(
-        verdict = EditionIdentityVerdict.DISTINCT_EDITION,
-        confidenceScore = 12,
-        matchedSignals = emptyList(),
-        conflicts = conflicts,
-        shouldMerge = false,
-      )
-    }
-
     // Publication year proximity check when both have years
     val yearDiff =
       if (a.publicationYear != null && b.publicationYear != null) abs(a.publicationYear - b.publicationYear) else null
@@ -293,6 +282,28 @@ object EditionIdentityEngine {
       return EditionMatchAssessment(
         verdict = EditionIdentityVerdict.DISTINCT_EDITION,
         confidenceScore = 20,
+        matchedSignals = emptyList(),
+        conflicts = conflicts,
+        shouldMerge = false,
+      )
+    }
+
+    val isStubPair = isIncompleteMetadataStubVsRich(a, b) || isIncompleteMetadataStubVsRich(b, a)
+    val stubRecord = if (metadataCompletenessScore(a) <= metadataCompletenessScore(b)) a else b
+    val allowIncompleteStubSubtitleBridge =
+      isStubPair &&
+        stubRecord.subtitle.isNullOrBlank() &&
+        yearDiff == 0 &&
+        titleResult.bestFormSimilarity >= 0.90f &&
+        hasSharedCanonicalCoverAsset(a, b)
+
+    if (!allowIncompleteStubSubtitleBridge &&
+      (titleResult.hasSubtitleConflict || titleResult.bestFormSimilarity < MIN_NON_ISBN_TITLE_SIMILARITY)
+    ) {
+      if (titleResult.hasSubtitleConflict) conflicts += "subtitle_mismatch"
+      return EditionMatchAssessment(
+        verdict = EditionIdentityVerdict.DISTINCT_EDITION,
+        confidenceScore = 12,
         matchedSignals = emptyList(),
         conflicts = conflicts,
         shouldMerge = false,
@@ -382,11 +393,18 @@ object EditionIdentityEngine {
         (yearDiff == 0 && sharedCoverIdentity)
 
     // Never merge two records with DIFFERENT valid ISBNs, and if one has an ISBN while the other does not,
-    // require very high corroboration (e.g. publisher+year or publisher+cover or same-source missing ISBN stub).
+    // require very high corroboration (e.g. publisher+year or publisher+cover or same-cover+exact-year incomplete stub).
     val oneHasIsbnOnly = (isbnA.best != null) != (isbnB.best != null)
+    val incompleteStubMatched =
+      isStubPair &&
+        sharedCoverIdentity &&
+        yearDiff == 0 &&
+        score >= 74 &&
+        (authorResult.strongMatch || authorResult.compatibleWithoutFullNames || a.contributors.isEmpty() || b.contributors.isEmpty())
     val passesCrossIsbnThreshold =
-      if (oneHasIsbnOnly) score >= CONFIRMED_MERGE_THRESHOLD && corroboratingEditionSignals >= 2
-      else score >= PROBABLE_CORROBORATED_MERGE_THRESHOLD && hasEnoughCorroboration
+      incompleteStubMatched ||
+        if (oneHasIsbnOnly) score >= CONFIRMED_MERGE_THRESHOLD && corroboratingEditionSignals >= 2
+        else score >= PROBABLE_CORROBORATED_MERGE_THRESHOLD && hasEnoughCorroboration
 
     val verdict =
       when {
@@ -404,6 +422,99 @@ object EditionIdentityEngine {
     )
   }
 
+  fun metadataCompletenessScore(cand: SearchEditionCandidate): Int {
+    var score = 0
+    if (resolveCanonicalIsbnPair(cand).best != null) score += 3
+    if (!cand.publisher.isNullOrBlank()) score += 2
+    if (cand.publicationYear != null) score += 1
+    if ((cand.totalPages ?: 0) > 0) score += 1
+    if (!cand.editionLabel.isNullOrBlank()) score += 1
+    if (!cand.editionTitle.isNullOrBlank()) score += 1
+    if (cand.format != null) score += 1
+    if (cand.synopsisCandidates.isNotEmpty()) score += 1
+    if (cand.contributors.any { it.role.isPrimaryWorkRole }) score += 1
+    if (cand.languageConfidenceName == LanguageConfidence.CONFIRMED.name && !cand.hasLanguageConflict) {
+      score += 1
+    }
+    return score
+  }
+
+  private fun isIncompleteMetadataStubVsRich(
+    stub: SearchEditionCandidate,
+    rich: SearchEditionCandidate,
+  ): Boolean {
+    val stubIsbn = resolveCanonicalIsbnPair(stub).best
+    val richIsbn = resolveCanonicalIsbnPair(rich).best
+    if (stubIsbn != null || !stub.publisher.isNullOrBlank()) return false
+    if (richIsbn == null && rich.publisher.isNullOrBlank()) return false
+    val stubScore = metadataCompletenessScore(stub)
+    val richScore = metadataCompletenessScore(rich)
+    return stubScore <= 3 && richScore >= stubScore + 3
+  }
+
+  /**
+   * Evaluates whether [stub] is a substantially incomplete duplicate record of [rich] when both share
+   * a validated visual cover and exact publication year (or missing stub year) with zero bibliographic conflicts.
+   */
+  fun canConsolidateIncompleteDuplicate(
+    rich: SearchEditionCandidate,
+    stub: SearchEditionCandidate,
+    sharedValidatedCover: Boolean,
+  ): Boolean {
+    if (rich.candidateId == stub.candidateId) return false
+    if (!isIncompleteMetadataStubVsRich(stub, rich)) return false
+    if (!sharedValidatedCover && !hasSharedCanonicalCoverAsset(rich, stub)) return false
+
+    val isbnA = resolveCanonicalIsbnPair(rich)
+    val isbnB = resolveCanonicalIsbnPair(stub)
+    if (isbnA.isbn13 != null && isbnB.isbn13 != null && isbnA.isbn13 != isbnB.isbn13) return false
+    if (isbnA.isbn10 != null && isbnB.isbn10 != null && isbnA.isbn10 != isbnB.isbn10) return false
+
+    if (!assessLanguageCompatibility(rich, stub).compatible) return false
+
+    val structA = BibliographicMath.extractTitleStructure(rich.editionTitle ?: rich.workTitle, rich.subtitle)
+    val structB = BibliographicMath.extractTitleStructure(stub.editionTitle ?: stub.workTitle, stub.subtitle)
+    if (hasVolumeOrBundleConflict(structA, structB)) return false
+
+    val fmtA = inferFormatSignal(rich, structA)
+    val fmtB = inferFormatSignal(stub, structB)
+    if (fmtA != null && fmtB != null && fmtA != fmtB && fmtA != EditionFormat.OTHER && fmtB != EditionFormat.OTHER) {
+      return false
+    }
+
+    val qualifiersA = extractEditionQualifiers(rich, structA)
+    val qualifiersB = extractEditionQualifiers(stub, structB)
+    if (hasConflictingEditionQualifiers(qualifiersA, qualifiersB)) return false
+
+    if (rich.totalPages != null && stub.totalPages != null) {
+      val maxPages = maxOf(rich.totalPages, stub.totalPages)
+      val diffPages = abs(rich.totalPages - stub.totalPages)
+      if (diffPages > 20 && maxPages > 0 && (diffPages.toFloat() / maxPages.toFloat()) > 0.18f) {
+        return false
+      }
+    }
+
+    if (comparePublishers(rich.publisher, stub.publisher).explicitMismatch) return false
+
+    if (stub.publicationYear != null && rich.publicationYear != null && stub.publicationYear != rich.publicationYear) {
+      return false
+    }
+    if (stub.publicationYear == null) {
+      // Without a matching publication year, require stronger metadata silence on stub (only title/author/cover)
+      if (!stub.editionLabel.isNullOrBlank()) return false
+    }
+
+    val authorResult = matchAuthors(rich.contributors, stub.contributors)
+    if (authorResult.hasConflict) return false
+    if (!authorResult.strongMatch && !authorResult.compatibleWithoutFullNames && stub.contributors.isNotEmpty()) {
+      return false
+    }
+
+    val titleResult = compareTitlesAndSubtitles(rich, stub, structA, structB)
+    val subtitleOk = !titleResult.hasSubtitleConflict || stub.subtitle.isNullOrBlank()
+    return subtitleOk && titleResult.bestFormSimilarity >= 0.88f
+  }
+
   /**
    * Losslessly consolidates two matching [SearchEditionCandidate] records into one richer record.
    */
@@ -415,7 +526,9 @@ object EditionIdentityEngine {
     languageResolver: (SearchEditionCandidate, SearchEditionCandidate, String?) -> ConsolidatedLanguage,
     localizedTitleChecker: (String) -> Boolean,
   ): SearchEditionCandidate {
-    val primary = if (a.reliabilityScore >= b.reliabilityScore) a else b
+    val rankA = a.reliabilityScore * 32 + metadataCompletenessScore(a)
+    val rankB = b.reliabilityScore * 32 + metadataCompletenessScore(b)
+    val primary = if (rankA >= rankB) a else b
     val secondary = if (primary === a) b else a
 
     val isbnPair = consolidateIsbns(primary, secondary)
@@ -922,13 +1035,25 @@ object EditionIdentityEngine {
         .map { CoverRanker.coverIdentityKey(it.imageUrl) }
         .filter { it.isNotBlank() }
         .toSet()
-    if (keysA.isEmpty()) return false
     val keysB =
       b.coverCandidates
         .filterNot { it.isWorkFallback }
         .map { CoverRanker.coverIdentityKey(it.imageUrl) }
         .filter { it.isNotBlank() }
         .toSet()
-    return keysA.any { it in keysB }
+    if (keysA.isNotEmpty() && keysA.any { it in keysB }) return true
+
+    val hashesA =
+      a.coverCandidates
+        .filterNot { it.isSynthetic }
+        .mapNotNull { it.perceptualHashHex?.takeIf(String::isNotBlank) }
+        .toSet()
+    if (hashesA.isEmpty()) return false
+    val hashesB =
+      b.coverCandidates
+        .filterNot { it.isSynthetic }
+        .mapNotNull { it.perceptualHashHex?.takeIf(String::isNotBlank) }
+        .toSet()
+    return hashesA.any { it in hashesB }
   }
 }

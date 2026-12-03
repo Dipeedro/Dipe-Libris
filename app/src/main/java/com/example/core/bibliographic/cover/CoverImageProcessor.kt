@@ -43,6 +43,7 @@ data class CoverQualityMetrics(
   val aspectPenalty: Int,
   val totalQualityScore: Int,
   val isBlurryOrUpscaled: Boolean = false,
+  val compositionPenalty: Int = 0,
 )
 
 enum class CoverSimilarityVerdict {
@@ -246,6 +247,21 @@ object CoverImageProcessor {
       return ProcessedCoverAnalysis(isValidCover = false, rejectionReason = "blank_or_uniform_image")
     }
 
+    val compositionReport =
+      detectNonCoverComposition(
+        pixels = pixels,
+        luma = luma,
+        bw = bw,
+        bh = bh,
+        aspect = nativeWidth.toFloat() / nativeHeight.toFloat().coerceAtLeast(1f),
+      )
+    if (compositionReport.rejectionReason != null) {
+      return ProcessedCoverAnalysis(
+        isValidCover = false,
+        rejectionReason = compositionReport.rejectionReason,
+      )
+    }
+
     val metrics =
       computeQualityMetrics(
         pixels = pixels,
@@ -255,6 +271,7 @@ object CoverImageProcessor {
         nativeWidth = nativeWidth,
         nativeHeight = nativeHeight,
         sampleSize = sampleSize,
+        compositionPenalty = compositionReport.penalty,
       )
     val signature =
       computeSignature(
@@ -474,6 +491,7 @@ object CoverImageProcessor {
     nativeWidth: Int,
     nativeHeight: Int,
     sampleSize: Int,
+    compositionPenalty: Int = 0,
   ): CoverQualityMetrics {
     val area = nativeWidth.toDouble() * nativeHeight.toDouble()
     val minSide = min(nativeWidth, nativeHeight)
@@ -638,7 +656,7 @@ object CoverImageProcessor {
 
     val blurExtraPenalty = if (isBlurryOrUpscaled) 18 else 0
     val rawScore =
-      20 + resolutionScore + sharpnessScore - artifactPenalty - borderWhitespacePenalty - aspectPenalty - blurExtraPenalty
+      20 + resolutionScore + sharpnessScore - artifactPenalty - borderWhitespacePenalty - aspectPenalty - blurExtraPenalty - compositionPenalty
     val totalQualityScore = rawScore.coerceIn(0, 100)
 
     return CoverQualityMetrics(
@@ -652,7 +670,481 @@ object CoverImageProcessor {
       aspectPenalty = aspectPenalty,
       totalQualityScore = totalQualityScore,
       isBlurryOrUpscaled = isBlurryOrUpscaled,
+      compositionPenalty = compositionPenalty,
     )
+  }
+
+  private data class NonCoverCompositionReport(
+    val rejectionReason: String? = null,
+    val penalty: Int = 0,
+  )
+
+  private data class LineFitMetrics(
+    val count: Int,
+    val slope: Float,
+    val r2: Float,
+    val meanCoord: Float,
+  )
+
+  private fun detectNonCoverComposition(
+    pixels: IntArray,
+    luma: FloatArray,
+    bw: Int,
+    bh: Int,
+    aspect: Float,
+  ): NonCoverCompositionReport {
+    if (bw < 32 || bh < 32) return NonCoverCompositionReport()
+
+    val screenshotReport = detectScreenshotOrCollage(pixels, luma, bw, bh, aspect)
+    if (screenshotReport != null) {
+      return NonCoverCompositionReport(rejectionReason = screenshotReport)
+    }
+
+    return detectPerspectiveMockupOrStudio(pixels, luma, bw, bh)
+  }
+
+  private fun detectScreenshotOrCollage(
+    pixels: IntArray,
+    luma: FloatArray,
+    bw: Int,
+    bh: Int,
+    aspect: Float,
+  ): String? {
+    // 1. Check uniform top/bottom chrome strips with crisp full-width horizontal boundary dividers
+    val topLimit = max(3, (bh * 0.09f).toInt())
+    val bottomStart = min(bh - 3, (bh * 0.89f).toInt())
+
+    fun rowStdDev(y: Int): Float {
+      val off = y * bw
+      var sum = 0.0
+      for (x in 0 until bw) sum += luma[off + x]
+      val mean = (sum / bw).toFloat()
+      var varSum = 0.0
+      for (x in 0 until bw) {
+        val d = luma[off + x] - mean
+        varSum += d * d
+      }
+      return sqrt((varSum / bw).coerceAtLeast(0.0)).toFloat()
+    }
+
+    fun horizontalDividerFraction(y: Int): Float {
+      if (y <= 0 || y >= bh) return 0f
+      val prev = (y - 1) * bw
+      val curr = y * bw
+      var pos = 0
+      var neg = 0
+      for (x in 0 until bw) {
+        val diff = luma[curr + x] - luma[prev + x]
+        if (diff >= 10f) pos++ else if (diff <= -10f) neg++
+      }
+      return max(pos, neg).toFloat() / bw.toFloat()
+    }
+
+    var uniformTopRows = 0
+    for (y in 0 until topLimit) {
+      if (rowStdDev(y) <= 16f) uniformTopRows++
+    }
+    var hasTopDivider = false
+    for (y in max(2, topLimit - 2)..min(bh - 4, topLimit + (bh * 0.05f).toInt())) {
+      if (horizontalDividerFraction(y) >= 0.78f) {
+        hasTopDivider = true
+        break
+      }
+    }
+    val hasTopChrome = (uniformTopRows.toFloat() / topLimit.toFloat()) >= 0.65f && hasTopDivider
+
+    val bottomCount = (bh - bottomStart).coerceAtLeast(1)
+    var uniformBottomRows = 0
+    for (y in bottomStart until bh) {
+      if (rowStdDev(y) <= 18f) uniformBottomRows++
+    }
+    var hasBottomDivider = false
+    for (y in max(3, bottomStart - (bh * 0.04f).toInt())..min(bh - 2, bottomStart + 2)) {
+      if (horizontalDividerFraction(y) >= 0.78f) {
+        hasBottomDivider = true
+        break
+      }
+    }
+    val hasBottomChrome = (uniformBottomRows.toFloat() / bottomCount.toFloat()) >= 0.65f && hasBottomDivider
+
+    // 2. Count stacked full-width UI card dividers in the inner band
+    var feedDividers = 0
+    var lastDividerY = -bh
+    val minSpacing = max(4, (bh * 0.07f).toInt())
+    for (y in (bh * 0.14f).toInt() until (bh * 0.86f).toInt()) {
+      if (y - lastDividerY >= minSpacing && horizontalDividerFraction(y) >= 0.80f) {
+        feedDividers++
+        lastDividerY = y
+      }
+    }
+
+    // 3. Detect multi-cell textured photo/avatar/video grid collages (2x2, 2x3, 3x2, 3x3)
+    val marginX = max(2, (bw * 0.04f).toInt())
+    val marginYTop = max(2, (bh * 0.09f).toInt())
+    val marginYBot = min(bh - 2, (bh * 0.91f).toInt())
+    val innerW = (bw - marginX * 2).coerceAtLeast(16)
+    val innerH = (marginYBot - marginYTop).coerceAtLeast(16)
+
+    val seamRadiusX = max(6, bw / 14)
+    val seamRadiusY = max(6, bh / 14)
+
+    fun hasVerticalSeam(colX: Int): Boolean {
+      var bestScore = 0f
+      for (dx in -seamRadiusX..seamRadiusX) {
+        val x = (colX + dx).coerceIn(2, bw - 3)
+        var stepMatches = 0
+        var uniformGutter = 0
+        for (y in marginYTop until marginYBot) {
+          val c = luma[y * bw + x]
+          val l = luma[y * bw + x - 1]
+          val r = luma[y * bw + x + 1]
+          if (abs(r - l) >= 12f || (abs(c - l) >= 8f && abs(c - r) >= 8f)) stepMatches++
+          if (abs(c - luma[max(marginYTop, y - 1) * bw + x]) <= 6f) uniformGutter++
+        }
+        val stepFrac = stepMatches.toFloat() / innerH.toFloat()
+        val unifFrac = uniformGutter.toFloat() / innerH.toFloat()
+        bestScore = max(bestScore, max(stepFrac, if (unifFrac >= 0.86f && stepFrac >= 0.58f) 0.78f else 0f))
+      }
+      return bestScore >= 0.68f
+    }
+
+    fun hasHorizontalSeam(rowY: Int): Boolean {
+      var bestScore = 0f
+      for (dy in -seamRadiusY..seamRadiusY) {
+        val y = (rowY + dy).coerceIn(2, bh - 3)
+        var stepMatches = 0
+        var uniformGutter = 0
+        for (x in marginX until bw - marginX) {
+          val c = luma[y * bw + x]
+          val u = luma[(y - 1) * bw + x]
+          val d = luma[(y + 1) * bw + x]
+          if (abs(d - u) >= 12f || (abs(c - u) >= 8f && abs(c - d) >= 8f)) stepMatches++
+          if (abs(c - luma[y * bw + max(marginX, x - 1)]) <= 6f) uniformGutter++
+        }
+        val stepFrac = stepMatches.toFloat() / innerW.toFloat()
+        val unifFrac = uniformGutter.toFloat() / innerW.toFloat()
+        bestScore = max(bestScore, max(stepFrac, if (unifFrac >= 0.86f && stepFrac >= 0.58f) 0.78f else 0f))
+      }
+      return bestScore >= 0.68f
+    }
+
+    var hasTexturedGridCollage = false
+    var hasGridLines = false
+    val gridConfigs = listOf(2 to 2, 3 to 2, 2 to 3, 3 to 3)
+    for ((cols, rows) in gridConfigs) {
+      val vOk = (1 until cols).all { c -> hasVerticalSeam(marginX + (innerW * c) / cols) }
+      val hOk = (1 until rows).all { r -> hasHorizontalSeam(marginYTop + (innerH * r) / rows) }
+      if (!vOk || !hOk) continue
+      hasGridLines = true
+
+      var texturedCells = 0
+      val cellMeans = mutableListOf<Float>()
+      val cellColorMeans = mutableListOf<FloatArray>()
+      for (r in 0 until rows) {
+        val y0 = marginYTop + (innerH * r) / rows + 2
+        val y1 = marginYTop + (innerH * (r + 1)) / rows - 2
+        if (y1 <= y0 + 2) continue
+        for (c in 0 until cols) {
+          val x0 = marginX + (innerW * c) / cols + 2
+          val x1 = marginX + (innerW * (c + 1)) / cols - 2
+          if (x1 <= x0 + 2) continue
+          var sumL = 0.0
+          var sumR = 0.0
+          var sumG = 0.0
+          var sumB = 0.0
+          var cnt = 0
+          for (py in y0 until y1) {
+            val rowOff = py * bw
+            for (px in x0 until x1) {
+              sumL += luma[rowOff + px]
+              val pxVal = pixels[rowOff + px]
+              sumR += Color.red(pxVal)
+              sumG += Color.green(pxVal)
+              sumB += Color.blue(pxVal)
+              cnt++
+            }
+          }
+          if (cnt == 0) continue
+          val meanL = (sumL / cnt).toFloat()
+          var varL = 0.0
+          for (py in y0 until y1) {
+            val rowOff = py * bw
+            for (px in x0 until x1) {
+              val d = luma[rowOff + px] - meanL
+              varL += d * d
+            }
+          }
+          val stdL = sqrt((varL / cnt).coerceAtLeast(0.0)).toFloat()
+          if (stdL >= 13.5f) texturedCells++
+          cellMeans.add(meanL)
+          cellColorMeans.add(
+            floatArrayOf(
+              (sumR / cnt).toFloat(),
+              (sumG / cnt).toFloat(),
+              (sumB / cnt).toFloat(),
+            )
+          )
+        }
+      }
+      val totalCells = rows * cols
+      var cellDiffSum = 0.0
+      var cellPairs = 0
+      for (i in 0 until cellColorMeans.size) {
+        for (j in i + 1 until cellColorMeans.size) {
+          val a = cellColorMeans[i]
+          val b = cellColorMeans[j]
+          cellDiffSum += (abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])) / 3.0
+          cellPairs++
+        }
+      }
+      val meanCellDiff = if (cellPairs > 0) (cellDiffSum / cellPairs).toFloat() else 0f
+      if (texturedCells >= max(3, (totalCells * 2) / 3) && meanCellDiff >= 12f) {
+        hasTexturedGridCollage = true
+        break
+      }
+    }
+
+    return when {
+      hasTexturedGridCollage -> "screenshot_or_collage"
+      hasTopChrome && hasBottomChrome && (aspect <= 0.68f || feedDividers >= 2 || hasGridLines) ->
+        "screenshot_or_collage"
+      (hasTopChrome || hasBottomChrome) && feedDividers >= 3 && (aspect <= 0.70f || hasGridLines) ->
+        "screenshot_or_collage"
+      else -> null
+    }
+  }
+
+  private fun detectPerspectiveMockupOrStudio(
+    pixels: IntArray,
+    luma: FloatArray,
+    bw: Int,
+    bh: Int,
+  ): NonCoverCompositionReport {
+    fun patchRgb(x0: Int, y0: Int, x1: Int, y1: Int): IntArray {
+      var r = 0L
+      var g = 0L
+      var b = 0L
+      var count = 0
+      for (y in y0 until y1) {
+        val row = y * bw
+        for (x in x0 until x1) {
+          val p = pixels[row + x]
+          r += Color.red(p)
+          g += Color.green(p)
+          b += Color.blue(p)
+          count++
+        }
+      }
+      val n = count.coerceAtLeast(1)
+      return intArrayOf((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
+    val corners =
+      listOf(
+        patchRgb(0, 0, min(3, bw), min(3, bh)),
+        patchRgb(max(0, bw - 3), 0, bw, min(3, bh)),
+        patchRgb(0, max(0, bh - 3), min(3, bw), bh),
+        patchRgb(max(0, bw - 3), max(0, bh - 3), bw, bh),
+      )
+
+    fun isStudioNeutral(rgb: IntArray): Boolean {
+      val lum = 0.299f * rgb[0] + 0.587f * rgb[1] + 0.114f * rgb[2]
+      val chroma = max(rgb[0], max(rgb[1], rgb[2])) - min(rgb[0], min(rgb[1], rgb[2]))
+      return lum >= 165f && chroma <= 34
+    }
+
+    val studioCorners = corners.filter(::isStudioNeutral)
+    if (studioCorners.size < 3) {
+      return NonCoverCompositionReport()
+    }
+    val bgR = studioCorners.map { it[0] }.average().toInt()
+    val bgG = studioCorners.map { it[1] }.average().toInt()
+    val bgB = studioCorners.map { it[2] }.average().toInt()
+    val bgLuma = 0.299f * bgR + 0.587f * bgG + 0.114f * bgB
+
+    fun isBackgroundPx(x: Int, y: Int): Boolean {
+      val p = pixels[y * bw + x]
+      val d = abs(Color.red(p) - bgR) + abs(Color.green(p) - bgG) + abs(Color.blue(p) - bgB)
+      return d <= 36
+    }
+
+    fun fitLine(points: List<Pair<Float, Float>>): LineFitMetrics {
+      val n = points.size
+      if (n < 5) return LineFitMetrics(n, 0f, 0f, 0f)
+      var sx = 0.0
+      var sy = 0.0
+      for ((x, y) in points) {
+        sx += x
+        sy += y
+      }
+      val mx = sx / n
+      val my = sy / n
+      var num = 0.0
+      var denX = 0.0
+      var denY = 0.0
+      for ((x, y) in points) {
+        val dx = x - mx
+        val dy = y - my
+        num += dx * dy
+        denX += dx * dx
+        denY += dy * dy
+      }
+      if (denX < 1e-3) return LineFitMetrics(n, 0f, 0f, my.toFloat())
+      val slope = (num / denX).toFloat()
+      val r2 = if (denY < 1e-3) 1f else ((num * num) / (denX * denY)).toFloat().coerceIn(0f, 1f)
+      return LineFitMetrics(n, slope, r2, my.toFloat())
+    }
+
+    val leftPts = mutableListOf<Pair<Float, Float>>()
+    val rightPts = mutableListOf<Pair<Float, Float>>()
+    val yStep = max(1, bh / 28)
+    for (y in (bh * 0.18f).toInt()..(bh * 0.82f).toInt() step yStep) {
+      var lx = -1
+      for (x in 0 until (bw * 0.45f).toInt()) {
+        if (!isBackgroundPx(x, y)) {
+          lx = x
+          break
+        }
+      }
+      if (lx in 1 until (bw * 0.42f).toInt()) {
+        leftPts.add(y.toFloat() to lx.toFloat())
+      }
+      var rx = -1
+      for (x in bw - 1 downTo (bw * 0.55f).toInt()) {
+        if (!isBackgroundPx(x, y)) {
+          rx = x
+          break
+        }
+      }
+      if (rx > (bw * 0.58f).toInt() && rx < bw - 1) {
+        rightPts.add(y.toFloat() to rx.toFloat())
+      }
+    }
+
+    val topPts = mutableListOf<Pair<Float, Float>>()
+    val botPts = mutableListOf<Pair<Float, Float>>()
+    val xStep = max(1, bw / 24)
+    for (x in (bw * 0.20f).toInt()..(bw * 0.80f).toInt() step xStep) {
+      var ty = -1
+      for (y in 0 until (bh * 0.45f).toInt()) {
+        if (!isBackgroundPx(x, y)) {
+          ty = y
+          break
+        }
+      }
+      if (ty in 1 until (bh * 0.42f).toInt()) {
+        topPts.add(x.toFloat() to ty.toFloat())
+      }
+      var by = -1
+      for (y in bh - 1 downTo (bh * 0.55f).toInt()) {
+        if (!isBackgroundPx(x, y)) {
+          by = y
+          break
+        }
+      }
+      if (by > (bh * 0.58f).toInt() && by < bh - 1) {
+        botPts.add(x.toFloat() to by.toFloat())
+      }
+    }
+
+    val leftFit = fitLine(leftPts)
+    val rightFit = fitLine(rightPts)
+    val topFit = fitLine(topPts)
+    val botFit = fitLine(botPts)
+
+    val hasLeftInset = leftFit.count >= 8 && leftFit.meanCoord >= bw * 0.045f
+    val hasRightInset = rightFit.count >= 8 && rightFit.meanCoord <= bw * 0.955f
+    val hasTopInset = topFit.count >= 7 && topFit.meanCoord >= bh * 0.035f
+    val hasBotInset = botFit.count >= 7 && botFit.meanCoord <= bh * 0.965f
+    val insetSidesCount =
+      (if (hasLeftInset) 1 else 0) +
+        (if (hasRightInset) 1 else 0) +
+        (if (hasTopInset) 1 else 0) +
+        (if (hasBotInset) 1 else 0)
+
+    if (insetSidesCount < 2) {
+      return NonCoverCompositionReport()
+    }
+
+    val strongTopTilt = topFit.count >= 8 && topFit.r2 >= 0.78f && abs(topFit.slope) >= 0.045f
+    val strongBotTilt = botFit.count >= 8 && botFit.r2 >= 0.78f && abs(botFit.slope) >= 0.045f
+    val strongLeftTilt = leftFit.count >= 8 && leftFit.r2 >= 0.78f && abs(leftFit.slope) >= 0.040f
+    val strongRightTilt = rightFit.count >= 8 && rightFit.r2 >= 0.78f && abs(rightFit.slope) >= 0.040f
+    val hasPerspectiveConvergence =
+      (topFit.count >= 8 && botFit.count >= 8 && topFit.r2 >= 0.72f && botFit.r2 >= 0.72f &&
+        abs(topFit.slope - botFit.slope) >= 0.055f) ||
+        (leftFit.count >= 8 && rightFit.count >= 8 && leftFit.r2 >= 0.72f && rightFit.r2 >= 0.72f &&
+          abs(leftFit.slope - rightFit.slope) >= 0.048f)
+
+    // Detect shaded 3D spine flap + soft drop-shadow skirt beneath foreground hull
+    var hasBottomShadowSkirt = false
+    if (hasBotInset) {
+      val maxBotY = botPts.maxOfOrNull { it.second.toInt() } ?: (bh - 1)
+      val skirtStart = max(0, maxBotY - (bh * 0.06f).toInt())
+      val skirtEnd = min(bh - 1, maxBotY + (bh * 0.08f).toInt())
+      if (skirtEnd > skirtStart + 3) {
+        var gradCount = 0
+        for (y in skirtStart until skirtEnd) {
+          var rowSum = 0.0
+          var rowCnt = 0
+          for (x in (bw * 0.25f).toInt() until (bw * 0.75f).toInt()) {
+            rowSum += luma[y * bw + x]
+            rowCnt++
+          }
+          val rowMean = (rowSum / rowCnt.coerceAtLeast(1)).toFloat()
+          if (rowMean in (bgLuma - 65f)..(bgLuma - 10f)) {
+            gradCount++
+          }
+        }
+        hasBottomShadowSkirt = gradCount >= 2
+      }
+    }
+
+    var hasShadedSideSpine = false
+    if (hasLeftInset && leftFit.meanCoord < bw * 0.35f) {
+      val spineStartX = leftFit.meanCoord.toInt().coerceIn(2, bw - 12)
+      val spineEndX = (spineStartX + max(3, (bw * 0.07f).toInt())).coerceAtMost(bw - 4)
+      val faceStartX = (spineEndX + max(3, (bw * 0.05f).toInt())).coerceAtMost(bw - 2)
+      val faceEndX = (bw * 0.70f).toInt().coerceAtLeast(faceStartX + 2)
+      var spineSum = 0.0
+      var spineCnt = 0
+      var faceSum = 0.0
+      var faceCnt = 0
+      for (y in (bh * 0.25f).toInt() until (bh * 0.75f).toInt()) {
+        val row = y * bw
+        for (x in spineStartX until spineEndX) {
+          spineSum += luma[row + x]
+          spineCnt++
+        }
+        for (x in faceStartX until faceEndX) {
+          faceSum += luma[row + x]
+          faceCnt++
+        }
+      }
+      val spineMean = if (spineCnt > 0) (spineSum / spineCnt).toFloat() else bgLuma
+      val faceMean = if (faceCnt > 0) (faceSum / faceCnt).toFloat() else bgLuma
+      if (spineMean < bgLuma - 35f && faceMean - spineMean >= 24f) {
+        hasShadedSideSpine = true
+      }
+    }
+
+    val tiltedEdgeCount =
+      (if (strongTopTilt) 1 else 0) +
+        (if (strongBotTilt) 1 else 0) +
+        (if (strongLeftTilt) 1 else 0) +
+        (if (strongRightTilt) 1 else 0)
+
+    return when {
+      insetSidesCount >= 2 && (hasPerspectiveConvergence || tiltedEdgeCount >= 2) ->
+        NonCoverCompositionReport(rejectionReason = "perspective_mockup")
+      insetSidesCount >= 3 && tiltedEdgeCount >= 1 && (hasShadedSideSpine || hasBottomShadowSkirt) ->
+        NonCoverCompositionReport(rejectionReason = "perspective_mockup")
+      insetSidesCount >= 3 && hasShadedSideSpine && hasBottomShadowSkirt ->
+        NonCoverCompositionReport(rejectionReason = "perspective_mockup")
+      insetSidesCount >= 3 && (hasShadedSideSpine || hasBottomShadowSkirt) ->
+        NonCoverCompositionReport(penalty = 26)
+      else -> NonCoverCompositionReport()
+    }
   }
 
   private fun sampleLumaGrid(

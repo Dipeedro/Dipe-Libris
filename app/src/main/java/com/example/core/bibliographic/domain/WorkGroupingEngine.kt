@@ -1298,4 +1298,71 @@ object WorkGroupingEngine {
     if (MetadataSource.APPLE_BOOKS in candidate.sources) score += 4
     return score
   }
+
+  data class VisualClusterEditionConsolidation(
+    val survivingEditions: List<SearchEditionCandidate>,
+    val removedStubIds: Set<String>,
+  )
+
+  fun consolidateIncompleteEditionsInVisualCluster(
+    clusterEditions: List<SearchEditionCandidate>,
+    preferredLanguage: String? = null,
+    sharedValidatedCover: Boolean = true,
+  ): VisualClusterEditionConsolidation {
+    if (clusterEditions.size <= 1) {
+      return VisualClusterEditionConsolidation(
+        survivingEditions = clusterEditions,
+        removedStubIds = emptySet(),
+      )
+    }
+    val ordered =
+      clusterEditions.sortedWith(
+        compareByDescending<SearchEditionCandidate> { EditionIdentityEngine.metadataCompletenessScore(it) }
+          .thenByDescending { it.reliabilityScore }
+          .thenByDescending { if (it.bestIsbn != null) 1 else 0 }
+          .thenByDescending { it.publicationYear ?: 0 }
+      )
+    val survivors = mutableListOf<SearchEditionCandidate>()
+    val removedStubIds = LinkedHashSet<String>()
+
+    for (candidate in ordered) {
+      val matchIdx =
+        survivors.indexOfFirst { existing ->
+          EditionIdentityEngine.canConsolidateIncompleteDuplicate(
+            rich = existing,
+            stub = candidate,
+            sharedValidatedCover = sharedValidatedCover,
+          )
+        }
+      if (matchIdx >= 0) {
+        val merged =
+          EditionIdentityEngine.consolidateEditions(
+            a = survivors[matchIdx],
+            b = candidate,
+            preferredLanguage = preferredLanguage,
+            reliabilityScorer = ::computeEditionReliability,
+            languageResolver = { p, s, pref ->
+              val d = resolveMergedLanguage(p, s, pref)
+              EditionIdentityEngine.ConsolidatedLanguage(
+                language = d.language,
+                canonicalTag = d.canonicalTag,
+                tierRank = d.tierRank,
+                confidenceName = d.confidenceName,
+                hasConflict = d.hasConflict,
+              )
+            },
+            localizedTitleChecker = ::looksPortugueseLike,
+          )
+        survivors[matchIdx] = merged
+        removedStubIds.add(candidate.candidateId)
+      } else {
+        survivors.add(candidate)
+      }
+    }
+
+    return VisualClusterEditionConsolidation(
+      survivingEditions = survivors,
+      removedStubIds = removedStubIds,
+    )
+  }
 }

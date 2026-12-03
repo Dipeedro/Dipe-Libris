@@ -3,6 +3,7 @@ package com.example.core.bibliographic.cover
 import android.net.Uri
 import android.util.LruCache
 import com.example.core.bibliographic.domain.CoverRanker
+import com.example.core.bibliographic.domain.WorkGroupingEngine
 import com.example.core.bibliographic.network.BibliographicHttpClients
 import com.example.core.model.CoverCandidate
 import com.example.core.model.GalleryCoverClusterConfidence
@@ -203,6 +204,92 @@ class CoverIntelligenceEngine(
 
     val visuallyMerged = clusterVisuallySimilarCandidates(validEntries)
     return CoverRanker.rankAndDeduplicate(visuallyMerged + transientEntries + tail)
+  }
+
+  /**
+   * Lightweight Stage 1.3 pre-display validation for deferred work groups (`index >= 3` or collapsed drawers):
+   * validates candidate cover URLs until a confirmed genuine non-mockup/non-screenshot cover is available
+   * for the card preview without inspecting the group's entire edition gallery yet.
+   */
+  suspend fun validateMainCoverForGroup(
+    group: SearchWorkGroup,
+    maxCandidatesToInspect: Int = 5,
+  ): SearchWorkGroup {
+    if (group.editions.isEmpty()) return group
+    val existingPresentation = group.galleryPresentation
+    if (existingPresentation != null &&
+      existingPresentation.slots.firstOrNull()?.isLevel2Refined == true
+    ) {
+      return group
+    }
+
+    val topUrlOrder = mutableListOf<CoverCandidate>()
+    val seenUrls = HashSet<String>()
+    for (ed in group.editions.take(5)) {
+      for (cand in CoverRanker.consolidateForGallery(ed.coverCandidates)) {
+        if (seenUrls.add(cand.imageUrl)) {
+          topUrlOrder.add(cand)
+          if (topUrlOrder.size >= maxCandidatesToInspect) break
+        }
+      }
+      if (topUrlOrder.size >= maxCandidatesToInspect) break
+    }
+    if (topUrlOrder.isEmpty()) return group
+
+    val outcomesByUrl =
+      coroutineScope {
+        topUrlOrder.map { cand ->
+          async {
+            cand.imageUrl to inspectCandidateWithOutcome(cand)
+          }
+        }.awaitAll().toMap()
+      }
+
+    var changed = false
+    val cleanedEditions =
+      group.editions.map { ed ->
+        val consolidated = CoverRanker.consolidateForGallery(ed.coverCandidates)
+        if (consolidated.isEmpty()) {
+          ed
+        } else {
+          val filtered =
+            consolidated.mapNotNull { cand ->
+              val inspected = outcomesByUrl[cand.imageUrl]
+              when (inspected?.outcome) {
+                is CoverInspectionOutcome.ConfirmedInvalid -> {
+                  changed = true
+                  null
+                }
+                is CoverInspectionOutcome.Valid -> {
+                  changed = true
+                  inspected.candidate
+                }
+                else -> cand
+              }
+            }
+          if (filtered == ed.coverCandidates) ed else ed.copy(coverCandidates = filtered)
+        }
+      }
+
+    if (!changed && group.galleryPresentation != null) return group
+    val refreshedPresentation =
+      CoverRanker.buildLevel1GalleryPresentation(cleanedEditions).let { built ->
+        val topSlot = built.slots.firstOrNull()
+        val topValidated =
+          topSlot != null && outcomesByUrl[topSlot.representativeCover.imageUrl]?.outcome is CoverInspectionOutcome.Valid
+        if (topValidated && built.slots.isNotEmpty()) {
+          built.copy(
+            hasAnyValidatedCover = true,
+            inspectedSlotCount = built.inspectedSlotCount.coerceAtLeast(1),
+          )
+        } else {
+          built
+        }
+      }
+    return group.copy(
+      editions = cleanedEditions,
+      galleryPresentation = refreshedPresentation,
+    )
   }
 
   /**
@@ -488,8 +575,37 @@ class CoverIntelligenceEngine(
       }
     }
 
+    val consolidatedStubIds = HashSet<String>()
     val slots =
       clusters.mapIndexed { slotIdx, cluster ->
+        val clusterCanConsolidateStubs =
+          cluster.isLevel2Refined ||
+            cluster.confidence != GalleryCoverClusterConfidence.EXACT_URL ||
+            cluster.assetKeys.isNotEmpty()
+        val clusterConsolidation =
+          if (clusterCanConsolidateStubs && cluster.editions.size > 1) {
+            WorkGroupingEngine.consolidateIncompleteEditionsInVisualCluster(
+              clusterEditions = cluster.editions,
+              sharedValidatedCover = cluster.isLevel2Refined,
+            )
+          } else {
+            WorkGroupingEngine.VisualClusterEditionConsolidation(
+              survivingEditions = cluster.editions,
+              removedStubIds = emptySet(),
+            )
+          }
+        for (stubId in clusterConsolidation.removedStubIds) {
+          consolidatedStubIds.add(stubId)
+          updatedEditionById.remove(stubId)
+          coverlessPrimary.remove(stubId)
+          coverlessSecondary.remove(stubId)
+        }
+        val survivingClusterEditions =
+          clusterConsolidation.survivingEditions.map { ed ->
+            updatedEditionById[ed.candidateId] = ed
+            ed
+          }
+
         val winner =
           if (cluster.validEntries.isNotEmpty()) {
             val bestValid =
@@ -536,7 +652,7 @@ class CoverIntelligenceEngine(
           }
 
         val sortedSlotEditions =
-          cluster.editions.sortedWith(
+          survivingClusterEditions.sortedWith(
             compareBy<SearchEditionCandidate> { if (it.candidateId in primaryTierIds) 0 else 1 }
               .thenBy { it.languageTierRank }
               .thenBy { if (it.hasLanguageConflict) 1 else 0 }
@@ -559,9 +675,11 @@ class CoverIntelligenceEngine(
       }
 
     val refinedEditions =
-      group.editions.map { original ->
-        updatedEditionById[original.candidateId] ?: original.copy(suppressDuplicateGalleryCover = false)
-      }
+      group.editions
+        .filterNot { it.candidateId in consolidatedStubIds }
+        .map { original ->
+          updatedEditionById[original.candidateId] ?: original.copy(suppressDuplicateGalleryCover = false)
+        }
     val allPoolInspected = inspectPool.all { it.candidateId in inspectedIds }
     val presentation =
       GalleryCoverPresentation(
@@ -860,7 +978,7 @@ class CoverIntelligenceEngine(
   companion object {
     private const val MEMORY_CACHE_MAX_ENTRIES = 160
     private const val DISK_CACHE_MAX_ENTRIES = 250
-    private const val DISK_CACHE_FILE_NAME = "cover_intelligence_cache_v2.json"
+    private const val DISK_CACHE_FILE_NAME = "cover_intelligence_cache_v3.json"
     private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
     private const val VALID_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val INVALID_CACHE_TTL_MS = 12L * 60L * 60L * 1000L

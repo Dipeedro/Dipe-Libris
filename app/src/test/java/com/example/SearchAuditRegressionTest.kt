@@ -1074,14 +1074,12 @@ class SearchAuditRegressionTest {
       )
 
     val emissions = orchestrator.searchProgressive("Harry Potter e a Pedra Filosofal", "pt-BR").toList()
-    assertTrue("Expected at least 3 progressive emissions (loading, partial, final), got ${emissions.size}", emissions.size >= 3)
-    assertTrue("First streaming emission should be marked partial", emissions.first().isPartialResult)
-    assertTrue(
-      "Second streaming emission should carry partial Google Books groups",
-      emissions[1].isPartialResult && emissions[1].workGroups.isNotEmpty(),
-    )
+    assertEquals("Expected loading emission followed by finalized consolidated response", 2, emissions.size)
+    assertTrue("First streaming emission should be loading partial state without uncurated works", emissions.first().isPartialResult && emissions.first().workGroups.isEmpty())
     assertFalse("Final streaming emission should not be partial", emissions.last().isPartialResult)
     assertTrue(emissions.last().workGroups.isNotEmpty())
+    val mergedSources = emissions.last().workGroups.flatMap { it.editions }.flatMap { it.sources }.toSet()
+    assertTrue(MetadataSource.GOOGLE_BOOKS in mergedSources && MetadataSource.OPEN_LIBRARY in mergedSources)
 
     // Verify bounded SQLite cache row size (< 850 KB limit avoids CursorWindow SQLiteBlobTooBigException)
     val cachedRow =

@@ -1,5 +1,6 @@
 package com.example.core.bibliographic.domain
 
+import com.example.core.bibliographic.cover.CoverIntelligenceEngine
 import com.example.core.bibliographic.network.AdapterSearchRequest
 import com.example.core.bibliographic.network.BibliographicSourceAdapter
 import com.example.core.bibliographic.network.ConnectivityChecker
@@ -31,6 +32,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -56,6 +59,7 @@ private data class CachedSearchPayload(
   val totalFoundHint: Int? = null,
   val hasMoreResults: Boolean = false,
   val nextPage: Int = 2,
+  val isPreparedForDisplay: Boolean = false,
 )
 
 private data class PaginationSession(
@@ -92,6 +96,7 @@ open class HybridSearchOrchestrator(
   private val json: Json = com.example.core.bibliographic.network.BibliographicHttpClients.json,
   private val appleBooksAdapter: BibliographicSourceAdapter? = null,
   private val primaryBatchDeadlineMs: Long = PRIMARY_BATCH_DEADLINE_MS,
+  private val coverIntelligenceEngine: CoverIntelligenceEngine? = null,
 ) {
 
   private sealed interface StreamSignal {
@@ -232,12 +237,28 @@ open class HybridSearchOrchestrator(
         } else {
           withContext(Dispatchers.IO) { runCatching { searchCacheDao.touchEntry(cacheKey, startClockMs) } }
           val allLocalBooks = withContext(Dispatchers.IO) { libraryRepository.observeAllBooks().first() }
+          val cachedCandidates =
+            decodedPayload.candidates.ifEmpty {
+              (decodedPayload.primaryGroups + decodedPayload.secondaryGroups + decodedPayload.derivativeGroups)
+                .flatMap { it.editions }
+            }
           val groupedOutcome =
             withContext(Dispatchers.Default) {
+              val hasCuratedGroups =
+                decodedPayload.isPreparedForDisplay &&
+                  (decodedPayload.primaryGroups.isNotEmpty() ||
+                    decodedPayload.secondaryGroups.isNotEmpty() ||
+                    decodedPayload.derivativeGroups.isNotEmpty())
               val outcome =
-                if (decodedPayload.candidates.isNotEmpty()) {
+                if (hasCuratedGroups) {
+                  GroupedSearchOutcome(
+                    primaryGroups = decodedPayload.primaryGroups,
+                    secondaryGroups = decodedPayload.secondaryGroups,
+                    derivativeGroups = decodedPayload.derivativeGroups,
+                  )
+                } else if (cachedCandidates.isNotEmpty()) {
                   WorkGroupingEngine.groupSeparated(
-                    rawCandidates = decodedPayload.candidates,
+                    rawCandidates = cachedCandidates,
                     preferredLanguage = preferredLanguage,
                     parsedIntent = intent,
                   )
@@ -262,9 +283,20 @@ open class HybridSearchOrchestrator(
                 annotateGroups(outcome.derivativeGroups, precomputedLocal),
               )
             }
-          val primaryAnnotated = groupedOutcome.first
-          val secondaryAnnotated = groupedOutcome.second
-          val derivativeAnnotated = groupedOutcome.third
+          var primaryAnnotated = groupedOutcome.first
+          var secondaryAnnotated = groupedOutcome.second
+          var derivativeAnnotated = groupedOutcome.third
+          if (!decodedPayload.isPreparedForDisplay && coverIntelligenceEngine != null) {
+            val curated =
+              curateGroupsBeforeDisplay(
+                primaryGroups = primaryAnnotated,
+                secondaryGroups = secondaryAnnotated,
+                derivativeGroups = derivativeAnnotated,
+              )
+            primaryAnnotated = curated.first
+            secondaryAnnotated = curated.second
+            derivativeAnnotated = curated.third
+          }
           val cachedCount = (primaryAnnotated + secondaryAnnotated).sumOf { it.editions.size }
           val cachedStatuses =
             if (decodedPayload.statuses.isNotEmpty()) {
@@ -287,7 +319,7 @@ open class HybridSearchOrchestrator(
                 }
             }
 
-          if (decodedPayload.candidates.isNotEmpty()) {
+          if (cachedCandidates.isNotEmpty()) {
             synchronized(paginationLock) {
               paginationSessions[cacheKey] =
                 PaginationSession(
@@ -295,7 +327,7 @@ open class HybridSearchOrchestrator(
                   preferredLanguage = preferredLanguage,
                   expandSecondary = expandSecondary,
                   currentPage = (decodedPayload.nextPage - 1).coerceAtLeast(1),
-                  accumulatedCandidates = decodedPayload.candidates,
+                  accumulatedCandidates = cachedCandidates,
                   statuses = cachedStatuses.associateBy { it.source },
                 )
             }
@@ -450,88 +482,24 @@ open class HybridSearchOrchestrator(
             }
           }
 
+          // Wait for all configured page-1 providers (or bounded batch deadline) without emitting
+          // destabilizing uncurated intermediate work-group snapshots to the UI.
           while (remainingSources > 0) {
-            val firstSignal = signalChannel.receiveCatching().getOrNull() ?: break
+            val signal = signalChannel.receiveCatching().getOrNull() ?: break
             remainingSources--
-            var hasNewCandidates = false
-            when (firstSignal) {
+            when (signal) {
               is StreamSignal.AdapterDone -> {
-                statusMap[firstSignal.source] = firstSignal.result.status
-                if (firstSignal.result.candidates.isNotEmpty()) {
-                  accumulatedCandidates.addAll(firstSignal.result.candidates)
-                  hasNewCandidates = true
+                statusMap[signal.source] = signal.result.status
+                if (signal.result.candidates.isNotEmpty()) {
+                  accumulatedCandidates.addAll(signal.result.candidates)
                 }
               }
               is StreamSignal.BridgeDone -> {
-                bridgeResult = firstSignal.result
-                if (firstSignal.result != null && firstSignal.result.candidates.isNotEmpty()) {
-                  accumulatedCandidates.addAll(firstSignal.result.candidates)
-                  hasNewCandidates = true
+                bridgeResult = signal.result
+                if (signal.result != null && signal.result.candidates.isNotEmpty()) {
+                  accumulatedCandidates.addAll(signal.result.candidates)
                 }
               }
-            }
-
-            if (remainingSources > 0) {
-              delay(PROGRESSIVE_COALESCE_WINDOW_MS)
-              while (remainingSources > 0) {
-                val nextSignal = signalChannel.tryReceive().getOrNull() ?: break
-                remainingSources--
-                when (nextSignal) {
-                  is StreamSignal.AdapterDone -> {
-                    statusMap[nextSignal.source] = nextSignal.result.status
-                    if (nextSignal.result.candidates.isNotEmpty()) {
-                      accumulatedCandidates.addAll(nextSignal.result.candidates)
-                      hasNewCandidates = true
-                    }
-                  }
-                  is StreamSignal.BridgeDone -> {
-                    bridgeResult = nextSignal.result
-                    if (nextSignal.result != null && nextSignal.result.candidates.isNotEmpty()) {
-                      accumulatedCandidates.addAll(nextSignal.result.candidates)
-                      hasNewCandidates = true
-                    }
-                  }
-                }
-              }
-            }
-
-            if (remainingSources > 0 && hasNewCandidates) {
-              val snapshotCandidates = accumulatedCandidates.toList()
-              val grouped =
-                WorkGroupingEngine.groupSeparated(
-                  rawCandidates = snapshotCandidates,
-                  preferredLanguage = preferredLanguage,
-                  parsedIntent = intent,
-                )
-              val partialGroups =
-                Triple(
-                  annotateGroups(grouped.primaryGroups, precomputedLocal),
-                  annotateGroups(grouped.secondaryGroups, precomputedLocal),
-                  annotateGroups(grouped.derivativeGroups, precomputedLocal),
-                )
-              val nowPartialMs = (System.currentTimeMillis() - startClockMs).coerceAtLeast(1L)
-              if (firstResultLatencyMs == null && (partialGroups.first.isNotEmpty() || partialGroups.second.isNotEmpty())) {
-                firstResultLatencyMs = nowPartialMs
-              }
-              val partialStatuses = statusMap.values.toList()
-              send(
-                HybridSearchResponse(
-                  query = trimmed,
-                  isIsbnQuery = isIsbn,
-                  isFromCache = false,
-                  isOffline = false,
-                  localMatches = localMatches,
-                  workGroups = partialGroups.first,
-                  secondaryWorkGroups = partialGroups.second,
-                  derivativeWorkGroups = partialGroups.third,
-                  sourceStatuses = partialStatuses,
-                  expandedSecondarySources = expandSecondary,
-                  hasMoreResults = partialStatuses.any { it.hasMore } && !isIsbn,
-                  isPartialResult = true,
-                  totalFoundHint = partialStatuses.mapNotNull { it.totalAvailable }.maxOrNull(),
-                  firstResultLatencyMs = firstResultLatencyMs,
-                )
-              )
             }
           }
         }
@@ -571,7 +539,7 @@ open class HybridSearchOrchestrator(
     }
 
     val dedupSnapshot = accumulatedCandidates.toList()
-    val finalAnnotated =
+    val groupedAnnotated =
       withContext(Dispatchers.Default) {
         val grouped =
           WorkGroupingEngine.groupSeparated(
@@ -585,9 +553,15 @@ open class HybridSearchOrchestrator(
           annotateGroups(grouped.derivativeGroups, precomputedLocal),
         )
       }
-    val primaryAnnotated = finalAnnotated.first
-    val secondaryAnnotated = finalAnnotated.second
-    val derivativeAnnotated = finalAnnotated.third
+    val curatedTriplet =
+      curateGroupsBeforeDisplay(
+        primaryGroups = groupedAnnotated.first,
+        secondaryGroups = groupedAnnotated.second,
+        derivativeGroups = groupedAnnotated.third,
+      )
+    val primaryAnnotated = curatedTriplet.first
+    val secondaryAnnotated = curatedTriplet.second
+    val derivativeAnnotated = curatedTriplet.third
 
     val statusesList = statusMap.values.toList()
     val hasMore = statusesList.any { it.hasMore }
@@ -653,6 +627,9 @@ open class HybridSearchOrchestrator(
           buildBoundedCachePayloadJson(
             candidates = dedupSnapshot,
             statusesList = statusesList,
+            primaryGroups = primaryAnnotated,
+            secondaryGroups = secondaryAnnotated,
+            derivativeGroups = derivativeAnnotated,
             totalFoundHint = finalResp.totalFoundHint,
             hasMoreResults = finalResp.hasMoreResults,
           )
@@ -779,9 +756,23 @@ open class HybridSearchOrchestrator(
           annotateGroups(grouped.derivativeGroups, precomputedLocal),
         )
       }
-    val primaryAnnotated = annotated.first
-    val secondaryAnnotated = annotated.second
-    val derivativeAnnotated = annotated.third
+    val rawPrimary = annotated.first
+    val rawSecondary = annotated.second
+    val rawDerivative = annotated.third
+    val validatedPage =
+      if (coverIntelligenceEngine != null) {
+        validateGroupMainCoversBounded(
+          primaryGroups = rawPrimary,
+          secondaryGroups = rawSecondary,
+          derivativeGroups = rawDerivative,
+          existingResponse = currentResponse,
+        )
+      } else {
+        Triple(rawPrimary, rawSecondary, rawDerivative)
+      }
+    val primaryAnnotated = validatedPage.first
+    val secondaryAnnotated = validatedPage.second
+    val derivativeAnnotated = validatedPage.third
     val statusList = updatedStatusMap.values.toList()
     val hasMore = statusList.any { it.hasMore } && nextResults.any { it.candidates.isNotEmpty() }
 
@@ -833,6 +824,44 @@ open class HybridSearchOrchestrator(
       }
       for ((key, updatedEntry) in keysToUpdate) {
         memoryCache[key] = updatedEntry
+      }
+    }
+  }
+
+  open suspend fun persistUpdatedGroupPresentation(refinedGroup: SearchWorkGroup) {
+    updateCachedGroupPresentation(refinedGroup)
+    val affectedEntries =
+      synchronized(memoryCacheLock) {
+        memoryCache.entries
+          .filter { (_, entry) ->
+            val resp = entry.response
+            resp.workGroups.any { it.groupId == refinedGroup.groupId } ||
+              resp.secondaryWorkGroups.any { it.groupId == refinedGroup.groupId } ||
+              resp.derivativeWorkGroups.any { it.groupId == refinedGroup.groupId }
+          }
+          .map { (k, entry) -> k to entry.response }
+      }
+    if (affectedEntries.isEmpty()) return
+    withContext(Dispatchers.IO) {
+      for ((cacheKey, resp) in affectedEntries) {
+        runCatching {
+          val existing = searchCacheDao.getAnyEntry(cacheKey) ?: return@runCatching
+          val statusesList = resp.sourceStatuses
+          val candidates =
+            (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
+              .flatMap { it.editions }
+          val updatedJson =
+            buildBoundedCachePayloadJson(
+              candidates = candidates,
+              statusesList = statusesList,
+              primaryGroups = resp.workGroups,
+              secondaryGroups = resp.secondaryWorkGroups,
+              derivativeGroups = resp.derivativeWorkGroups,
+              totalFoundHint = resp.totalFoundHint,
+              hasMoreResults = resp.hasMoreResults,
+            ) ?: return@runCatching
+          searchCacheDao.upsertEntry(existing.copy(payloadJson = updatedJson))
+        }
       }
     }
   }
@@ -988,7 +1017,22 @@ open class HybridSearchOrchestrator(
             parsedIntent = intentForExpansion,
             reportedTotalEditions = reportedTotal,
           )
-        annotateGroups(listOf(mergedGroup), precomputeLocalCatalog(allBooks)).first()
+        val rawAnnotated = annotateGroups(listOf(mergedGroup), precomputeLocalCatalog(allBooks)).first()
+        if (coverIntelligenceEngine != null) {
+          runCatching {
+            coverIntelligenceEngine.refineWorkGroupGalleryCovers(
+              group = rawAnnotated,
+              maxEditionsToInspect = 12,
+              targetVisibleSlots = 8,
+              includeSecondaryTier = false,
+            )
+          }.getOrElse { err ->
+            if (err is CancellationException) throw err
+            rawAnnotated
+          }
+        } else {
+          rawAnnotated
+        }
       }
 
     synchronized(memoryCacheLock) {
@@ -1122,9 +1166,164 @@ open class HybridSearchOrchestrator(
     }
   }
 
+  private suspend fun curateGroupsBeforeDisplay(
+    primaryGroups: List<SearchWorkGroup>,
+    secondaryGroups: List<SearchWorkGroup>,
+    derivativeGroups: List<SearchWorkGroup>,
+  ): Triple<List<SearchWorkGroup>, List<SearchWorkGroup>, List<SearchWorkGroup>> {
+    val engine = coverIntelligenceEngine ?: return Triple(primaryGroups, secondaryGroups, derivativeGroups)
+    val gate = Semaphore(4)
+
+    return coroutineScope {
+      val topPrimaryLimit = if (primaryGroups.isNotEmpty()) minOf(PRE_CURATE_TOP_GROUPS, primaryGroups.size) else 0
+      val topSecondaryFallbackLimit =
+        if (primaryGroups.isEmpty()) minOf(PRE_CURATE_TOP_GROUPS, secondaryGroups.size) else 0
+
+      val curatedPrimaryJobs =
+        primaryGroups.mapIndexed { idx, group ->
+          async {
+            if (idx < topPrimaryLimit) {
+              runCatching {
+                engine.refineWorkGroupGalleryCovers(
+                  group = group,
+                  maxEditionsToInspect = 12,
+                  targetVisibleSlots = 6,
+                  includeSecondaryTier = false,
+                )
+              }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                group
+              }
+            } else if (idx < MAX_REMAINING_MAIN_COVER_VALIDATION_GROUPS) {
+              gate.withPermit {
+                runCatching { engine.validateMainCoverForGroup(group) }.getOrElse { err ->
+                  if (err is CancellationException) throw err
+                  group
+                }
+              }
+            } else {
+              group
+            }
+          }
+        }
+
+      val curatedSecondaryJobs =
+        secondaryGroups.mapIndexed { idx, group ->
+          async {
+            if (idx < topSecondaryFallbackLimit) {
+              runCatching {
+                engine.refineWorkGroupGalleryCovers(
+                  group = group,
+                  maxEditionsToInspect = 12,
+                  targetVisibleSlots = 6,
+                  includeSecondaryTier = false,
+                )
+              }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                group
+              }
+            } else if (idx < MAX_SECONDARY_MAIN_COVER_VALIDATION_GROUPS) {
+              gate.withPermit {
+                runCatching { engine.validateMainCoverForGroup(group) }.getOrElse { err ->
+                  if (err is CancellationException) throw err
+                  group
+                }
+              }
+            } else {
+              group
+            }
+          }
+        }
+
+      val curatedDerivativeJobs =
+        derivativeGroups.mapIndexed { idx, group ->
+          async {
+            if (idx < MAX_SECONDARY_MAIN_COVER_VALIDATION_GROUPS) {
+              gate.withPermit {
+                runCatching { engine.validateMainCoverForGroup(group) }.getOrElse { err ->
+                  if (err is CancellationException) throw err
+                  group
+                }
+              }
+            } else {
+              group
+            }
+          }
+        }
+
+      Triple(
+        curatedPrimaryJobs.awaitAll(),
+        curatedSecondaryJobs.awaitAll(),
+        curatedDerivativeJobs.awaitAll(),
+      )
+    }
+  }
+
+  private suspend fun validateGroupMainCoversBounded(
+    primaryGroups: List<SearchWorkGroup>,
+    secondaryGroups: List<SearchWorkGroup>,
+    derivativeGroups: List<SearchWorkGroup>,
+    existingResponse: HybridSearchResponse,
+  ): Triple<List<SearchWorkGroup>, List<SearchWorkGroup>, List<SearchWorkGroup>> {
+    val engine = coverIntelligenceEngine ?: return Triple(primaryGroups, secondaryGroups, derivativeGroups)
+    val existingRefined =
+      (existingResponse.workGroups + existingResponse.secondaryWorkGroups + existingResponse.derivativeWorkGroups)
+        .filter { it.galleryPresentation?.slots?.any { slot -> slot.isLevel2Refined } == true }
+        .associateBy { it.groupId }
+    val gate = Semaphore(4)
+
+    return coroutineScope {
+      suspend fun cleanList(groups: List<SearchWorkGroup>, cap: Int): List<SearchWorkGroup> =
+        groups.mapIndexed { idx, group ->
+          async {
+            val prev = existingRefined[group.groupId]
+            if (prev != null && prev.editions.size == group.editions.size) {
+              group.copy(editions = prev.editions, galleryPresentation = prev.galleryPresentation)
+            } else if (idx < cap) {
+              gate.withPermit {
+                runCatching { engine.validateMainCoverForGroup(group) }.getOrElse { err ->
+                  if (err is CancellationException) throw err
+                  group
+                }
+              }
+            } else {
+              group
+            }
+          }
+        }.awaitAll()
+
+      Triple(
+        cleanList(primaryGroups, MAX_REMAINING_MAIN_COVER_VALIDATION_GROUPS),
+        cleanList(secondaryGroups, MAX_SECONDARY_MAIN_COVER_VALIDATION_GROUPS),
+        cleanList(derivativeGroups, MAX_SECONDARY_MAIN_COVER_VALIDATION_GROUPS),
+      )
+    }
+  }
+
+  private fun compactGroupForCache(group: SearchWorkGroup, includeGalleryPresentation: Boolean): SearchWorkGroup {
+    val compactEditions =
+      group.editions.take(40).map { cand ->
+        cand.copy(
+          coverCandidates = CoverRanker.consolidateForGallery(cand.coverCandidates).take(6),
+          synopsisCandidates =
+            cand.synopsisCandidates.take(1).map { syn ->
+              if (syn.text.length > 400) syn.copy(text = syn.text.take(400)) else syn
+            },
+          categories = cand.categories.take(6),
+        )
+      }
+    return group.copy(
+      editions = compactEditions,
+      galleryPresentation = if (includeGalleryPresentation) group.galleryPresentation else null,
+    )
+  }
+
   private fun buildBoundedCachePayloadJson(
     candidates: List<SearchEditionCandidate>,
     statusesList: List<SourceQueryStatus>,
+    primaryGroups: List<SearchWorkGroup> = emptyList(),
+    secondaryGroups: List<SearchWorkGroup> = emptyList(),
+    derivativeGroups: List<SearchWorkGroup> = emptyList(),
     totalFoundHint: Int?,
     hasMoreResults: Boolean,
   ): String? {
@@ -1156,6 +1355,29 @@ open class HybridSearchOrchestrator(
           )
         }
 
+    val compactPrimary = primaryGroups.take(24).map { compactGroupForCache(it, includeGalleryPresentation = true) }
+    val compactSecondary = secondaryGroups.take(12).map { compactGroupForCache(it, includeGalleryPresentation = true) }
+    val compactDeriv = derivativeGroups.take(8).map { compactGroupForCache(it, includeGalleryPresentation = true) }
+
+    if (compactPrimary.isNotEmpty() || compactSecondary.isNotEmpty() || compactDeriv.isNotEmpty()) {
+      val curatedPayload =
+        CachedSearchPayload(
+          candidates = prioritized,
+          statuses = statusSnapshots,
+          primaryGroups = compactPrimary,
+          secondaryGroups = compactSecondary,
+          derivativeGroups = compactDeriv,
+          totalFoundHint = totalFoundHint,
+          hasMoreResults = hasMoreResults,
+          nextPage = 2,
+          isPreparedForDisplay = true,
+        )
+      val curatedJson = json.encodeToString(curatedPayload)
+      if (curatedJson.toByteArray(Charsets.UTF_8).size <= MAX_CACHED_PAYLOAD_BYTES) {
+        return curatedJson
+      }
+    }
+
     var currentCount = prioritized.size
     while (currentCount > 0) {
       val payload =
@@ -1168,6 +1390,7 @@ open class HybridSearchOrchestrator(
           totalFoundHint = totalFoundHint,
           hasMoreResults = hasMoreResults,
           nextPage = 2,
+          isPreparedForDisplay = false,
         )
       val encoded = json.encodeToString(payload)
       if (encoded.toByteArray(Charsets.UTF_8).size <= MAX_CACHED_PAYLOAD_BYTES) {
@@ -1308,12 +1531,14 @@ open class HybridSearchOrchestrator(
   private companion object {
     const val DEFAULT_PAGE_SIZE = 30
     const val PRIMARY_BATCH_DEADLINE_MS = 7_500L
-    const val PROGRESSIVE_COALESCE_WINDOW_MS = 120L
     const val OPEN_LIBRARY_TIMEOUT_MS = 7_000L
     const val GOOGLE_BOOKS_TIMEOUT_MS = 6_500L
     const val APPLE_BOOKS_TIMEOUT_MS = 4_500L
     const val WIKIDATA_BRIDGE_DEADLINE_MS = 2_200L
     const val WORK_EXPANSION_TIMEOUT_MS = 7_000L
+    const val PRE_CURATE_TOP_GROUPS = 3
+    const val MAX_REMAINING_MAIN_COVER_VALIDATION_GROUPS = 15
+    const val MAX_SECONDARY_MAIN_COVER_VALIDATION_GROUPS = 8
     const val MAX_CACHED_CANDIDATES = 120
     const val MAX_CACHED_PAYLOAD_BYTES = 850_000
     const val QUERY_CACHE_TTL_MS = 3L * 24L * 60L * 60L * 1000L

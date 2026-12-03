@@ -342,6 +342,7 @@ internal fun SearchWorkHeaderItem(
   hasExpandedContentBelow: Boolean,
   onToggleExpand: () -> Unit,
   modifier: Modifier = Modifier,
+  isRefiningGallery: Boolean = false,
 ) {
   val cardCovers =
     remember(group.groupId, group.previewCoverUrl, group.previewFallbackCoverUrls) {
@@ -452,14 +453,14 @@ internal fun SearchWorkHeaderItem(
             .height(IntrinsicSize.Min)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Box(
           modifier =
             Modifier.width(coverSlotWidth)
               .heightIn(max = maxCoverHeight)
               .testTag("search_work_cover_$groupIndex"),
-          contentAlignment = Alignment.TopCenter,
+          contentAlignment = Alignment.Center,
         ) {
           BookCoverArtwork(
             title = group.canonicalTitle,
@@ -568,12 +569,20 @@ internal fun SearchWorkHeaderItem(
                   .testTag("search_work_expand_$groupIndex"),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(
-                imageVector = Icons.Outlined.ExpandMore,
-                contentDescription = expandLabel,
-                tint = expandChevronTint,
-                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation },
-              )
+              if (isRefiningGallery) {
+                CircularProgressIndicator(
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(18.dp).testTag("search_work_refining_$groupIndex"),
+                )
+              } else {
+                Icon(
+                  imageVector = Icons.Outlined.ExpandMore,
+                  contentDescription = expandLabel,
+                  tint = expandChevronTint,
+                  modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation },
+                )
+              }
             }
           }
         }
@@ -655,7 +664,7 @@ internal fun SearchGallerySlotRowItem(
             bottom = if (isLastItemInGroup) 14.dp else 6.dp,
           ),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.Bottom,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       for (colIdx in 0 until columnsCount) {
         val slotItem = slotItems.getOrNull(colIdx)
@@ -754,7 +763,7 @@ internal fun SearchEditionGalleryRowItem(
             bottom = if (isLastItemInGroup) 14.dp else 6.dp,
           ),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.Bottom,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       for (colIdx in 0 until columnsCount) {
         val edition = editions.getOrNull(colIdx)
@@ -1454,7 +1463,7 @@ private fun SearchEditionGalleryTile(
           }
         }
         .testTag(testTag),
-    contentAlignment = Alignment.BottomCenter,
+    contentAlignment = Alignment.Center,
   ) {
     // Internal 3D Volume Only (Swept Hardcover Shells + Recessed Cream Pages — external cast shadows removed)
     if (!reduceMotion && isActivelyTurning && measuredCoverSize.width > 0 && measuredCoverSize.height > 0) {

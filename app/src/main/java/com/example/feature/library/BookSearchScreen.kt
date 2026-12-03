@@ -170,7 +170,9 @@ fun BookSearchScreen(
     }
   }
   val isRefreshingExistingResults =
-    uiState.isSearching && !rawHasWorks && preservedResponse != null
+    uiState.isSearching &&
+      !rawHasWorks &&
+      preservedResponse != null
   val displayResponse = if (isRefreshingExistingResults) preservedResponse else response
   val hasAnyDisplayWorks = hasAnyWorks(displayResponse)
 
@@ -571,6 +573,7 @@ fun BookSearchScreen(
               expandedSecondaryEditionGroupIds = uiState.expandedSecondaryEditionGroupIds,
               loadingMoreEditionsForGroups = uiState.loadingMoreEditionsForGroups,
               exhaustedEditionGroupIds = uiState.exhaustedEditionGroupIds,
+              refiningGroupIds = uiState.refiningGroupIds,
               selectedEditionId = effectiveSelectedEditionId,
               activeAnimatedGroupIds = activeAnimatedGroupIds,
               groupExpansionAnims = groupExpansionAnims,
@@ -637,6 +640,7 @@ fun BookSearchScreen(
                 expandedSecondaryEditionGroupIds = uiState.expandedSecondaryEditionGroupIds,
                 loadingMoreEditionsForGroups = uiState.loadingMoreEditionsForGroups,
                 exhaustedEditionGroupIds = uiState.exhaustedEditionGroupIds,
+                refiningGroupIds = uiState.refiningGroupIds,
                 selectedEditionId = effectiveSelectedEditionId,
                 activeAnimatedGroupIds = activeAnimatedGroupIds,
                 groupExpansionAnims = groupExpansionAnims,
@@ -725,6 +729,7 @@ fun BookSearchScreen(
                 expandedSecondaryEditionGroupIds = uiState.expandedSecondaryEditionGroupIds,
                 loadingMoreEditionsForGroups = uiState.loadingMoreEditionsForGroups,
                 exhaustedEditionGroupIds = uiState.exhaustedEditionGroupIds,
+                refiningGroupIds = uiState.refiningGroupIds,
                 selectedEditionId = effectiveSelectedEditionId,
                 activeAnimatedGroupIds = activeAnimatedGroupIds,
                 groupExpansionAnims = groupExpansionAnims,
@@ -954,6 +959,7 @@ private fun LazyListScope.flattenedWorkGroupItems(
   expandedSecondaryEditionGroupIds: Set<String>,
   loadingMoreEditionsForGroups: Set<String>,
   exhaustedEditionGroupIds: Set<String>,
+  refiningGroupIds: Set<String>,
   selectedEditionId: String?,
   activeAnimatedGroupIds: Map<String, Boolean>,
   groupExpansionAnims: MutableMap<String, Animatable<Float, AnimationVector1D>>,
@@ -1116,6 +1122,7 @@ private fun LazyListScope.flattenedWorkGroupItems(
         hasExpandedContentBelow = hasExpandedContentBelow,
         onToggleExpand = { onToggleExpand(group.groupId) },
         modifier = itemMotionModifier.graphicsLayer { alpha = resultsAlphaProvider() },
+        isRefiningGallery = group.groupId in refiningGroupIds,
       )
     }
 
