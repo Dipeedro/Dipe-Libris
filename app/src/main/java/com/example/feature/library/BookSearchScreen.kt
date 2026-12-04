@@ -72,6 +72,7 @@ import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.CompactEditorialSearchPill
+import com.example.core.designsystem.components.DipeEditorialIllustration
 import com.example.core.designsystem.components.EditorialEmptyState
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSurfaceCard
@@ -921,7 +922,7 @@ fun BookSearchScreen(
         } else if (!uiState.hasSearched && !uiState.isSearching && uiState.localLiveMatches.isEmpty()) {
           item(key = "search_initial_prompt", contentType = "empty_state") {
             EditorialEmptyState(
-              illustrationRes = R.drawable.ill_book_search,
+              illustration = DipeEditorialIllustration.BOOK_SEARCH,
               illustrationTestTag = "search_empty_prompt_illustration",
               title = stringResource(R.string.search_empty_prompt_title),
               body = stringResource(R.string.search_empty_prompt_body),

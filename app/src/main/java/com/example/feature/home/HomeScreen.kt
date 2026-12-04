@@ -10,7 +10,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,7 +58,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +70,8 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
+import com.example.core.designsystem.components.DipeEditorialIllustration
+import com.example.core.designsystem.components.EditorialIllustration
 import com.example.core.designsystem.components.EditorialMasthead
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSectionHeader
@@ -1302,10 +1302,8 @@ private fun HomeEmptyBookEmblem(
     modifier = modifier.size(illustrationSize),
     contentAlignment = Alignment.Center,
   ) {
-    Image(
-      painter = painterResource(id = R.drawable.ill_empty_library),
-      contentDescription = null,
-      contentScale = ContentScale.Fit,
+    EditorialIllustration(
+      illustration = DipeEditorialIllustration.EMPTY_LIBRARY,
       modifier =
         Modifier.fillMaxSize()
           .graphicsLayer {
@@ -1314,8 +1312,8 @@ private fun HomeEmptyBookEmblem(
               val wave = (1f - kotlin.math.cos(t * kotlin.math.PI.toFloat())) * 0.5f
               translationY = (0.5f - wave) * maxFloatPx
             }
-          }
-          .testTag("home_empty_illustration"),
+          },
+      testTag = "home_empty_illustration",
     )
   }
 }

@@ -1,0 +1,405 @@
+package com.example.feature.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.LocalDipeTypography
+import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.components.BookCoverArtwork
+import com.example.core.designsystem.components.EditorialMetadataStrip
+import com.example.core.designsystem.components.EditorialSubscreenTopBar
+import com.example.core.model.AppLanguage
+import com.example.core.model.Edition
+import com.example.core.model.EditionWithBookCopies
+import com.example.core.model.Work
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BookDetailHeroSection(
+  work: Work,
+  editions: List<EditionWithBookCopies>,
+  focusedEdition: Edition?,
+  heroMetadata: BookDetailHeroMetadata,
+  pagerState: PagerState,
+  widthClass: WindowWidthClass,
+  language: AppLanguage,
+  horizontalPadding: Dp,
+  isCheckingUpdates: Boolean,
+  onNavigateBack: () -> Unit,
+  onOpenWorkEdit: () -> Unit,
+  onToggleFavorite: (Boolean) -> Unit,
+  onOpenEditionEdit: (Edition) -> Unit,
+  onSetPrimaryEdition: (Long) -> Unit,
+  onOpenAddEdition: () -> Unit,
+  onOpenComparison: () -> Unit,
+  onRequestDeleteEdition: (Edition) -> Unit,
+  onCheckMetadataUpdates: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(
+            top = DipeSpacing.md,
+            bottom = DipeSpacing.lg,
+          ),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      EditorialSubscreenTopBar(
+        title = null,
+        backButtonTag = "book_detail_back_button",
+        onNavigateBack = onNavigateBack,
+        floatingButtonChrome = true,
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+        trailingContent = {
+          Surface(
+            onClick = onOpenWorkEdit,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+            modifier =
+              Modifier.size(44.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("book_detail_edit_work_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Outlined.Edit,
+                contentDescription = stringResource(R.string.book_detail_edit_work),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+          Surface(
+            onClick = { onToggleFavorite(work.isFavorite) },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+            modifier =
+              Modifier.size(44.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("book_detail_favorite_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector =
+                  if (work.isFavorite) Icons.Filled.Bookmark
+                  else Icons.Outlined.BookmarkBorder,
+                contentDescription = stringResource(R.string.cd_toggle_favorite),
+                tint =
+                  if (work.isFavorite) MaterialTheme.colorScheme.secondary
+                  else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+        },
+      )
+
+      Spacer(modifier = Modifier.height(DipeSpacing.md))
+
+      val coverWidth = if (widthClass == WindowWidthClass.COMPACT) 168.dp else 196.dp
+      if (editions.size > 1) {
+        HorizontalPager(
+          state = pagerState,
+          contentPadding =
+            PaddingValues(
+              horizontal =
+                if (widthClass == WindowWidthClass.COMPACT) 88.dp else 160.dp
+            ),
+          pageSpacing = DipeSpacing.md,
+          modifier = Modifier.fillMaxWidth().testTag("book_detail_edition_pager"),
+        ) { page ->
+          val pageEdition = editions[page].edition
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .testTag("book_detail_edition_cover_${pageEdition.id}"),
+            contentAlignment = Alignment.Center,
+          ) {
+            BookCoverArtwork(
+              title = work.title,
+              author = work.author,
+              isFavorite = work.isFavorite,
+              coverUri = pageEdition.coverUri,
+              elevated = true,
+              widthHintDp = coverWidth,
+              modifier = Modifier.width(coverWidth),
+            )
+          }
+        }
+      } else {
+        BookCoverArtwork(
+          title = work.title,
+          author = work.author,
+          isFavorite = work.isFavorite,
+          coverUri = focusedEdition?.coverUri,
+          elevated = true,
+          widthHintDp = coverWidth,
+          modifier = Modifier.width(coverWidth),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(DipeSpacing.md))
+
+      // Quiet edition selector & actions bar
+      FlowRow(
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+        verticalArrangement = Arrangement.Center,
+      ) {
+        if (editions.size > 1) {
+          Text(
+            text =
+              stringResource(
+                R.string.book_detail_editions_pager_indicator,
+                pagerState.currentPage + 1,
+                editions.size,
+              ),
+            style = LocalDipeTypography.current.monoMetadata,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier =
+              Modifier.align(Alignment.CenterVertically)
+                .testTag("book_detail_edition_indicator"),
+          )
+        }
+        if (focusedEdition?.isPrimary == true && editions.size > 1) {
+          Text(
+            text = "· ${stringResource(R.string.book_detail_primary_edition_badge)}",
+            style = LocalDipeTypography.current.monoMetadata,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.align(Alignment.CenterVertically),
+          )
+        }
+      }
+
+      FlowRow(
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+        verticalArrangement = Arrangement.Center,
+      ) {
+        if (focusedEdition != null) {
+          TextButton(
+            onClick = { onOpenEditionEdit(focusedEdition) },
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .testTag("book_detail_edit_edition_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.book_detail_edit_edition),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+          if (!focusedEdition.isPrimary && editions.size > 1) {
+            TextButton(
+              onClick = { onSetPrimaryEdition(focusedEdition.id) },
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .testTag("book_detail_set_primary_edition_button"),
+            ) {
+              Text(
+                text = stringResource(R.string.book_detail_set_primary_edition),
+                style = MaterialTheme.typography.labelLarge,
+              )
+            }
+          }
+        }
+        TextButton(
+          onClick = onOpenAddEdition,
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .testTag("book_detail_add_edition_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Add,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = stringResource(R.string.book_detail_add_edition),
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+        if (editions.size >= 2) {
+          TextButton(
+            onClick = onOpenComparison,
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .testTag("book_detail_compare_editions_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.CompareArrows,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = stringResource(R.string.book_detail_compare_editions),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(DipeSpacing.sm))
+
+      Text(
+        text = work.title,
+        style = LocalDipeTypography.current.editorialMasthead,
+        color = MaterialTheme.colorScheme.onBackground,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+      )
+      work.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = sub,
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(horizontal = horizontalPadding),
+        )
+      }
+      heroMetadata.distinctOriginalTitle?.let { orig ->
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = stringResource(R.string.book_detail_original_title, orig),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier =
+            Modifier.padding(horizontal = horizontalPadding)
+              .testTag("book_detail_original_title"),
+        )
+      }
+      Spacer(modifier = Modifier.height(DipeSpacing.xs))
+      Text(
+        text = work.author,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(horizontal = horizontalPadding),
+      )
+      work.primaryGenre?.let { genre ->
+        Spacer(modifier = Modifier.height(DipeSpacing.sm))
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+          Text(
+            text = genre.localizedName(language),
+            style = LocalDipeTypography.current.monoMetadata,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(DipeSpacing.lg))
+
+      EditorialMetadataStrip(
+        items =
+          listOf(
+            stringResource(R.string.book_detail_pages_label) to heroMetadata.pagesDisplay,
+            stringResource(R.string.book_detail_year_label) to heroMetadata.yearDisplay,
+            stringResource(R.string.book_detail_edition_label) to heroMetadata.editionDisplay,
+          ),
+        modifier = Modifier.padding(horizontal = horizontalPadding).widthIn(max = 540.dp),
+      )
+
+      if (heroMetadata.secondaryMetaLine.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(DipeSpacing.sm))
+        Text(
+          text = heroMetadata.secondaryMetaLine,
+          style = LocalDipeTypography.current.monoMetadata,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier =
+            Modifier.padding(horizontal = horizontalPadding)
+              .testTag("book_detail_edition_secondary_meta"),
+        )
+      }
+
+      if (focusedEdition != null && editions.size > 1) {
+        Spacer(modifier = Modifier.height(DipeSpacing.xs))
+        TextButton(
+          onClick = { onRequestDeleteEdition(focusedEdition) },
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .testTag("book_detail_delete_edition_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.book_detail_delete_edition),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(DipeSpacing.xs))
+      TextButton(
+        onClick = onCheckMetadataUpdates,
+        enabled = !isCheckingUpdates,
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_check_updates_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text =
+            if (isCheckingUpdates) "…"
+            else stringResource(R.string.detail_check_updates),
+          style = MaterialTheme.typography.labelLarge,
+        )
+      }
+    }
+  }
+}

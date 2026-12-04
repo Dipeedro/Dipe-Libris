@@ -546,4 +546,7 @@
     <string name="search_coverless_editions_toggle">Edições sem capa (%1$d)</string>
     <string name="search_edition_no_cover_label">Edição</string>
     <string name="search_slot_edition_count_cd">%1$d edições compartilham esta capa</string>
+    <string name="cd_illustration_empty_library">Ilustração editorial de livro aberto e estante</string>
+    <string name="cd_illustration_catalogue_book">Ilustração editorial de livro catalogado</string>
+    <string name="cd_illustration_book_search">Ilustração editorial de pesquisa entre volumes</string>
 </resources>

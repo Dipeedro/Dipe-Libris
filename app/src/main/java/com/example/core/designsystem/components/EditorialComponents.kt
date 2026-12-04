@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,9 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -420,8 +417,10 @@ fun EditorialEmptyState(
   title: String,
   body: String,
   modifier: Modifier = Modifier,
+  illustration: DipeEditorialIllustration? = null,
   @DrawableRes illustrationRes: Int? = null,
   illustrationSize: Dp = 100.dp,
+  illustrationContentDescription: String? = null,
   illustrationTestTag: String? = null,
   actionLabel: String? = null,
   actionTestTag: String? = null,
@@ -441,15 +440,21 @@ fun EditorialEmptyState(
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
       ) {
-        if (illustrationRes != null) {
-          Image(
-            painter = painterResource(id = illustrationRes),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier =
-              Modifier.size(resolvedIllustrationSize).let { base ->
-                if (illustrationTestTag != null) base.testTag(illustrationTestTag) else base
-              },
+        val resolvedIllustration =
+          illustration ?: DipeEditorialIllustration.fromDrawableRes(illustrationRes)
+        if (resolvedIllustration != null) {
+          EditorialIllustration(
+            illustration = resolvedIllustration,
+            contentDescription = illustrationContentDescription,
+            modifier = Modifier.size(resolvedIllustrationSize),
+            testTag = illustrationTestTag,
+          )
+        } else if (illustrationRes != null) {
+          EditorialIllustration(
+            drawableRes = illustrationRes,
+            contentDescription = illustrationContentDescription,
+            modifier = Modifier.size(resolvedIllustrationSize),
+            testTag = illustrationTestTag,
           )
         } else if (icon != null) {
           Box(

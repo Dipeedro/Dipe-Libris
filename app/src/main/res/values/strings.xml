@@ -569,4 +569,7 @@
     <string name="search_coverless_editions_toggle">Editions without cover (%1$d)</string>
     <string name="search_edition_no_cover_label">Edition</string>
     <string name="search_slot_edition_count_cd">%1$d editions sharing this cover</string>
+    <string name="cd_illustration_empty_library">Editorial illustration of an open book and library shelf</string>
+    <string name="cd_illustration_catalogue_book">Editorial illustration of a cataloged book volume</string>
+    <string name="cd_illustration_book_search">Editorial illustration of searching among book volumes</string>
 </resources>

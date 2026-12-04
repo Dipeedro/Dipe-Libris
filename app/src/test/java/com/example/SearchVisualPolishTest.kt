@@ -49,11 +49,11 @@ import com.example.core.model.ProviderOutcomeState
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
 import com.example.core.model.SourceQueryStatus
+import com.example.core.designsystem.components.calculateBook3dProjection
+import com.example.core.designsystem.components.calculateBookThicknessSpec
+import com.example.core.designsystem.components.calculateEffectiveBookThicknessPx
 import com.example.feature.library.BookSearchScreen
 import com.example.feature.library.BookSearchUiState
-import com.example.feature.library.calculateBook3dProjection
-import com.example.feature.library.calculateBookThicknessSpec
-import com.example.feature.library.calculateEffectiveBookThicknessPx
 import com.example.feature.library.formatEditorialDisplayTitle
 import kotlin.math.PI
 import kotlin.math.abs

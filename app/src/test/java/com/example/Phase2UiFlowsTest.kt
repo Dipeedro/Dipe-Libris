@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -36,15 +38,20 @@ import com.example.core.model.ArchiveSnapshot
 import com.example.core.model.BookCopy
 import com.example.core.model.BookDetailAggregate
 import com.example.core.model.CatalogBook
+import com.example.core.model.ContributorRole
 import com.example.core.model.CopyMediaType
 import com.example.core.model.Edition
 import com.example.core.model.EditionFormat
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.LibraryViewMode
+import com.example.core.model.MetadataSuggestion
+import com.example.core.model.MetadataSuggestionScope
+import com.example.core.model.MetadataSuggestionStatus
 import com.example.core.model.ReadingJourneySummary
 import com.example.core.model.ReadingSession
 import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
+import com.example.core.model.WorkContributor
 import com.example.feature.home.HomeScreen
 import com.example.feature.home.HomeUiState
 import com.example.feature.library.AddBookSheet
@@ -650,5 +657,217 @@ class Phase2UiFlowsTest {
     assertEquals(1, restoredDetail.activeJourney!!.logs.size)
 
     db.close()
+  }
+
+  @Test
+  fun bookDetailModalStateSurvivesLoadedRecompositionAndReversePagerSyncWorks() {
+    val work =
+      Work(
+        id = 7L,
+        title = "Dom Casmurro",
+        author = "Machado de Assis",
+        originalTitle = "Dom Casmurro (Edição original)",
+        activeSynopsis = "Bentinho narra suas memórias de ciúme e dúvida.",
+        status = ReadingStatus.READING,
+      )
+    val ed1 =
+      Edition(
+        id = 70L,
+        workId = 7L,
+        publisherOrNote = "Garnier",
+        publicationYear = 1899,
+        totalPages = 256,
+        isPrimary = true,
+      )
+    val ed2 =
+      Edition(
+        id = 71L,
+        workId = 7L,
+        publisherOrNote = "Penguin",
+        publicationYear = 2016,
+        totalPages = 312,
+      )
+    val copy1 = BookCopy(id = 700L, editionId = 70L, label = "Estante A")
+    val copy2 =
+      BookCopy(
+        id = 701L,
+        editionId = 71L,
+        mediaType = CopyMediaType.DIGITAL,
+        label = "E-reader",
+      )
+    val activeJourney =
+      ReadingJourneySummary(
+        session =
+          ReadingSession(
+            id = 800L,
+            workId = 7L,
+            copyId = 700L,
+            currentPage = 64,
+            totalPagesSnapshot = 256,
+            progressPercent = 25f,
+            startEpochMillis = 5_000L,
+          ),
+        copy = copy1,
+        edition = ed1,
+        logs = emptyList(),
+      )
+    val suggestion =
+      MetadataSuggestion(
+        id = 91L,
+        workId = 7L,
+        editionId = 70L,
+        scope = MetadataSuggestionScope.EDITION,
+        fieldName = "publicationYear",
+        currentValue = "1899",
+        suggestedValue = "1900",
+        sourceName = "Open Library",
+        reason = "reason_missing",
+      )
+    val contributor =
+      WorkContributor(
+        contributorId = 1L,
+        name = "John Gledson",
+        role = ContributorRole.PREFACE_BY,
+      )
+
+    var uiState by
+      mutableStateOf<BookDetailUiState>(BookDetailUiState.Loading)
+    var updatedWorkDetails: Work? = null
+    var switchedCopyPair: Pair<Long, Long>? = null
+    var updatedStatus: ReadingStatus? = null
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ENGLISH) {
+        DipeLibrisTheme {
+          BookDetailScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onToggleFavorite = {},
+            onUpdateStatus = { updatedStatus = it },
+            onOpenDiary = {},
+            onConfirmDelete = {},
+            onNavigateBack = {},
+            onSelectEdition = { targetId ->
+              val current = uiState as? BookDetailUiState.Loaded
+              if (current != null) {
+                uiState = current.copy(focusedEditionId = targetId)
+              }
+            },
+            onSwitchActiveCopy = { sessionId, copyId -> switchedCopyPair = sessionId to copyId },
+            onUpdateWorkDetails = { updatedWorkDetails = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("book_detail_loading").assertIsDisplayed()
+
+    val baseAggregate =
+      BookDetailAggregate(
+        work = work,
+        editions =
+          listOf(
+            EditionWithBookCopies(ed1, listOf(copy1)),
+            EditionWithBookCopies(ed2, listOf(copy2)),
+          ),
+        activeJourney = activeJourney,
+        journeys = listOf(activeJourney),
+        contributors = listOf(contributor),
+        pendingSuggestions = listOf(suggestion),
+      )
+
+    uiState =
+      BookDetailUiState.Loaded(
+        detail = baseAggregate,
+        diaryNotes = emptyList(),
+        focusedEditionId = 70L,
+        isCheckingUpdates = true,
+      )
+    composeTestRule.waitForIdle()
+
+    // Conditional sections + disabled checking state render cleanly
+    composeTestRule.onNodeWithTag("book_detail_check_updates_button").assertIsNotEnabled()
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_suggestions_banner"))
+    composeTestRule.onNodeWithTag("book_detail_suggestions_banner").assertIsDisplayed()
+
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
+    composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
+
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_contributors_section"))
+    composeTestRule.onNodeWithTag("book_detail_contributors_section").assertIsDisplayed()
+
+    // Select edition 2 from Comparison sheet -> syncs pager & focusedEditionId, then jump back to reading edition
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_compare_editions_button"))
+    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performClick()
+    composeTestRule.onNodeWithTag("compare_edition_card_71").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 71L
+    }
+    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertTextContains("Edition 2 of 2")
+
+    // Copy on edition 2 is not active -> can switch active copy
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_read_copy_701"))
+    composeTestRule.onNodeWithTag("book_detail_read_copy_701").performClick()
+    assertEquals(800L to 701L, switchedCopyPair)
+
+    // Jump back to active reading edition (70L) via CurrentReadingJourneySection button
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_jump_reading_edition_button"))
+    composeTestRule.onNodeWithTag("book_detail_jump_reading_edition_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 70L
+    }
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_edition_indicator"))
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertTextContains("Edition 1 of 2")
+
+    // Status chip triggers callback
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_status_finished"))
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    assertEquals(ReadingStatus.FINISHED, updatedStatus)
+
+    // Open WorkEditSheet, type draft changes, trigger reactive Loaded recomposition, confirm draft survives
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_edit_work_button"))
+    composeTestRule.onNodeWithTag("book_detail_edit_work_button").performClick()
+    composeTestRule.onNodeWithTag("work_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("work_edit_original_title_input").performTextClearance()
+    composeTestRule.onNodeWithTag("work_edit_original_title_input").performTextInput("Obra Prima")
+
+    // Reactive Room emission changes Loaded instance (favorite toggled & checking finished)
+    uiState =
+      BookDetailUiState.Loaded(
+        detail = baseAggregate.copy(work = work.copy(isFavorite = true)),
+        diaryNotes = emptyList(),
+        focusedEditionId = 70L,
+        isCheckingUpdates = false,
+      )
+    composeTestRule.waitForIdle()
+
+    // Sheet remains open with user's draft intact
+    composeTestRule.onNodeWithTag("work_edit_sheet").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("work_edit_original_title_input")
+      .assertTextContains("Obra Prima")
+
+    composeTestRule.onNodeWithTag("work_edit_save_button").performClick()
+    assertNotNull(updatedWorkDetails)
+    assertEquals("Obra Prima", updatedWorkDetails?.originalTitle)
   }
 }

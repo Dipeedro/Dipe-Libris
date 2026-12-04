@@ -72,6 +72,59 @@ data class DipeMotionConfig(val reduceMotion: Boolean = false) {
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMediumLow,
       )
+
+  // A. Cover Reveal
+  val coverRevealDuration: Int = if (reduceMotion) 0 else 320
+  fun <T> coverRevealSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else tween(durationMillis = coverRevealDuration, easing = FastOutSlowInEasing)
+
+  // B. 3D Turning
+  val bookTurnDuration: Int = if (reduceMotion) 0 else 450
+  fun <T> bookTurnSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else
+      spring(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium,
+      )
+
+  // C. Shared Cover Transitions
+  val sharedCoverDuration: Int = if (reduceMotion) 0 else 360
+  fun <T> sharedCoverSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else tween(durationMillis = sharedCoverDuration, easing = FastOutSlowInEasing)
+
+  // D. Editorial Section Entrances
+  val sectionEntranceDuration: Int = if (reduceMotion) 0 else 280
+  fun <T> sectionEntranceSpec(staggerDelayMs: Int = 0): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else tween(durationMillis = sectionEntranceDuration, delayMillis = staggerDelayMs, easing = FastOutSlowInEasing)
+
+  // E. Parallax
+  val parallaxMaxOffsetDp: Dp = if (reduceMotion) 0.dp else 12.dp
+
+  // F. Page-like Transitions
+  val pageTransitionDuration: Int = if (reduceMotion) 0 else 320
+  fun <T> pageTransitionSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else tween(durationMillis = pageTransitionDuration, easing = FastOutSlowInEasing)
+
+  // G. Bottom Sheets
+  val bottomSheetDuration: Int = if (reduceMotion) 0 else 300
+  fun <T> bottomSheetSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else
+      spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium,
+      )
+
+  // H. Microinteractions
+  val microDuration: Int = if (reduceMotion) 0 else 120
+  fun <T> microInteractionSpec(): FiniteAnimationSpec<T> =
+    if (reduceMotion) snap()
+    else tween(durationMillis = microDuration, easing = FastOutSlowInEasing)
 }
 
 val LocalDipeMotion = staticCompositionLocalOf { DipeMotionConfig(reduceMotion = false) }

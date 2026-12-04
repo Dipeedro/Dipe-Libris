@@ -2,7 +2,6 @@ package com.example.navigation
 
 import android.app.Activity
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -52,6 +51,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
@@ -100,7 +102,6 @@ import com.example.feature.diary.DiaryViewModel
 import com.example.feature.diary.NewDiaryEntrySheet
 import com.example.feature.home.HomeScreen
 import com.example.feature.home.HomeViewModel
-import com.example.feature.library.AddBookSheet
 import com.example.feature.library.BookDetailScreen
 import com.example.feature.library.BookDetailViewModel
 import com.example.feature.library.BookReviewScreen
@@ -193,7 +194,6 @@ fun DipeNavigationShell(
         dipeFactory(container) { ProfileViewModel(it.preferencesRepository, it.libraryRepository) }
     )
 
-  var showAddBookSheet by remember { mutableStateOf(false) }
   var showEditProfileSheet by remember { mutableStateOf(false) }
 
   val isTopLevel =
@@ -383,8 +383,15 @@ fun DipeNavigationShell(
                       )
                     }
                 )
-              androidx.compose.runtime.LaunchedEffect(navBackStackEntry) {
-                searchViewModel.onResumeCheckScannedIsbn()
+              DisposableEffect(backStackEntry, searchViewModel) {
+                val observer =
+                  LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                      searchViewModel.onResumeCheckScannedIsbn()
+                    }
+                  }
+                backStackEntry.lifecycle.addObserver(observer)
+                onDispose { backStackEntry.lifecycle.removeObserver(observer) }
               }
               val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
               BookSearchScreen(
@@ -705,36 +712,6 @@ fun DipeNavigationShell(
         }
       }
     }
-  }
-
-  AnimatedVisibility(
-    visible = showAddBookSheet,
-    enter = fadeIn(animationSpec = enterSpec),
-    exit = fadeOut(animationSpec = exitSpec),
-  ) {
-    AddBookSheet(
-      onDismiss = { showAddBookSheet = false },
-      onSave = { submission ->
-        libraryViewModel.addBook(
-          title = submission.title,
-          author = submission.author,
-          totalPages = submission.totalPages,
-          publicationYear = submission.publicationYear,
-          editionNote = submission.editionNote,
-          status = submission.status,
-          isbn = submission.isbn,
-          pickedCoverUri = submission.pickedCoverUri,
-          language = submission.language,
-          format = submission.format,
-          translator = submission.translator,
-          copyMediaType = submission.copyMediaType,
-          copyLabel = submission.copyLabel,
-          copyLocation = submission.copyLocation,
-        ) {
-          showAddBookSheet = false
-        }
-      },
-    )
   }
 
   if (showEditProfileSheet) {

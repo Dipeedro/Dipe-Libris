@@ -127,6 +127,7 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.BookSpineTile
 import com.example.core.designsystem.components.CompactEditorialSearchPill
+import com.example.core.designsystem.components.DipeEditorialIllustration
 import com.example.core.designsystem.components.EditorialEmptyState
 import com.example.core.designsystem.components.EditorialMasthead
 import com.example.core.designsystem.components.EditorialMetadataStrip
@@ -542,7 +543,7 @@ fun LibraryScreen(
                 contentAlignment = Alignment.Center,
               ) {
                 EditorialEmptyState(
-                  illustrationRes = R.drawable.ill_catalogue_book,
+                  illustration = DipeEditorialIllustration.CATALOGUE_BOOK,
                   illustrationTestTag = "library_empty_catalogue_illustration",
                   title = stringResource(R.string.library_empty_title),
                   body = stringResource(R.string.library_empty_body),

@@ -189,6 +189,8 @@ fun ProfileScreen(
                     title = book.title,
                     author = book.author,
                     isFavorite = book.isFavorite,
+                    coverUri = book.coverUri,
+                    widthHintDp = 118.dp,
                     elevated = true,
                     modifier = Modifier.fillMaxWidth(),
                   )
