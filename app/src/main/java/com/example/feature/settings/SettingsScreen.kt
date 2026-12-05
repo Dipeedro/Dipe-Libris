@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -73,6 +74,7 @@ fun SettingsScreen(
   onToggleReduceMotion: (Boolean) -> Unit,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenTypographyLab: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
@@ -398,6 +400,48 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+            }
+          }
+        }
+      }
+
+      if (BuildConfig.DEBUG && onOpenTypographyLab != null) {
+        item(key = "settings_dev_typography_lab", contentType = "dev_tools") {
+          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
+            EditorialSectionHeader(title = stringResource(R.string.settings_dev_section_title))
+            EditorialSurfaceCard(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+              contentPadding = PaddingValues(DipeSpacing.md),
+              onClick = onOpenTypographyLab,
+              modifier = Modifier.testTag("settings_dev_typography_lab"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                ) {
+                  Text(
+                    text = stringResource(R.string.settings_dev_typography_lab_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = stringResource(R.string.settings_dev_typography_lab_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
             }
           }
         }

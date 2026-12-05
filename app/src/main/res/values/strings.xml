@@ -572,4 +572,11 @@
     <string name="cd_illustration_empty_library">Editorial illustration of an open book and library shelf</string>
     <string name="cd_illustration_catalogue_book">Editorial illustration of a cataloged book volume</string>
     <string name="cd_illustration_book_search">Editorial illustration of searching among book volumes</string>
+
+    <!-- Dev: Libron Typography Lab (Debug only) -->
+    <string name="settings_dev_section_title">Development</string>
+    <string name="settings_dev_typography_lab_title">Typography Lab (Dev)</string>
+    <string name="settings_dev_typography_lab_desc">Temporary visual specimen for evaluating Libron with Inter and JetBrains Mono.</string>
+    <string name="typography_lab_title">Libron Typography Lab</string>
+    <string name="typography_lab_subtitle">Block A2 · Visual validation across themes &amp; reading widths</string>
 </resources>

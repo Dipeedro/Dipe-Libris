@@ -88,6 +88,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.BuildConfig
 import com.example.R
 import com.example.core.designsystem.DipeElevation
 import com.example.core.designsystem.DipeSpacing
@@ -97,6 +98,7 @@ import com.example.core.designsystem.TopSquircleShape
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.di.AppContainer
 import com.example.core.ui.dipeFactory
+import com.example.feature.dev.TypographyLabScreen
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryViewModel
 import com.example.feature.diary.NewDiaryEntrySheet
@@ -569,7 +571,29 @@ fun DipeNavigationShell(
                 onSelectDefaultLibraryView = settingsViewModel::setDefaultLibraryViewMode,
                 onToggleReduceMotion = settingsViewModel::setReduceMotion,
                 onNavigateBack = { navController.popBackStack() },
+                onOpenTypographyLab =
+                  if (BuildConfig.DEBUG) {
+                    { navController.navigate(TypographyLabRoute) }
+                  } else {
+                    null
+                  },
               )
+            }
+
+            if (BuildConfig.DEBUG) {
+              composable<TypographyLabRoute> {
+                val initialPrefs by
+                  container.preferencesRepository.preferences.collectAsStateWithLifecycle(
+                    initialValue = null
+                  )
+                initialPrefs?.let { prefs ->
+                  TypographyLabScreen(
+                    initialThemeMode = prefs.themeMode,
+                    activePreset = prefs.typographyPreset,
+                    onNavigateBack = { navController.popBackStack() },
+                  )
+                }
+              }
             }
 
             composable<BookDetailRoute> { backStackEntry ->

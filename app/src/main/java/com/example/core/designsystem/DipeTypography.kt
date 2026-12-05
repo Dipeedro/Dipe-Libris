@@ -9,6 +9,7 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -49,6 +50,103 @@ val LoraFontFamily = buildEditorialFontFamily(R.font.lora)
 val InterFontFamily = buildEditorialFontFamily(R.font.inter)
 val JetBrainsMonoFontFamily = buildEditorialFontFamily(R.font.jetbrains_mono)
 
+/**
+ * Static font family for Libron (v0.32, SIL OFL-1.1, Reserved Font Name "Libron").
+ *
+ * Maps strictly the four official static TrueType files without variable axes or synthetic
+ * intermediate weights:
+ * - 400 / Normal -> libron_regular.ttf
+ * - 400 / Italic -> libron_italic.ttf
+ * - 700 / Normal -> libron_bold.ttf
+ * - 700 / Italic -> libron_bold_italic.ttf
+ *
+ * Compose FontMatcher fallback for unmapped weights: requests for FontWeight.Medium (500)
+ * resolve to Regular (400), and FontWeight.SemiBold (600) resolve to Bold (700). Callers should
+ * explicitly use FontWeight.Normal or FontWeight.Bold.
+ */
+val LibronFontFamily =
+  FontFamily(
+    Font(resId = R.font.libron_regular, weight = FontWeight.Normal, style = FontStyle.Normal),
+    Font(resId = R.font.libron_italic, weight = FontWeight.Normal, style = FontStyle.Italic),
+    Font(resId = R.font.libron_bold, weight = FontWeight.Bold, style = FontStyle.Normal),
+    Font(resId = R.font.libron_bold_italic, weight = FontWeight.Bold, style = FontStyle.Italic),
+  )
+
+/**
+ * Isolated editorial reading styles powered by Libron for the Book Detail and literary prose
+ * surfaces, tuned for Portuguese diacritics and sustained reading cadence.
+ *
+ * Note: Initial typographic baseline metrics established in Block A1; visual tuning and hierarchy
+ * validation will take place in Block A2.
+ */
+@Immutable
+data class DipeEditorialReadingStyles(
+  val workTitle: TextStyle,
+  val workSubtitle: TextStyle,
+  val sectionHeading: TextStyle,
+  val synopsisBody: TextStyle,
+  val quoteExcerpt: TextStyle,
+  val reflectionBody: TextStyle,
+)
+
+val DefaultEditorialReadingStyles =
+  DipeEditorialReadingStyles(
+    workTitle =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontStyle = FontStyle.Normal,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.35).sp,
+      ),
+    workSubtitle =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontStyle = FontStyle.Italic,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.sp,
+      ),
+    sectionHeading =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontStyle = FontStyle.Normal,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.1).sp,
+      ),
+    synopsisBody =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontStyle = FontStyle.Normal,
+        fontSize = 16.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.05.sp,
+      ),
+    quoteExcerpt =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontStyle = FontStyle.Italic,
+        fontSize = 17.sp,
+        lineHeight = 27.sp,
+        letterSpacing = 0.05.sp,
+      ),
+    reflectionBody =
+      TextStyle(
+        fontFamily = LibronFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontStyle = FontStyle.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 25.sp,
+        letterSpacing = 0.05.sp,
+      ),
+  )
+
 @Immutable
 data class DipeTypographyExtensions(
   val preset: TypographyPreset,
@@ -64,6 +162,7 @@ data class DipeTypographyExtensions(
   val bookCoverMonogram: TextStyle,
   val bookCoverAuthor: TextStyle,
   val bookSpineTitle: TextStyle,
+  val editorial: DipeEditorialReadingStyles = DefaultEditorialReadingStyles,
 )
 
 val LocalDipeTypography =
@@ -290,6 +389,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           lineHeight = 15.sp,
           letterSpacing = 0.2.sp,
         ),
+      editorial = DefaultEditorialReadingStyles,
     )
 
   return typography to extensions

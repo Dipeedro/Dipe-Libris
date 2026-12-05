@@ -549,4 +549,11 @@
     <string name="cd_illustration_empty_library">Ilustração editorial de livro aberto e estante</string>
     <string name="cd_illustration_catalogue_book">Ilustração editorial de livro catalogado</string>
     <string name="cd_illustration_book_search">Ilustração editorial de pesquisa entre volumes</string>
+
+    <!-- Dev: Laboratório Tipográfico Libron (Somente debug) -->
+    <string name="settings_dev_section_title">Desenvolvimento</string>
+    <string name="settings_dev_typography_lab_title">Laboratório Tipográfico (Dev)</string>
+    <string name="settings_dev_typography_lab_desc">Espécime visual temporário para validação da Libron com Inter e JetBrains Mono.</string>
+    <string name="typography_lab_title">Laboratório Tipográfico · Libron</string>
+    <string name="typography_lab_subtitle">Bloco A2 · Validação visual entre temas e larguras de leitura</string>
 </resources>
