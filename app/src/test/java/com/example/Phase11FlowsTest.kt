@@ -430,8 +430,9 @@ class Phase11FlowsTest {
       }
     }
 
-    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("nav_rail_library").performClick()
+    composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("nav_tab_library").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_add_book_button").assertIsDisplayed()
   }

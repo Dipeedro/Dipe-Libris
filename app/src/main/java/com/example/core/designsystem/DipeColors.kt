@@ -6,8 +6,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.example.core.model.AppThemeMode
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Monochrome tokens independent from reading themes.
@@ -225,15 +229,44 @@ data class DipeSemanticColors(
   val readingProgressTrack: Color,
   val navBarContainer: Color,
   val navBarContent: Color,
+  val navBarSelectedLabel: Color,
   val navBarContentMuted: Color,
+  val navBarMutedLabel: Color,
+  val navBarActiveIndicator: Color,
   val controlBorder: Color,
   val dividerHairline: Color,
   val destructive: Color,
 )
 
+fun wcagContrastRatio(foreground: Color, background: Color): Float {
+  val opaqueBg = if (background.alpha < 1f) background.compositeOver(Color.Black) else background
+  val compositedFg = if (foreground.alpha < 1f) foreground.compositeOver(opaqueBg) else foreground
+  val l1 = compositedFg.luminance()
+  val l2 = opaqueBg.luminance()
+  val lighter = max(l1, l2)
+  val darker = min(l1, l2)
+  return (lighter + 0.05f) / (darker + 0.05f)
+}
+
 fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
   val isInkDark = scheme.background == InkColorScheme.background
-  val isSepia = scheme.background == SepiaColorScheme.background
+  val navBarContainer = scheme.surfaceContainerHigh
+  val navBarContent = scheme.secondary
+  val navBarContentMuted = scheme.onSurfaceVariant
+  val navBarMutedLabel =
+    if (wcagContrastRatio(navBarContentMuted, navBarContainer) >= 4.5f) {
+      navBarContentMuted
+    } else {
+      lerp(navBarContentMuted, scheme.onSurface, 0.15f)
+    }
+  val navBarActiveIndicator =
+    if (isInkDark) scheme.secondary.copy(alpha = 0.12f) else scheme.secondaryContainer
+  val effectiveIndicatorBg = navBarActiveIndicator.compositeOver(navBarContainer)
+  val secondaryPassesContrast =
+    wcagContrastRatio(navBarContent, navBarContainer) >= 4.5f &&
+      wcagContrastRatio(navBarContent, effectiveIndicatorBg) >= 4.5f
+  val navBarSelectedLabel = if (secondaryPassesContrast) navBarContent else scheme.onSurface
+
   return DipeSemanticColors(
     canvas = scheme.background,
     homeCanvas = scheme.background,
@@ -247,14 +280,12 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
     selectedContent = scheme.onPrimary,
     readingProgress = scheme.secondary,
     readingProgressTrack = scheme.surfaceContainerHigh,
-    navBarContainer = if (isInkDark) Color(0xFF8C3B26) else scheme.secondary,
-    navBarContent = if (isInkDark) Color(0xFFFAF8F3) else scheme.onSecondary,
-    navBarContentMuted =
-      when {
-        isInkDark -> Color(0xFFEBDED4)
-        isSepia -> Color(0xFFE8DCC8)
-        else -> Color(0xFFF1E6DF)
-      },
+    navBarContainer = navBarContainer,
+    navBarContent = navBarContent,
+    navBarSelectedLabel = navBarSelectedLabel,
+    navBarContentMuted = navBarContentMuted,
+    navBarMutedLabel = navBarMutedLabel,
+    navBarActiveIndicator = navBarActiveIndicator,
     controlBorder = scheme.outline,
     dividerHairline = scheme.outlineVariant,
     destructive = scheme.error,

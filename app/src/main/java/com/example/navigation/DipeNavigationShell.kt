@@ -93,7 +93,7 @@ import com.example.R
 import com.example.core.designsystem.DipeElevation
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.TopEndSquircleShape
+import com.example.core.designsystem.EndSquircleShape
 import com.example.core.designsystem.TopSquircleShape
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.di.AppContainer
@@ -219,33 +219,32 @@ fun DipeNavigationShell(
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val widthClass = WindowWidthClass.fromWidth(maxWidth)
-    val useRail = widthClass != WindowWidthClass.COMPACT
-    val hasTerracottaBottomBar = isTopLevel && !useRail
+    val useRail = maxWidth > maxHeight && maxWidth >= 600.dp && maxHeight >= 480.dp
+    val hasBottomNavBar = isTopLevel && !useRail
     val view = LocalView.current
     val navBarContainerColor = DipeTheme.colors.navBarContainer
     val canvasColor = DipeTheme.colors.canvas
-    val isDarkCanvas = canvasColor.luminance() < 0.5f
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
     val navBarOnLeftEdge =
       isTopLevel && useRail && WindowInsets.navigationBars.getLeft(density, layoutDirection) > 0
-    val hasTerracottaSystemNavEdge = hasTerracottaBottomBar || navBarOnLeftEdge
+    val systemNavEdgeColor =
+      if (hasBottomNavBar || navBarOnLeftEdge) navBarContainerColor else canvasColor
+    val isDarkSystemNavEdge = systemNavEdgeColor.luminance() < 0.5f
 
     if (!view.isInEditMode) {
-      LaunchedEffect(view, hasTerracottaSystemNavEdge, isDarkCanvas, canvasColor, navBarContainerColor) {
+      LaunchedEffect(view, systemNavEdgeColor, isDarkSystemNavEdge) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
           val insetsController = WindowCompat.getInsetsController(window, view)
-          insetsController.isAppearanceLightNavigationBars =
-            if (hasTerracottaSystemNavEdge) false else !isDarkCanvas
+          insetsController.isAppearanceLightNavigationBars = !isDarkSystemNavEdge
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             @Suppress("DEPRECATION")
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
           } else {
             @Suppress("DEPRECATION")
-            window.navigationBarColor =
-              (if (hasTerracottaSystemNavEdge) navBarContainerColor else canvasColor).toArgb()
+            window.navigationBarColor = systemNavEdgeColor.toArgb()
           }
         }
       }
@@ -280,6 +279,7 @@ fun DipeNavigationShell(
             currentDestination = currentDestination,
             onNavigate = navigateToTopLevel,
             topInsetPadding = innerPadding.calculateTopPadding(),
+            bottomInsetPadding = innerPadding.calculateBottomPadding(),
           )
         }
 
@@ -795,8 +795,11 @@ private fun EditorialBottomNavBar(
             animationSpec = motion.standardTween(180),
             label = "nav_tab_indicator_${dest.routeKey}",
           )
-        val contentColor =
+        val iconColor =
           if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
+        val labelColor =
+          if (selected) DipeTheme.colors.navBarSelectedLabel
+          else DipeTheme.colors.navBarMutedLabel
         val labelStyle =
           if (selected) DipeTheme.typography.navBarLabelActive
           else DipeTheme.typography.navBarLabel
@@ -835,13 +838,13 @@ private fun EditorialBottomNavBar(
           Icon(
             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
             contentDescription = label,
-            tint = contentColor,
+            tint = iconColor,
             modifier = Modifier.size(22.dp),
           )
           Text(
             text = label,
             style = labelStyle,
-            color = contentColor,
+            color = labelColor,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -858,20 +861,20 @@ private fun EditorialSideNavBar(
   currentDestination: NavDestination?,
   onNavigate: (TopLevelDestination) -> Unit,
   topInsetPadding: Dp,
+  bottomInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   val motion = DipeTheme.motion
   val layoutDirection = LocalLayoutDirection.current
-  val sidebarShape = remember { TopEndSquircleShape(cornerRadius = 24.dp) }
+  val sidebarShape = remember { EndSquircleShape(cornerRadius = 24.dp) }
   val safeEdgeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
   val startSafeInset = safeEdgeInsets.calculateStartPadding(layoutDirection)
-  val bottomSafeInset =
-    WindowInsets.navigationBars.union(WindowInsets.displayCutout).asPaddingValues().calculateBottomPadding()
+  val activePillColor = DipeTheme.colors.navBarActiveIndicator
 
   Surface(
     modifier =
       modifier
-        .padding(top = topInsetPadding)
+        .padding(top = topInsetPadding, bottom = bottomInsetPadding)
         .fillMaxHeight()
         .testTag("dipe_navigation_rail"),
     shape = sidebarShape,
@@ -889,7 +892,7 @@ private fun EditorialSideNavBar(
               start = startSafeInset + DipeSpacing.md,
               end = DipeSpacing.md,
               top = DipeSpacing.md,
-              bottom = bottomSafeInset + DipeSpacing.md,
+              bottom = DipeSpacing.md,
             )
             .width(IntrinsicSize.Max)
             .widthIn(min = 104.dp)
@@ -902,12 +905,15 @@ private fun EditorialSideNavBar(
           val label = stringResource(dest.labelRes)
           val pillColor by
             animateColorAsState(
-              targetValue = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+              targetValue = if (selected) activePillColor else Color.Transparent,
               animationSpec = motion.standardTween(180),
               label = "nav_rail_pill_${dest.routeKey}",
             )
-          val contentColor =
+          val iconColor =
             if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
+          val labelColor =
+            if (selected) DipeTheme.colors.navBarSelectedLabel
+            else DipeTheme.colors.navBarMutedLabel
           val labelStyle =
             if (selected) DipeTheme.typography.navBarLabelActive
             else DipeTheme.typography.navBarLabel
@@ -931,13 +937,13 @@ private fun EditorialSideNavBar(
             Icon(
               imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
               contentDescription = label,
-              tint = contentColor,
+              tint = iconColor,
               modifier = Modifier.size(22.dp),
             )
             Text(
               text = label,
               style = labelStyle,
-              color = contentColor,
+              color = labelColor,
               maxLines = 1,
               softWrap = false,
               overflow = TextOverflow.Ellipsis,
