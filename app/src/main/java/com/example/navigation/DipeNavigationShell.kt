@@ -222,14 +222,19 @@ fun DipeNavigationShell(
     val useRail = maxWidth > maxHeight && maxWidth >= 600.dp && maxHeight >= 480.dp
     val hasBottomNavBar = isTopLevel && !useRail
     val view = LocalView.current
-    val navBarContainerColor = DipeTheme.colors.navBarContainer
+    val bottomNavContainerColor = DipeTheme.colors.bottomNavContainer
+    val sideRailContainerColor = DipeTheme.colors.navBarContainer
     val canvasColor = DipeTheme.colors.canvas
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
     val navBarOnLeftEdge =
       isTopLevel && useRail && WindowInsets.navigationBars.getLeft(density, layoutDirection) > 0
     val systemNavEdgeColor =
-      if (hasBottomNavBar || navBarOnLeftEdge) navBarContainerColor else canvasColor
+      when {
+        hasBottomNavBar -> bottomNavContainerColor
+        navBarOnLeftEdge -> sideRailContainerColor
+        else -> canvasColor
+      }
     val isDarkSystemNavEdge = systemNavEdgeColor.luminance() < 0.5f
 
     if (!view.isInEditMode) {
@@ -764,7 +769,7 @@ private fun EditorialBottomNavBar(
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = squircleTopShape,
-    color = DipeTheme.colors.navBarContainer,
+    color = DipeTheme.colors.bottomNavContainer,
     tonalElevation = DipeElevation.flat,
     shadowElevation = DipeElevation.flat,
   ) {
@@ -796,10 +801,11 @@ private fun EditorialBottomNavBar(
             label = "nav_tab_indicator_${dest.routeKey}",
           )
         val iconColor =
-          if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
+          if (selected) DipeTheme.colors.bottomNavContent
+          else DipeTheme.colors.bottomNavContentMuted
         val labelColor =
-          if (selected) DipeTheme.colors.navBarSelectedLabel
-          else DipeTheme.colors.navBarMutedLabel
+          if (selected) DipeTheme.colors.bottomNavContent
+          else DipeTheme.colors.bottomNavContentMuted
         val labelStyle =
           if (selected) DipeTheme.typography.navBarLabelActive
           else DipeTheme.typography.navBarLabel
@@ -829,7 +835,7 @@ private fun EditorialBottomNavBar(
                   Modifier.width(26.dp * indicatorFraction)
                     .height(2.5.dp)
                     .background(
-                      color = DipeTheme.colors.navBarContent,
+                      color = DipeTheme.colors.bottomNavContent,
                       shape = CircleShape,
                     )
               )

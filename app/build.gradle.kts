@@ -14,7 +14,21 @@ android {
     applicationId = "com.aistudio.dipelibris.mrxvkq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
+    // CI builds inject a monotonic versionCode (1000 + github.run_number) via -PversionCode or
+    // DIPE_VERSION_CODE; local/AI Studio builds fall back to 3. Note: once a CI build (> 1000) is
+    // installed, an AI Studio APK with versionCode 3 cannot overwrite it due to Android downgrade
+    // protection—subsequent updates must continue coming from GitHub Actions.
+    val rawVersionCode =
+      providers.gradleProperty("versionCode").orNull
+        ?: providers.environmentVariable("DIPE_VERSION_CODE").orNull
+    val resolvedVersionCode =
+      if (rawVersionCode.isNullOrBlank()) {
+        3
+      } else {
+        rawVersionCode.trim().toIntOrNull()?.takeIf { it > 0 }
+          ?: error("Invalid versionCode override: '$rawVersionCode'. Expected a positive integer.")
+      }
+    versionCode = resolvedVersionCode
     versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

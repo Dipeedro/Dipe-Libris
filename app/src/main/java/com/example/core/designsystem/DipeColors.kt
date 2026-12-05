@@ -233,6 +233,9 @@ data class DipeSemanticColors(
   val navBarContentMuted: Color,
   val navBarMutedLabel: Color,
   val navBarActiveIndicator: Color,
+  val bottomNavContainer: Color,
+  val bottomNavContent: Color,
+  val bottomNavContentMuted: Color,
   val controlBorder: Color,
   val dividerHairline: Color,
   val destructive: Color,
@@ -250,6 +253,7 @@ fun wcagContrastRatio(foreground: Color, background: Color): Float {
 
 fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
   val isInkDark = scheme.background == InkColorScheme.background
+  val isSepia = scheme.background == SepiaColorScheme.background
   val navBarContainer = scheme.surfaceContainerHigh
   val navBarContent = scheme.secondary
   val navBarContentMuted = scheme.onSurfaceVariant
@@ -266,6 +270,15 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
     wcagContrastRatio(navBarContent, navBarContainer) >= 4.5f &&
       wcagContrastRatio(navBarContent, effectiveIndicatorBg) >= 4.5f
   val navBarSelectedLabel = if (secondaryPassesContrast) navBarContent else scheme.onSurface
+
+  val bottomNavContainer = if (isInkDark) Color(0xFF8C3B26) else scheme.secondary
+  val bottomNavContent = if (isInkDark) Color(0xFFFAF8F3) else scheme.onSecondary
+  val bottomNavContentMuted =
+    when {
+      isInkDark -> Color(0xFFEBDED4)
+      isSepia -> Color(0xFFE8DCC8)
+      else -> Color(0xFFF1E6DF)
+    }
 
   return DipeSemanticColors(
     canvas = scheme.background,
@@ -286,6 +299,9 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
     navBarContentMuted = navBarContentMuted,
     navBarMutedLabel = navBarMutedLabel,
     navBarActiveIndicator = navBarActiveIndicator,
+    bottomNavContainer = bottomNavContainer,
+    bottomNavContent = bottomNavContent,
+    bottomNavContentMuted = bottomNavContentMuted,
     controlBorder = scheme.outline,
     dividerHairline = scheme.outlineVariant,
     destructive = scheme.error,

@@ -13,8 +13,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
@@ -458,6 +460,123 @@ class DipeNavigationShellAdaptiveTest {
         mutedTextOnBar >= 4.5f,
       )
     }
+  }
+
+  @Test
+  fun bottomNavColorsAndContrast_restoreOriginalTerracottaAcrossAllFourThemes() {
+    data class BottomExpectation(
+      val name: String,
+      val themeMode: AppThemeMode,
+      val isSystemDark: Boolean,
+      val expectedContainer: Color,
+      val expectedActive: Color,
+      val expectedMuted: Color,
+    )
+
+    val expected =
+      listOf(
+        BottomExpectation(
+          name = "PAPER",
+          themeMode = AppThemeMode.PAPER,
+          isSystemDark = false,
+          expectedContainer = Color(0xFFA6442E),
+          expectedActive = Color(0xFFFAF8F3),
+          expectedMuted = Color(0xFFF1E6DF),
+        ),
+        BottomExpectation(
+          name = "SEPIA",
+          themeMode = AppThemeMode.SEPIA,
+          isSystemDark = false,
+          expectedContainer = Color(0xFF9A4426),
+          expectedActive = Color(0xFFF3ECDC),
+          expectedMuted = Color(0xFFE8DCC8),
+        ),
+        BottomExpectation(
+          name = "INK",
+          themeMode = AppThemeMode.INK,
+          isSystemDark = false,
+          expectedContainer = Color(0xFF8C3B26),
+          expectedActive = Color(0xFFFAF8F3),
+          expectedMuted = Color(0xFFEBDED4),
+        ),
+        BottomExpectation(
+          name = "SYSTEM_LIGHT",
+          themeMode = AppThemeMode.SYSTEM,
+          isSystemDark = false,
+          expectedContainer = Color(0xFFA6442E),
+          expectedActive = Color(0xFFFAF8F3),
+          expectedMuted = Color(0xFFF1E6DF),
+        ),
+        BottomExpectation(
+          name = "SYSTEM_DARK",
+          themeMode = AppThemeMode.SYSTEM,
+          isSystemDark = true,
+          expectedContainer = Color(0xFF8C3B26),
+          expectedActive = Color(0xFFFAF8F3),
+          expectedMuted = Color(0xFFEBDED4),
+        ),
+      )
+
+    expected.forEach { item ->
+      val (scheme, _) = resolveColorScheme(item.themeMode, isSystemDark = item.isSystemDark)
+      val semantic = resolveSemanticColors(scheme)
+
+      assertEquals("${item.name} bottomNavContainer", item.expectedContainer, semantic.bottomNavContainer)
+      assertEquals("${item.name} bottomNavContent", item.expectedActive, semantic.bottomNavContent)
+      assertEquals("${item.name} bottomNavContentMuted", item.expectedMuted, semantic.bottomNavContentMuted)
+
+      // Bottom terracotta bar must keep dark luminance so system navigation bar icons stay light
+      assertTrue(
+        "${item.name} bottom bar background luminance must be < 0.5",
+        semantic.bottomNavContainer.luminance() < 0.5f,
+      )
+
+      // Separate WCAG AA checks: text >= 4.5:1, icons & indicator >= 3.0:1
+      val activeContrast = wcagContrastRatio(semantic.bottomNavContent, semantic.bottomNavContainer)
+      val mutedContrast = wcagContrastRatio(semantic.bottomNavContentMuted, semantic.bottomNavContainer)
+      assertTrue("${item.name} active text/icon/indicator contrast ($activeContrast) >= 4.5", activeContrast >= 4.5f)
+      assertTrue("${item.name} unselected text contrast ($mutedContrast) >= 4.5", mutedContrast >= 4.5f)
+      assertTrue("${item.name} unselected icon contrast ($mutedContrast) >= 3.0", mutedContrast >= 3.0f)
+
+      // Ensure side rail tokens remain strictly decoupled from bottom bar terracotta
+      assertEquals("${item.name} side rail remains surfaceContainerHigh", scheme.surfaceContainerHigh, semantic.navBarContainer)
+      assertNotEquals(semantic.bottomNavContainer, semantic.navBarContainer)
+    }
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h915dp-port-xxhdpi")
+  fun phonePortraitBottomBar_rendersTerracottaAcrossPaperInkAndSepia() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+    var currentTheme by mutableStateOf(AppThemeMode.PAPER)
+    var capturedView: View? = null
+
+    composeTestRule.setContent {
+      capturedView = LocalView.current.rootView
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = currentTheme) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("nav_tab_home")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
+    saveRender(capturedView, "phone_portrait_bottom_paper_412x915")
+
+    currentTheme = AppThemeMode.SEPIA
+    composeTestRule.waitForIdle()
+    saveRender(capturedView, "phone_portrait_bottom_sepia_412x915")
+
+    currentTheme = AppThemeMode.INK
+    composeTestRule.waitForIdle()
+    saveRender(capturedView, "phone_portrait_bottom_ink_412x915")
   }
 
   private fun intersects(
