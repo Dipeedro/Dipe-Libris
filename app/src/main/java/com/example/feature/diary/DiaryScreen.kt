@@ -239,49 +239,52 @@ fun DiaryScreen(
   }
 
   pendingDeleteEntryId?.let { targetId ->
-    AlertDialog(
-      onDismissRequest = { pendingDeleteEntryId = null },
-      shape = MaterialTheme.shapes.large,
-      containerColor = MaterialTheme.colorScheme.surface,
-      title = {
-        Text(
-          text = stringResource(R.string.diary_delete_confirm_title),
-          style = MaterialTheme.typography.headlineSmall,
-        )
-      },
-      text = {
-        Text(
-          text = stringResource(R.string.diary_delete_confirm_message),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            onDeleteEntry(targetId)
-            pendingDeleteEntryId = null
-          },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("diary_delete_confirm_button"),
-        ) {
+    val dialogPresetOverride = (uiState as? DiaryUiState.Loaded)?.book?.typographyPresetOverride
+    DipeTypographyScope(presetOverride = dialogPresetOverride) {
+      AlertDialog(
+        onDismissRequest = { pendingDeleteEntryId = null },
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
           Text(
-            text = stringResource(R.string.diary_delete_confirm_action),
-            color = MaterialTheme.colorScheme.error,
+            text = stringResource(R.string.diary_delete_confirm_title),
+            style = MaterialTheme.typography.headlineSmall,
           )
-        }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = { pendingDeleteEntryId = null },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("diary_delete_cancel_button"),
-        ) {
-          Text(stringResource(R.string.book_cancel_action))
-        }
-      },
-      modifier = Modifier.testTag("diary_delete_confirm_dialog"),
-    )
+        },
+        text = {
+          Text(
+            text = stringResource(R.string.diary_delete_confirm_message),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              onDeleteEntry(targetId)
+              pendingDeleteEntryId = null
+            },
+            modifier =
+              Modifier.minimumInteractiveComponentSize().testTag("diary_delete_confirm_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.diary_delete_confirm_action),
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = { pendingDeleteEntryId = null },
+            modifier =
+              Modifier.minimumInteractiveComponentSize().testTag("diary_delete_cancel_button"),
+          ) {
+            Text(stringResource(R.string.book_cancel_action))
+          }
+        },
+        modifier = Modifier.testTag("diary_delete_confirm_dialog"),
+      )
+    }
   }
 }
 

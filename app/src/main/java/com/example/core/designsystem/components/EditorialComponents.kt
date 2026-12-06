@@ -198,7 +198,7 @@ fun EditorialMasthead(
       if (!subtitle.isNullOrBlank()) {
         Text(
           text = subtitle,
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
@@ -350,7 +350,7 @@ fun EditorialSectionHeader(
         ) {
           Text(
             text = actionLabel,
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.secondary,
           )
         }
@@ -400,7 +400,7 @@ fun EditorialMetadataStrip(
         )
         Text(
           text = value,
-          style = MaterialTheme.typography.titleSmall,
+          style = DipeTheme.typography.metricRowValue,
           color = MaterialTheme.colorScheme.onBackground,
           textAlign = TextAlign.Center,
           maxLines = 2,
@@ -481,7 +481,7 @@ fun EditorialEmptyState(
         if (body.isNotBlank()) {
           Text(
             text = body,
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.uiBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
@@ -499,7 +499,7 @@ fun EditorialEmptyState(
           ) {
             Text(
               text = actionLabel,
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.onSurface,
             )
           }

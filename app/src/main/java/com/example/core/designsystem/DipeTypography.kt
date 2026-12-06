@@ -155,8 +155,19 @@ data class DipeTypographyExtensions(
   val editorialMasthead: TextStyle,
   val navBarLabel: TextStyle,
   val navBarLabelActive: TextStyle,
+  val uiTitle: TextStyle,
+  val uiBody: TextStyle,
+  val uiBodySmall: TextStyle,
+  val uiLabel: TextStyle,
+  val uiLabelMedium: TextStyle,
+  val bookCardTitle: TextStyle,
+  val bookListTitle: TextStyle,
+  val bookAuthor: TextStyle,
   val monoMetadata: TextStyle,
+  val monoMetadataCompact: TextStyle,
   val progressHeroNumber: TextStyle,
+  val metricHeroNumber: TextStyle,
+  val metricRowValue: TextStyle,
   val editorialKicker: TextStyle,
   val bookCoverTitle: TextStyle,
   val bookCoverMonogram: TextStyle,
@@ -338,7 +349,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
         ),
       navBarLabel =
         TextStyle(
-          fontFamily = bodyFamily,
+          fontFamily = InterFontFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 12.sp,
           lineHeight = 16.sp,
@@ -346,11 +357,75 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
         ),
       navBarLabelActive =
         TextStyle(
-          fontFamily = bodyFamily,
+          fontFamily = InterFontFamily,
           fontWeight = FontWeight.SemiBold,
           fontSize = 12.sp,
           lineHeight = 16.sp,
           letterSpacing = 0.sp,
+        ),
+      uiTitle =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 16.sp,
+          lineHeight = 22.sp,
+          letterSpacing = 0.sp,
+        ),
+      uiBody =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 14.sp,
+          lineHeight = 21.sp,
+          letterSpacing = 0.1.sp,
+        ),
+      uiBodySmall =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 12.5.sp,
+          lineHeight = 18.sp,
+          letterSpacing = 0.15.sp,
+        ),
+      uiLabel =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          letterSpacing = 0.15.sp,
+        ),
+      uiLabelMedium =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = 11.5.sp,
+          lineHeight = 16.sp,
+          letterSpacing = 0.2.sp,
+        ),
+      bookCardTitle =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 16.sp,
+          lineHeight = 21.sp,
+          letterSpacing = (-0.1).sp,
+        ),
+      bookListTitle =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 17.sp,
+          lineHeight = 22.sp,
+          letterSpacing = (-0.05).sp,
+        ),
+      bookAuthor =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = 13.5.sp,
+          lineHeight = 18.sp,
+          letterSpacing = 0.05.sp,
         ),
       monoMetadata =
         TextStyle(
@@ -361,6 +436,15 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           letterSpacing = 0.2.sp,
           fontFeatureSettings = "tnum",
         ),
+      monoMetadataCompact =
+        TextStyle(
+          fontFamily = JetBrainsMonoFontFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 11.sp,
+          lineHeight = 15.sp,
+          letterSpacing = 0.2.sp,
+          fontFeatureSettings = "tnum",
+        ),
       progressHeroNumber =
         TextStyle(
           fontFamily = displayFamily,
@@ -368,6 +452,24 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontSize = 44.sp,
           lineHeight = 48.sp,
           letterSpacing = (-0.8).sp,
+          fontFeatureSettings = "tnum",
+        ),
+      metricHeroNumber =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.Normal,
+          fontSize = 36.sp,
+          lineHeight = 40.sp,
+          letterSpacing = (-0.6).sp,
+          fontFeatureSettings = "tnum",
+        ),
+      metricRowValue =
+        TextStyle(
+          fontFamily = InterFontFamily,
+          fontWeight = FontWeight.Medium,
+          fontSize = 14.sp,
+          lineHeight = 18.sp,
+          letterSpacing = 0.05.sp,
           fontFeatureSettings = "tnum",
         ),
       editorialKicker = editorialKicker,

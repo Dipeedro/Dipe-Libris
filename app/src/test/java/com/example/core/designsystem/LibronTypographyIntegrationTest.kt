@@ -10,11 +10,15 @@ import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.core.content.res.ResourcesCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
+import com.example.core.model.AppThemeMode
 import com.example.core.model.TypographyPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -151,5 +155,170 @@ class LibronTypographyIntegrationTest {
       .assertIsDisplayed()
     assertEquals(CormorantGaramondFontFamily, resolvedPresetDisplayFamily)
     assertEquals(LibronFontFamily, resolvedEditorialTitleFamily)
+  }
+
+  @Test
+  fun materialTypographyPreservesExistingBehaviorAcrossAllPresets() {
+    TypographyPreset.entries.forEach { preset ->
+      val expectedDisplay = displayFontFamilyFor(preset)
+      val expectedBody = bodyFontFamilyFor(preset)
+      val (materialTypography, _) = buildTypographyBundle(preset)
+
+      assertEquals(expectedDisplay, materialTypography.displayLarge.fontFamily)
+      assertEquals(expectedDisplay, materialTypography.displayMedium.fontFamily)
+      assertEquals(expectedDisplay, materialTypography.headlineLarge.fontFamily)
+      assertEquals(expectedDisplay, materialTypography.headlineMedium.fontFamily)
+      assertEquals(expectedDisplay, materialTypography.headlineSmall.fontFamily)
+      assertEquals(expectedDisplay, materialTypography.titleLarge.fontFamily)
+
+      assertEquals(expectedBody, materialTypography.titleMedium.fontFamily)
+      assertEquals(expectedBody, materialTypography.titleSmall.fontFamily)
+      assertEquals(expectedBody, materialTypography.bodyLarge.fontFamily)
+      assertEquals(expectedBody, materialTypography.bodyMedium.fontFamily)
+      assertEquals(expectedBody, materialTypography.bodySmall.fontFamily)
+      assertEquals(expectedBody, materialTypography.labelLarge.fontFamily)
+      assertEquals(expectedBody, materialTypography.labelMedium.fontFamily)
+
+      assertEquals(JetBrainsMonoFontFamily, materialTypography.labelSmall.fontFamily)
+      assertEquals("tnum", materialTypography.labelSmall.fontFeatureSettings)
+    }
+  }
+
+  @Test
+  fun semanticUiAndNavigationTokensStayOnInterWithRegisteredWeightsAcrossAllPresets() {
+    val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+
+    TypographyPreset.entries.forEach { preset ->
+      val (_, ext) = buildTypographyBundle(preset)
+      val uiTokens = listOf(ext.uiTitle, ext.uiBody, ext.uiBodySmall, ext.uiLabel, ext.uiLabelMedium)
+
+      uiTokens.forEach { style ->
+        assertEquals(InterFontFamily, style.fontFamily)
+        assertTrue("Expected registered Inter weight on $style", style.fontWeight in allowedVariableWeights)
+        assertNotEquals(FontWeight.Bold, style.fontWeight)
+        assertTrue("Expected explicit lineHeight on $style", style.lineHeight.isSpecified)
+        assertTrue("Expected lineHeight > fontSize on $style", style.lineHeight > style.fontSize)
+      }
+
+      assertTrue(ext.uiTitle.fontSize > ext.uiBody.fontSize)
+      assertTrue(ext.uiBody.fontSize > ext.uiBodySmall.fontSize)
+      assertTrue(ext.uiLabel.fontSize > ext.uiLabelMedium.fontSize)
+
+      assertEquals(InterFontFamily, ext.navBarLabel.fontFamily)
+      assertEquals(FontWeight.Medium, ext.navBarLabel.fontWeight)
+      assertEquals(12.sp, ext.navBarLabel.fontSize)
+      assertEquals(16.sp, ext.navBarLabel.lineHeight)
+      assertEquals(0.sp, ext.navBarLabel.letterSpacing)
+
+      assertEquals(InterFontFamily, ext.navBarLabelActive.fontFamily)
+      assertEquals(FontWeight.SemiBold, ext.navBarLabelActive.fontWeight)
+      assertEquals(12.sp, ext.navBarLabelActive.fontSize)
+      assertEquals(16.sp, ext.navBarLabelActive.lineHeight)
+      assertEquals(0.sp, ext.navBarLabelActive.letterSpacing)
+    }
+  }
+
+  @Test
+  fun bibliographicTokensTrackPresetDisplayFamilyAndHierarchyWithoutLibron() {
+    val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+
+    TypographyPreset.entries.forEach { preset ->
+      val expectedDisplay = displayFontFamilyFor(preset)
+      val (_, ext) = buildTypographyBundle(preset)
+
+      listOf(ext.bookListTitle, ext.bookCardTitle, ext.bookAuthor).forEach { style ->
+        assertEquals(expectedDisplay, style.fontFamily)
+        assertNotEquals(LibronFontFamily, style.fontFamily)
+        assertTrue("Expected registered display weight on $style", style.fontWeight in allowedVariableWeights)
+        assertNotEquals(FontWeight.Bold, style.fontWeight)
+        assertTrue(style.lineHeight.isSpecified)
+        assertTrue(style.lineHeight > style.fontSize)
+      }
+
+      assertTrue(ext.bookListTitle.fontSize > ext.bookCardTitle.fontSize)
+      assertTrue(ext.bookCardTitle.fontSize > ext.bookAuthor.fontSize)
+    }
+  }
+
+  @Test
+  fun monospaceAndTabularNumericTokensPreserveIdentityAndExplicitMetrics() {
+    val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+
+    TypographyPreset.entries.forEach { preset ->
+      val expectedDisplay = displayFontFamilyFor(preset)
+      val (_, ext) = buildTypographyBundle(preset)
+
+      // Existing monoMetadata preserved
+      assertEquals(JetBrainsMonoFontFamily, ext.monoMetadata.fontFamily)
+      assertEquals(12.5.sp, ext.monoMetadata.fontSize)
+      assertEquals(17.sp, ext.monoMetadata.lineHeight)
+      assertEquals("tnum", ext.monoMetadata.fontFeatureSettings)
+
+      // New monoMetadataCompact
+      assertEquals(JetBrainsMonoFontFamily, ext.monoMetadataCompact.fontFamily)
+      assertEquals(FontWeight.Normal, ext.monoMetadataCompact.fontWeight)
+      assertTrue(ext.monoMetadataCompact.lineHeight.isSpecified)
+      assertTrue(ext.monoMetadataCompact.lineHeight > ext.monoMetadataCompact.fontSize)
+      assertTrue(ext.monoMetadata.fontSize > ext.monoMetadataCompact.fontSize)
+      assertEquals("tnum", ext.monoMetadataCompact.fontFeatureSettings)
+
+      // Tabular numeric tokens
+      assertEquals(expectedDisplay, ext.metricHeroNumber.fontFamily)
+      assertEquals("tnum", ext.metricHeroNumber.fontFeatureSettings)
+      assertTrue(ext.metricHeroNumber.fontWeight in allowedVariableWeights)
+      assertTrue(ext.metricHeroNumber.lineHeight.isSpecified)
+
+      assertEquals(InterFontFamily, ext.metricRowValue.fontFamily)
+      assertEquals(FontWeight.Medium, ext.metricRowValue.fontWeight)
+      assertEquals(14.sp, ext.metricRowValue.fontSize)
+      assertEquals(18.sp, ext.metricRowValue.lineHeight)
+      assertEquals(0.05.sp, ext.metricRowValue.letterSpacing)
+      assertEquals("tnum", ext.metricRowValue.fontFeatureSettings)
+
+      assertTrue(ext.metricHeroNumber.fontSize > ext.metricRowValue.fontSize)
+    }
+  }
+
+  @Test
+  fun allFourThemesAndPresetOverrideComposeCleanlyWithNewSemanticTokens() {
+    val observedDisplayFamilies = mutableMapOf<AppThemeMode, Any?>()
+    var overrideUiBodyFamily: Any? = null
+    var overrideNavLabelFamily: Any? = null
+    var overrideBookCardFamily: Any? = null
+    var overrideMetricHeroFamily: Any? = null
+    var overrideMetricRowFamily: Any? = null
+    var overrideLibronFamily: Any? = null
+
+    composeTestRule.setContent {
+      AppThemeMode.entries.forEach { mode ->
+        DipeLibrisTheme(themeMode = mode, typographyPreset = TypographyPreset.LITERARY_PRESS) {
+          observedDisplayFamilies[mode] = DipeTheme.typography.bookCardTitle.fontFamily
+        }
+      }
+
+      DipeLibrisTheme(
+        themeMode = AppThemeMode.PAPER,
+        typographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
+      ) {
+        DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
+          overrideUiBodyFamily = DipeTheme.typography.uiBody.fontFamily
+          overrideNavLabelFamily = DipeTheme.typography.navBarLabel.fontFamily
+          overrideBookCardFamily = DipeTheme.typography.bookCardTitle.fontFamily
+          overrideMetricHeroFamily = DipeTheme.typography.metricHeroNumber.fontFamily
+          overrideMetricRowFamily = DipeTheme.typography.metricRowValue.fontFamily
+          overrideLibronFamily = DipeTheme.typography.editorial.synopsisBody.fontFamily
+        }
+      }
+    }
+
+    AppThemeMode.entries.forEach { mode ->
+      assertEquals(CormorantGaramondFontFamily, observedDisplayFamilies[mode])
+    }
+    assertEquals(InterFontFamily, overrideUiBodyFamily)
+    assertEquals(InterFontFamily, overrideNavLabelFamily)
+    assertEquals(CormorantGaramondFontFamily, overrideBookCardFamily)
+    assertEquals(CormorantGaramondFontFamily, overrideMetricHeroFamily)
+    assertEquals(InterFontFamily, overrideMetricRowFamily)
+    assertEquals(LibronFontFamily, overrideLibronFamily)
   }
 }

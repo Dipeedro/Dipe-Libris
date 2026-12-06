@@ -57,12 +57,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.example.R
-import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.model.AppLanguage
 
@@ -153,7 +150,7 @@ fun MinimalLanguageBadge(
       )
       Text(
         text = code,
-        style = LocalDipeTypography.current.monoMetadata.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+        style = DipeTheme.typography.monoMetadataCompact,
         color = contentColor,
         maxLines = 1,
         softWrap = false,
@@ -169,7 +166,7 @@ fun MicroMetadataItem(
   modifier: Modifier = Modifier,
   tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
   textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-  textStyle: TextStyle = LocalDipeTypography.current.monoMetadata.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+  textStyle: TextStyle = DipeTheme.typography.monoMetadataCompact,
 ) {
   Row(
     modifier = modifier,
@@ -366,7 +363,7 @@ private fun CompactEditorialSearchPillContent(
       if (query.isEmpty()) {
         Text(
           text = placeholder,
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color =
             MaterialTheme.colorScheme.onSurfaceVariant.copy(
               alpha = if (isFocused) 0.62f else 0.82f,
@@ -381,7 +378,7 @@ private fun CompactEditorialSearchPillContent(
         onValueChange = onQueryChange,
         singleLine = true,
         textStyle =
-          MaterialTheme.typography.bodyMedium.copy(
+          DipeTheme.typography.uiBody.copy(
             color = MaterialTheme.colorScheme.onSurface,
           ),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),

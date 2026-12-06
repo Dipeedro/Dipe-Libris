@@ -106,7 +106,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -548,40 +547,58 @@ fun QuickProgressSheet(
                 )
                 Text(
                   text = bookTitle,
-                  style = MaterialTheme.typography.bodyMedium,
+                  style = DipeTheme.typography.bookCardTitle,
                   color = DipeTheme.colors.textSecondary,
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
               }
 
+              val baseFieldTypography = MaterialTheme.typography
+              val uiBodyStyle = DipeTheme.typography.uiBody
+              val uiBodySmallStyle = DipeTheme.typography.uiBodySmall
+              val fieldTypography =
+                remember(baseFieldTypography, uiBodyStyle, uiBodySmallStyle) {
+                  baseFieldTypography.copy(
+                    bodyLarge = uiBodyStyle,
+                    bodySmall = uiBodySmallStyle,
+                  )
+                }
+
               if (needsTotalPagesInput) {
                 val totalFieldShape = RoundedCornerShape(14.dp)
                 val totalFieldBorderColor =
                   if (isTotalFieldFocused) DipeTheme.colors.readingProgress.copy(alpha = 0.45f)
                   else Color.Transparent
-                TextField(
-                  value = totalPagesInput,
-                  onValueChange = { raw ->
-                    totalPagesInput = raw.filter(Char::isDigit).take(6)
-                    errorText = null
-                  },
-                  label = { Text(stringResource(R.string.progress_field_total_pages)) },
-                  singleLine = true,
-                  shape = totalFieldShape,
-                  colors = borderlessFieldColors,
-                  keyboardOptions =
-                    KeyboardOptions(
-                      keyboardType = KeyboardType.Number,
-                      imeAction = ImeAction.Done,
-                    ),
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .border(width = 1.dp, color = totalFieldBorderColor, shape = totalFieldShape)
-                      .focusRequester(totalFocusRequester)
-                      .onFocusChanged { isTotalFieldFocused = it.isFocused }
-                      .testTag("progress_total_pages_input"),
-                )
+                MaterialTheme(
+                  colorScheme = MaterialTheme.colorScheme,
+                  typography = fieldTypography,
+                  shapes = MaterialTheme.shapes,
+                ) {
+                  TextField(
+                    value = totalPagesInput,
+                    onValueChange = { raw ->
+                      totalPagesInput = raw.filter(Char::isDigit).take(6)
+                      errorText = null
+                    },
+                    textStyle = uiBodyStyle,
+                    label = { Text(stringResource(R.string.progress_field_total_pages)) },
+                    singleLine = true,
+                    shape = totalFieldShape,
+                    colors = borderlessFieldColors,
+                    keyboardOptions =
+                      KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                      ),
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .border(width = 1.dp, color = totalFieldBorderColor, shape = totalFieldShape)
+                        .focusRequester(totalFocusRequester)
+                        .onFocusChanged { isTotalFieldFocused = it.isFocused }
+                        .testTag("progress_total_pages_input"),
+                  )
+                }
               }
 
               // Borderless tonal Hero Visualizer with flush-left percent (when total is known) + page text
@@ -685,25 +702,32 @@ fun QuickProgressSheet(
               val noteFieldBorderColor =
                 if (isNoteFieldFocused) DipeTheme.colors.readingProgress.copy(alpha = 0.45f)
                 else Color.Transparent
-              TextField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = { Text(stringResource(R.string.progress_field_note)) },
-                maxLines = 2,
-                shape = fieldShape,
-                colors = borderlessFieldColors,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .border(width = 1.dp, color = noteFieldBorderColor, shape = fieldShape)
-                    .onFocusChanged { isNoteFieldFocused = it.isFocused }
-                    .testTag("progress_note_input"),
-              )
+              MaterialTheme(
+                colorScheme = MaterialTheme.colorScheme,
+                typography = fieldTypography,
+                shapes = MaterialTheme.shapes,
+              ) {
+                TextField(
+                  value = noteText,
+                  onValueChange = { noteText = it },
+                  textStyle = uiBodyStyle,
+                  label = { Text(stringResource(R.string.progress_field_note)) },
+                  maxLines = 2,
+                  shape = fieldShape,
+                  colors = borderlessFieldColors,
+                  keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .border(width = 1.dp, color = noteFieldBorderColor, shape = fieldShape)
+                      .onFocusChanged { isNoteFieldFocused = it.isFocused }
+                      .testTag("progress_note_input"),
+                )
+              }
 
               errorText?.let { message ->
                 Text(
                   text = message,
-                  style = MaterialTheme.typography.bodySmall,
+                  style = DipeTheme.typography.uiBodySmall,
                   color = DipeTheme.colors.destructive,
                   modifier = Modifier.testTag("progress_validation_error"),
                 )
@@ -740,7 +764,7 @@ fun QuickProgressSheet(
                   Spacer(modifier = Modifier.width(DipeSpacing.sm))
                   Text(
                     text = stringResource(R.string.progress_complete_short),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = DipeTheme.typography.uiLabel,
                     maxLines = 1,
                   )
                 }
@@ -778,7 +802,7 @@ fun QuickProgressSheet(
                 ) {
                   Text(
                     text = stringResource(R.string.book_save_action),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = DipeTheme.typography.uiLabel,
                     maxLines = 1,
                   )
                 }
@@ -807,7 +831,7 @@ fun QuickProgressSheet(
       text = {
         Text(
           text = stringResource(R.string.progress_complete_confirm_message, bookTitle),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = DipeTheme.colors.textSecondary,
         )
       },
@@ -827,7 +851,7 @@ fun QuickProgressSheet(
         ) {
           Text(
             text = stringResource(R.string.progress_complete_confirm_action),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
           )
         }
       },
@@ -838,7 +862,7 @@ fun QuickProgressSheet(
         ) {
           Text(
             text = stringResource(R.string.book_cancel_action),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             color = DipeTheme.colors.textSecondary,
           )
         }
@@ -1231,8 +1255,8 @@ private fun TonalStepperButton(
     Text(
       text = label,
       style =
-        if (isPrimary) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-        else MaterialTheme.typography.labelMedium,
+        if (isPrimary) DipeTheme.typography.uiTitle
+        else DipeTheme.typography.uiLabelMedium,
       maxLines = 1,
     )
   }

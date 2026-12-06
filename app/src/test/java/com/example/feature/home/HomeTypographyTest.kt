@@ -1,0 +1,467 @@
+package com.example.feature.home
+
+import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.test.core.app.ApplicationProvider
+import com.example.R
+import com.example.core.designsystem.CormorantGaramondFontFamily
+import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.InterFontFamily
+import com.example.core.designsystem.JetBrainsMonoFontFamily
+import com.example.core.designsystem.LoraFontFamily
+import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.displayFontFamilyFor
+import com.example.core.localization.LocalAppLanguage
+import com.example.core.localization.LocaleManager
+import com.example.core.model.AppLanguage
+import com.example.core.model.AppThemeMode
+import com.example.core.model.ArchiveSnapshot
+import com.example.core.model.BookCopy
+import com.example.core.model.CatalogBook
+import com.example.core.model.Edition
+import com.example.core.model.ReadingStatus
+import com.example.core.model.TypographyPreset
+import com.example.core.model.Work
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h915dp-port-xxhdpi")
+class HomeTypographyTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private fun ptContext(): Context =
+    LocaleManager.createLocalizedContext(
+      ApplicationProvider.getApplicationContext(),
+      AppLanguage.PORTUGUESE_BR,
+    )
+
+  private fun SemanticsNodeInteraction.resolvedTextLayout(): TextLayoutResult {
+    val results = mutableListOf<TextLayoutResult>()
+    val node = fetchSemanticsNode()
+    val action = node.config[SemanticsActions.GetTextLayoutResult]
+    action.action?.invoke(results)
+    assertTrue("Expected TextLayoutResult on semantics node", results.isNotEmpty())
+    return results.first()
+  }
+
+  private fun sampleReadingBooks(
+    featuredOverride: TypographyPreset? = null,
+    knownTotalPages: Boolean = true,
+  ): List<CatalogBook> {
+    val featured =
+      CatalogBook(
+        work =
+          Work(
+            id = 1L,
+            title = "Dom Casmurro",
+            author = "Machado de Assis",
+            status = ReadingStatus.READING,
+            typographyPresetOverride = featuredOverride,
+          ),
+        primaryEdition =
+          Edition(
+            id = 10L,
+            workId = 1L,
+            totalPages = if (knownTotalPages) 320 else null,
+            publicationYear = 2021,
+            publisherOrNote = "Edição comentada",
+            isPrimary = true,
+          ),
+        primaryCopy = BookCopy(id = 20L, editionId = 10L, currentPage = 144),
+        activeSessionId = 100L,
+        activeProgressPercent = if (knownTotalPages) 45f else null,
+        activeCurrentPage = 144,
+        activeTotalPages = if (knownTotalPages) 320 else null,
+      )
+    val secondary =
+      CatalogBook(
+        work =
+          Work(
+            id = 2L,
+            title = "A Hora da Estrela",
+            author = "Clarice Lispector",
+            status = ReadingStatus.READING,
+          ),
+        primaryEdition =
+          Edition(
+            id = 11L,
+            workId = 2L,
+            totalPages = 96,
+            publicationYear = 2020,
+            isPrimary = true,
+          ),
+        primaryCopy = BookCopy(id = 21L, editionId = 11L, currentPage = 40),
+        activeSessionId = 101L,
+        activeProgressPercent = 42f,
+        activeCurrentPage = 40,
+        activeTotalPages = 96,
+      )
+    return listOf(featured, secondary)
+  }
+
+  @Test
+  fun homeFeaturedAndCurrentlyReadingPlateResolveCorrectTypographyAcrossAllThreePresets() {
+    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+    val books = sampleReadingBooks()
+    val uiState =
+      HomeUiState(
+        currentlyReading = books,
+        snapshot = ArchiveSnapshot(readingCount = 2),
+        isLoading = false,
+      )
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+          HomeScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    val mastheadTitle = context.getString(R.string.home_masthead_title)
+    val openBookLabel = context.getString(R.string.home_open_book)
+    val updateProgressLabel = context.getString(R.string.journey_update_progress)
+    val alsoReadingHeader = context.getString(R.string.home_section_also_reading).uppercase()
+
+    TypographyPreset.entries.forEach { preset ->
+      activePreset = preset
+      composeTestRule.waitForIdle()
+
+      val expectedDisplay = displayFontFamilyFor(preset)
+
+      // Masthead: title follows displayFamily, subtitle stays on Inter
+      composeTestRule
+        .onNodeWithTag("home_lazy_column")
+        .performScrollToNode(hasText(mastheadTitle))
+      val expectedSubtitle =
+        "2 ${context.resources.getQuantityString(R.plurals.home_overview_reading_label, 2)}"
+      assertEquals(expectedDisplay, composeTestRule.onNodeWithText(mastheadTitle).resolvedTextLayout().layoutInput.style.fontFamily)
+      assertEquals(
+        InterFontFamily,
+        composeTestRule.onNodeWithText(expectedSubtitle).resolvedTextLayout().layoutInput.style.fontFamily,
+      )
+
+      // Featured book details: title & author follow displayFamily, metadata & progress use Mono + tnum, buttons use Inter
+      val featuredTitleNodes = composeTestRule.onAllNodesWithText("Dom Casmurro", useUnmergedTree = true)
+      val featuredTitleLayouts =
+        featuredTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
+          featuredTitleNodes[idx].resolvedTextLayout()
+        }
+      val heroTitleLayout = featuredTitleLayouts.first { it.layoutInput.style.fontSize == 26.sp }
+      assertEquals(expectedDisplay, heroTitleLayout.layoutInput.style.fontFamily)
+      assertFalse(heroTitleLayout.didOverflowHeight)
+
+      val featuredAuthorLayout =
+        composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(expectedDisplay, featuredAuthorLayout.layoutInput.style.fontFamily)
+      assertEquals(13.5.sp, featuredAuthorLayout.layoutInput.style.fontSize)
+      assertFalse(featuredAuthorLayout.didOverflowHeight)
+
+      val metadataLayout =
+        composeTestRule.onNodeWithText("2021 · Edição comentada", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(JetBrainsMonoFontFamily, metadataLayout.layoutInput.style.fontFamily)
+      assertEquals("tnum", metadataLayout.layoutInput.style.fontFeatureSettings)
+
+      val progressLayout =
+        composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
+      assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
+
+      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasText(openBookLabel))
+      val openButtonStyle =
+        composeTestRule.onNodeWithText(openBookLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
+      assertEquals(InterFontFamily, openButtonStyle.fontFamily)
+      assertEquals(FontWeight.Medium, openButtonStyle.fontWeight)
+
+      val updateButtonStyle =
+        composeTestRule.onNodeWithText(updateProgressLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
+      assertEquals(InterFontFamily, updateButtonStyle.fontFamily)
+      assertEquals(FontWeight.Medium, updateButtonStyle.fontWeight)
+
+      // Secondary reading section & CurrentlyReadingPlate
+      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_2"))
+      assertEquals(
+        JetBrainsMonoFontFamily,
+        composeTestRule.onNodeWithText(alsoReadingHeader).resolvedTextLayout().layoutInput.style.fontFamily,
+      )
+
+      val plateTitleNodes = composeTestRule.onAllNodesWithText("A Hora da Estrela", useUnmergedTree = true)
+      val plateTitleLayouts =
+        plateTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
+          plateTitleNodes[idx].resolvedTextLayout()
+        }
+      val plateTitleLayout = plateTitleLayouts.first { it.layoutInput.style.fontSize == 16.sp }
+      assertEquals(expectedDisplay, plateTitleLayout.layoutInput.style.fontFamily)
+      assertEquals(21.sp, plateTitleLayout.layoutInput.style.lineHeight)
+      assertFalse(plateTitleLayout.didOverflowHeight)
+
+      val plateAuthorLayout =
+        composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(expectedDisplay, plateAuthorLayout.layoutInput.style.fontFamily)
+      assertEquals(13.5.sp, plateAuthorLayout.layoutInput.style.fontSize)
+      assertFalse(plateAuthorLayout.didOverflowHeight)
+
+      val platePctLayout =
+        composeTestRule.onNodeWithText("42%", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(JetBrainsMonoFontFamily, platePctLayout.layoutInput.style.fontFamily)
+      assertEquals("tnum", platePctLayout.layoutInput.style.fontFeatureSettings)
+    }
+  }
+
+  @Test
+  fun defineTotalPagesActionUsesInterUiLabelAcrossAllPresetsAndDoesNotClip() {
+    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+    val unknownTotalBooks = listOf(sampleReadingBooks(knownTotalPages = false).first())
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+          HomeScreen(
+            uiState =
+              HomeUiState(
+                currentlyReading = unknownTotalBooks,
+                snapshot = ArchiveSnapshot(readingCount = 1),
+                isLoading = false,
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val defineTotalText = ptContext().getString(R.string.journey_define_total_action)
+    TypographyPreset.entries.forEach { preset ->
+      activePreset = preset
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNodeWithTag("home_define_total_link").assertIsDisplayed()
+      val linkLayout = composeTestRule.onNodeWithText(defineTotalText).resolvedTextLayout()
+      assertEquals(InterFontFamily, linkLayout.layoutInput.style.fontFamily)
+      assertEquals(FontWeight.Medium, linkLayout.layoutInput.style.fontWeight)
+      assertFalse(linkLayout.didOverflowHeight)
+    }
+  }
+
+  @Test
+  fun homeEmptyStateUsesInterForBodyAndButtonsAndDisplayFamilyForTitleAcrossAllPresets() {
+    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+          HomeScreen(
+            uiState = HomeUiState(currentlyReading = emptyList(), isLoading = false),
+            widthClass = WindowWidthClass.COMPACT,
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    val chooseLibraryText = context.getString(R.string.home_empty_choose_library)
+    val catalogBookText = context.getString(R.string.home_shortcut_add_volume)
+    val candidateTitles =
+      listOf(
+        context.getString(R.string.home_empty_variant_1_title),
+        context.getString(R.string.home_empty_variant_2_title),
+        context.getString(R.string.home_empty_variant_3_title),
+        context.getString(R.string.home_empty_variant_4_title),
+      )
+    val candidateBodies =
+      listOf(
+        context.getString(R.string.home_empty_variant_1_body),
+        context.getString(R.string.home_empty_variant_2_body),
+        context.getString(R.string.home_empty_variant_3_body),
+        context.getString(R.string.home_empty_variant_4_body),
+      )
+
+    TypographyPreset.entries.forEach { preset ->
+      activePreset = preset
+      composeTestRule.waitForIdle()
+
+      val expectedDisplay = displayFontFamilyFor(preset)
+      val matchedTitle =
+        candidateTitles.first { title ->
+          composeTestRule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        }
+      val matchedBody =
+        candidateBodies.first { body ->
+          composeTestRule.onAllNodesWithText(body).fetchSemanticsNodes().isNotEmpty()
+        }
+
+      assertEquals(expectedDisplay, composeTestRule.onNodeWithText(matchedTitle).resolvedTextLayout().layoutInput.style.fontFamily)
+      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(matchedBody).resolvedTextLayout().layoutInput.style.fontFamily)
+      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(chooseLibraryText).resolvedTextLayout().layoutInput.style.fontFamily)
+      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(catalogBookText).resolvedTextLayout().layoutInput.style.fontFamily)
+    }
+  }
+
+  @Test
+  fun homeQuickProgressSheetRespectsWorkTypographyPresetOverrideWithoutChangingGlobalPreset() {
+    val booksWithOverride = sampleReadingBooks(featuredOverride = TypographyPreset.LITERARY_PRESS)
+    val booksWithoutOverride = sampleReadingBooks(featuredOverride = null)
+
+    var globalPreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+    var books by mutableStateOf(booksWithOverride)
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = globalPreset, userReduceMotion = true) {
+          HomeScreen(
+            uiState =
+              HomeUiState(
+                currentlyReading = books,
+                snapshot = ArchiveSnapshot(readingCount = 2),
+                isLoading = false,
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    val sheetTitle = context.getString(R.string.progress_sheet_title)
+    val saveAction = context.getString(R.string.book_save_action)
+
+    // Home under CLASSIC_EDITORIAL uses PlayfairDisplay for author, while sheet for book with LITERARY_PRESS override uses CormorantGaramond
+    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_update_progress_button"))
+    composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
+    assertEquals(
+      CormorantGaramondFontFamily,
+      composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+
+    // Dismiss sheet by saving and verify with null override under MODERN_ARCHIVE -> Lora
+    composeTestRule.onNodeWithTag("progress_save_button").performClick()
+    composeTestRule.waitForIdle()
+
+    globalPreset = TypographyPreset.MODERN_ARCHIVE
+    books = booksWithoutOverride
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_update_progress_button"))
+    composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(
+      LoraFontFamily,
+      composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    composeTestRule.onNodeWithText(saveAction).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land-xhdpi")
+  fun homeWorksAcrossAllFourThemesAndExpandedLandscapeWithoutClipping() {
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    val books = sampleReadingBooks()
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(
+          themeMode = activeTheme,
+          typographyPreset = TypographyPreset.LITERARY_PRESS,
+          userReduceMotion = true,
+        ) {
+          HomeScreen(
+            uiState =
+              HomeUiState(
+                currentlyReading = books,
+                snapshot = ArchiveSnapshot(readingCount = 2),
+                isLoading = false,
+              ),
+            widthClass = WindowWidthClass.EXPANDED,
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    val openBookLabel = context.getString(R.string.home_open_book)
+    val updateProgressLabel = context.getString(R.string.journey_update_progress)
+
+    AppThemeMode.entries.forEach { themeMode ->
+      activeTheme = themeMode
+      composeTestRule.waitForIdle()
+
+      val authorLayout = composeTestRule.onNodeWithText("Machado de Assis").resolvedTextLayout()
+      assertEquals(CormorantGaramondFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertFalse(authorLayout.didOverflowHeight)
+
+      assertEquals(
+        InterFontFamily,
+        composeTestRule.onNodeWithText(openBookLabel).resolvedTextLayout().layoutInput.style.fontFamily,
+      )
+      assertEquals(
+        InterFontFamily,
+        composeTestRule.onNodeWithText(updateProgressLabel).resolvedTextLayout().layoutInput.style.fontFamily,
+      )
+    }
+  }
+}

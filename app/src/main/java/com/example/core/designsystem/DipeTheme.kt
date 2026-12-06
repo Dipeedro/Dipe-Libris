@@ -118,7 +118,7 @@ fun DipeTypographyScope(
   presetOverride: TypographyPreset?,
   content: @Composable () -> Unit,
 ) {
-  if (presetOverride == null) {
+  if (presetOverride == null || LocalDipeTypography.current.preset == presetOverride) {
     content()
   } else {
     val (typography, extensions) = remember(presetOverride) { buildTypographyBundle(presetOverride) }

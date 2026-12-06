@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
+import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.DipeEditorialIllustration
@@ -373,35 +374,37 @@ fun HomeScreen(
   }
 
   progressSheetBook?.let { target ->
-    QuickProgressSheet(
-      bookTitle = target.title,
-      initialPage = target.activeCurrentPage ?: target.primaryCopy?.currentPage ?: 0,
-      totalPages = target.totalPages,
-      initialPercent = target.activeProgressPercent ?: 0f,
-      focusTotalPagesOnOpen = progressSheetFocusTotal,
-      requireTotalPagesIfMissing = progressSheetFocusTotal,
-      onDismiss = { progressSheetBook = null },
-      onSavePage = { page, note ->
-        onUpdateProgressByPage(target, page, note)
-        progressSheetBook = null
-      },
-      onSavePageWithTotal = { page, note, enteredTotal ->
-        if (onUpdateProgressByPageWithTotal != null) {
-          onUpdateProgressByPageWithTotal(target, page, note, enteredTotal)
-        } else {
+    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
+      QuickProgressSheet(
+        bookTitle = target.title,
+        initialPage = target.activeCurrentPage ?: target.primaryCopy?.currentPage ?: 0,
+        totalPages = target.totalPages,
+        initialPercent = target.activeProgressPercent ?: 0f,
+        focusTotalPagesOnOpen = progressSheetFocusTotal,
+        requireTotalPagesIfMissing = progressSheetFocusTotal,
+        onDismiss = { progressSheetBook = null },
+        onSavePage = { page, note ->
           onUpdateProgressByPage(target, page, note)
-        }
-        progressSheetBook = null
-      },
-      onSavePercent = { percent, note ->
-        onUpdateProgressByPercent(target, percent, note)
-        progressSheetBook = null
-      },
-      onMarkFinished = { note ->
-        onCompleteReadingWithUndo(target, note)
-        progressSheetBook = null
-      },
-    )
+          progressSheetBook = null
+        },
+        onSavePageWithTotal = { page, note, enteredTotal ->
+          if (onUpdateProgressByPageWithTotal != null) {
+            onUpdateProgressByPageWithTotal(target, page, note, enteredTotal)
+          } else {
+            onUpdateProgressByPage(target, page, note)
+          }
+          progressSheetBook = null
+        },
+        onSavePercent = { percent, note ->
+          onUpdateProgressByPercent(target, percent, note)
+          progressSheetBook = null
+        },
+        onMarkFinished = { note ->
+          onCompleteReadingWithUndo(target, note)
+          progressSheetBook = null
+        },
+      )
+    }
   }
 }
 
@@ -623,7 +626,7 @@ private fun FeaturedBookDetails(
         ) {
           Text(
             text = book.author,
-            style = MaterialTheme.typography.titleMedium,
+            style = DipeTheme.typography.bookAuthor,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Start,
             maxLines = 2,
@@ -651,7 +654,7 @@ private fun FeaturedBookDetails(
         ) {
           Text(
             text = book.author,
-            style = MaterialTheme.typography.titleMedium,
+            style = DipeTheme.typography.bookAuthor,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = textAlign,
             maxLines = 2,
@@ -760,7 +763,7 @@ private fun FeaturedBookDetails(
           ) {
             Text(
               text = stringResource(R.string.journey_define_total_action),
-              style = DipeTheme.typography.monoMetadata.copy(textDecoration = TextDecoration.Underline),
+              style = DipeTheme.typography.uiLabel.copy(textDecoration = TextDecoration.Underline),
               color = MaterialTheme.colorScheme.secondary,
             )
           }
@@ -801,7 +804,7 @@ private fun FeaturedBookDetails(
             ) {
               Text(
                 text = stringResource(R.string.home_open_book),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -822,7 +825,7 @@ private fun FeaturedBookDetails(
             ) {
               Text(
                 text = stringResource(R.string.journey_update_progress),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -847,7 +850,7 @@ private fun FeaturedBookDetails(
             ) {
               Text(
                 text = stringResource(R.string.home_open_book),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
               )
             }
@@ -866,7 +869,7 @@ private fun FeaturedBookDetails(
             ) {
               Text(
                 text = stringResource(R.string.journey_update_progress),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
               )
             }
@@ -896,7 +899,7 @@ private fun FeaturedBookDetails(
         ) {
           Text(
             text = stringResource(R.string.home_open_book),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             maxLines = 1,
           )
         }
@@ -915,7 +918,7 @@ private fun FeaturedBookDetails(
         ) {
           Text(
             text = stringResource(R.string.journey_update_progress),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             maxLines = 1,
           )
         }
@@ -959,14 +962,14 @@ private fun CurrentlyReadingPlate(
     Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
       Text(
         text = book.title,
-        style = MaterialTheme.typography.titleSmall,
+        style = DipeTheme.typography.bookCardTitle,
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
         text = book.author,
-        style = MaterialTheme.typography.bodySmall,
+        style = DipeTheme.typography.bookAuthor,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -1135,7 +1138,7 @@ private fun HomeEmptyStage(
             )
             Text(
               text = bodyText,
-              style = MaterialTheme.typography.bodyMedium,
+              style = DipeTheme.typography.uiBody,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Start,
             )
@@ -1206,7 +1209,7 @@ private fun HomeEmptyStage(
           )
           Text(
             text = bodyText,
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.uiBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
           )
@@ -1260,7 +1263,7 @@ private fun HomeEmptyPrimaryActionButton(
   ) {
     Text(
       text = stringResource(R.string.home_empty_choose_library),
-      style = MaterialTheme.typography.labelLarge,
+      style = DipeTheme.typography.uiLabel,
       maxLines = 1,
     )
   }
@@ -1285,7 +1288,7 @@ private fun HomeEmptySecondaryActionButton(
   ) {
     Text(
       text = stringResource(R.string.home_shortcut_add_volume),
-      style = MaterialTheme.typography.labelLarge,
+      style = DipeTheme.typography.uiLabel,
       maxLines = 1,
     )
   }

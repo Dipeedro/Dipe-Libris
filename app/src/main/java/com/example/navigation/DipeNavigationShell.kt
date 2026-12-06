@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -260,13 +261,7 @@ fun DipeNavigationShell(
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = {
         SnackbarHost(hostState = snackbarHostState) { data ->
-          Snackbar(
-            snackbarData = data,
-            shape = MaterialTheme.shapes.medium,
-            containerColor = DipeTheme.colors.inkActionContainer,
-            contentColor = DipeTheme.colors.inkActionContent,
-            actionColor = DipeTheme.colors.inkActionContent,
-          )
+          DipeShellSnackbar(data = data)
         }
       },
       bottomBar = {
@@ -525,11 +520,12 @@ fun DipeNavigationShell(
                 onNavigateBack = { navController.popBackStack() },
               )
 
-              val loadedBookTitle =
-                (diaryState as? com.example.feature.diary.DiaryUiState.Loaded)?.book?.title
-              if (showNewDiarySheet && loadedBookTitle != null) {
+              val loadedBook =
+                (diaryState as? com.example.feature.diary.DiaryUiState.Loaded)?.book
+              if (showNewDiarySheet && loadedBook != null) {
                 NewDiaryEntrySheet(
-                  bookTitle = loadedBookTitle,
+                  bookTitle = loadedBook.title,
+                  presetOverride = loadedBook.typographyPresetOverride,
                   onDismiss = { showNewDiarySheet = false },
                   onSave = { content ->
                     diaryViewModel.addEntry(content = content) {
@@ -966,5 +962,33 @@ private fun EditorialSideNavBar(
         }
       }
     }
+  }
+}
+
+@Composable
+internal fun DipeShellSnackbar(data: SnackbarData) {
+  val baseTypography = MaterialTheme.typography
+  val uiBody = DipeTheme.typography.uiBody
+  val uiLabel = DipeTheme.typography.uiLabel
+  val snackbarTypography =
+    remember(baseTypography, uiBody, uiLabel) {
+      baseTypography.copy(
+        bodyMedium = uiBody,
+        labelLarge = uiLabel,
+      )
+    }
+
+  MaterialTheme(
+    colorScheme = MaterialTheme.colorScheme,
+    typography = snackbarTypography,
+    shapes = MaterialTheme.shapes,
+  ) {
+    Snackbar(
+      snackbarData = data,
+      shape = MaterialTheme.shapes.medium,
+      containerColor = DipeTheme.colors.inkActionContainer,
+      contentColor = DipeTheme.colors.inkActionContent,
+      actionColor = DipeTheme.colors.inkActionContent,
+    )
   }
 }
