@@ -223,7 +223,7 @@ fun DipeNavigationShell(
     val hasBottomNavBar = isTopLevel && !useRail
     val view = LocalView.current
     val bottomNavContainerColor = DipeTheme.colors.bottomNavContainer
-    val sideRailContainerColor = DipeTheme.colors.navBarContainer
+    val sideRailContainerColor = DipeTheme.colors.bottomNavContainer
     val canvasColor = DipeTheme.colors.canvas
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -874,7 +874,7 @@ private fun EditorialSideNavBar(
   val topSystemInset = realSystemInsets.calculateTopPadding()
   val bottomSystemInset = realSystemInsets.calculateBottomPadding()
   val symmetricVerticalMargin = maxOf(topSystemInset, bottomSystemInset)
-  val activePillColor = DipeTheme.colors.navBarActiveIndicator
+  val activePillColor = DipeTheme.colors.bottomNavContent.copy(alpha = 0.16f)
 
   Box(
     modifier =
@@ -885,7 +885,7 @@ private fun EditorialSideNavBar(
     Surface(
       modifier = Modifier.fillMaxHeight().testTag("dipe_navigation_rail"),
       shape = sidebarShape,
-      color = DipeTheme.colors.navBarContainer,
+      color = DipeTheme.colors.bottomNavContainer,
       tonalElevation = DipeElevation.flat,
       shadowElevation = DipeElevation.flat,
     ) {
@@ -923,10 +923,9 @@ private fun EditorialSideNavBar(
                 label = "nav_rail_pill_${dest.routeKey}",
               )
             val iconColor =
-              if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
+              if (selected) DipeTheme.colors.bottomNavContent else DipeTheme.colors.bottomNavContentMuted
             val labelColor =
-              if (selected) DipeTheme.colors.navBarSelectedLabel
-              else DipeTheme.colors.navBarMutedLabel
+              if (selected) DipeTheme.colors.bottomNavContent else DipeTheme.colors.bottomNavContentMuted
             val labelStyle =
               if (selected) DipeTheme.typography.navBarLabelActive
               else DipeTheme.typography.navBarLabel

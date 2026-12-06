@@ -252,11 +252,14 @@ fun HomeScreen(
       (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && maxWidth >= 380.dp) ||
         (maxWidth > maxHeight && maxWidth >= 440.dp)
     val isCompactHeight = maxHeight < 480.dp
+    val additionalTabletTopSpacing =
+      DipeSpacing.editorialHeaderTopSpacing(widthClass = widthClass, isLandscape = isLandscape)
     val topContentPadding =
       when {
-        isLandscape && centerPrimaryStage -> 0.dp
+        isLandscape && centerPrimaryStage ->
+          if (widthClass == WindowWidthClass.COMPACT) 0.dp else additionalTabletTopSpacing
         isCompactHeight -> DipeSpacing.xs
-        else -> DipeSpacing.md
+        else -> DipeSpacing.md + additionalTabletTopSpacing
       }
     val bottomContentPadding =
       when {

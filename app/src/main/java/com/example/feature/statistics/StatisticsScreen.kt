@@ -1,5 +1,6 @@
 package com.example.feature.statistics
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +67,10 @@ fun StatisticsScreen(
   val language = LocalAppLanguage.current
   val listState = rememberLazyListState()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+  val tabletTopSpacing =
+    DipeSpacing.editorialHeaderTopSpacing(widthClass = widthClass, isLandscape = isLandscape)
   val completionRatio =
     if (snapshot.totalWorks > 0) {
       (snapshot.finishedCount.toFloat() / snapshot.totalWorks.toFloat()).coerceIn(0f, 1f)
@@ -81,7 +87,7 @@ fun StatisticsScreen(
         PaddingValues(
           start = horizontalPadding,
           end = horizontalPadding,
-          top = DipeSpacing.md,
+          top = DipeSpacing.md + tabletTopSpacing,
           bottom = DipeSpacing.xxl,
         ),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xl),

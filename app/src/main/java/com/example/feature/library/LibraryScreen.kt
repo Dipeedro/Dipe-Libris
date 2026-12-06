@@ -491,6 +491,7 @@ fun LibraryScreen(
         header = {
           if (isLandscape) {
             LibraryLandscapeHeader(
+              widthClass = widthClass,
               horizontalPadding = horizontalPadding,
               searchQuery = uiState.searchQuery,
               statusFilter = uiState.statusFilter,
@@ -508,6 +509,7 @@ fun LibraryScreen(
             )
           } else {
             LibraryPortraitHeader(
+              widthClass = widthClass,
               horizontalPadding = horizontalPadding,
               subtitle = subtitle,
               searchQuery = uiState.searchQuery,
@@ -894,6 +896,7 @@ private fun LibraryHeaderReserveScaffold(
 
 @Composable
 private fun LibraryPortraitHeader(
+  widthClass: WindowWidthClass,
   horizontalPadding: Dp,
   subtitle: String,
   searchQuery: String,
@@ -911,6 +914,8 @@ private fun LibraryPortraitHeader(
   onOpenAddBook: () -> Unit,
 ) {
   val density = LocalDensity.current
+  val tabletTopSpacing =
+    DipeSpacing.editorialHeaderTopSpacing(widthClass = widthClass, isLandscape = false)
   var topSectionHeightPx by remember { mutableIntStateOf(0) }
   val topOffsetPx = collapseFraction * topSectionHeightPx.toFloat()
   val topFadeAlpha = (1f - (collapseFraction * 1.45f)).coerceIn(0f, 1f)
@@ -947,7 +952,7 @@ private fun LibraryPortraitHeader(
               alpha = topFadeAlpha
             }
             .padding(horizontal = horizontalPadding)
-            .padding(bottom = DipeSpacing.xs),
+            .padding(top = tabletTopSpacing, bottom = DipeSpacing.xs),
       ) {
         EditorialMasthead(
           title = stringResource(R.string.nav_library),
@@ -1065,6 +1070,7 @@ private fun LibraryPortraitHeader(
 
 @Composable
 private fun LibraryLandscapeHeader(
+  widthClass: WindowWidthClass,
   horizontalPadding: Dp,
   searchQuery: String,
   statusFilter: ReadingStatus?,
@@ -1081,6 +1087,8 @@ private fun LibraryLandscapeHeader(
   onOpenAddBook: () -> Unit,
 ) {
   val density = LocalDensity.current
+  val tabletTopSpacing =
+    DipeSpacing.editorialHeaderTopSpacing(widthClass = widthClass, isLandscape = true)
   val titleGapPx = remember(density) { with(density) { DipeSpacing.compact.toPx() } }
   var titleSlotWidthPx by remember { mutableIntStateOf(0) }
   val titleAlpha = (1f - (collapseFraction * 1.45f)).coerceIn(0f, 1f)
@@ -1091,7 +1099,9 @@ private fun LibraryLandscapeHeader(
 
   Surface(color = MaterialTheme.colorScheme.background) {
     Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-      Column(modifier = Modifier.fillMaxWidth()) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(top = tabletTopSpacing)
+      ) {
         // Row 1 (48dp): Smaller serif "Biblioteca" left (hides on scroll), flexible search center, [Mode][Filters][+] right with uniform 12dp spacing
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),

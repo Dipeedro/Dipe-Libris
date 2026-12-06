@@ -27,6 +27,16 @@ object DipeSpacing {
 
   fun horizontalMargin(widthClass: WindowWidthClass): Dp =
     if (widthClass == WindowWidthClass.COMPACT) 24.dp else 40.dp
+
+  fun editorialHeaderTopSpacing(
+    widthClass: WindowWidthClass,
+    isLandscape: Boolean = false,
+  ): Dp =
+    when {
+      widthClass == WindowWidthClass.COMPACT -> 0.dp
+      isLandscape -> 28.dp
+      else -> 24.dp
+    }
 }
 
 object DipeRadii {

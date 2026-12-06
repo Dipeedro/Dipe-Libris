@@ -27,9 +27,12 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
@@ -394,15 +397,31 @@ class DipeNavigationShellAdaptiveTest {
       1f,
     )
 
-    saveRender(capturedView, "tablet_landscape_paper_1280x800")
+    fun assertSideRailTerracottaAndSave(expectedBg: Color, renderName: String) {
+      composeTestRule.waitForIdle()
+      val bmp = captureRootBitmap(capturedView)
+      val density = context.resources.displayMetrics.density
+      val sampleX = (24 * density).toInt()
+      val sampleY = (24 * density).toInt()
+      val pixel = bmp.getPixel(sampleX, sampleY)
+      assertEquals(
+        "$renderName side rail pixel must match terracotta (${Integer.toHexString(expectedBg.toArgb())})",
+        expectedBg.toArgb(),
+        pixel,
+      )
+      saveRenderBitmap(bmp, renderName)
+      bmp.recycle()
+    }
+
+    assertSideRailTerracottaAndSave(Color(0xFFA6442E), "tablet_landscape_paper_1280x800")
 
     currentTheme = AppThemeMode.INK
     composeTestRule.waitForIdle()
-    saveRender(capturedView, "tablet_landscape_ink_1280x800")
+    assertSideRailTerracottaAndSave(Color(0xFF8C3B26), "tablet_landscape_ink_1280x800")
 
     currentTheme = AppThemeMode.SEPIA
     composeTestRule.waitForIdle()
-    saveRender(capturedView, "tablet_landscape_sepia_1280x800")
+    assertSideRailTerracottaAndSave(Color(0xFF9A4426), "tablet_landscape_sepia_1280x800")
   }
 
   @Test
@@ -790,9 +809,12 @@ class DipeNavigationShellAdaptiveTest {
       assertTrue("${item.name} unselected text contrast ($mutedContrast) >= 4.5", mutedContrast >= 4.5f)
       assertTrue("${item.name} unselected icon contrast ($mutedContrast) >= 3.0", mutedContrast >= 3.0f)
 
-      // Ensure side rail tokens remain strictly decoupled from bottom bar terracotta
-      assertEquals("${item.name} side rail remains surfaceContainerHigh", scheme.surfaceContainerHigh, semantic.navBarContainer)
-      assertNotEquals(semantic.bottomNavContainer, semantic.navBarContainer)
+      // Both bottom bar and side rail share the terracotta identity
+      assertEquals("${item.name} bottomNavContainer", item.expectedContainer, semantic.bottomNavContainer)
+      val copperActivePill = semantic.bottomNavContent.copy(alpha = 0.16f).compositeOver(semantic.bottomNavContainer)
+      assertNotEquals("${item.name} active copper pill must differentiate from container", semantic.bottomNavContainer, copperActivePill)
+      val activeOnPillContrast = wcagContrastRatio(semantic.bottomNavContent, copperActivePill)
+      assertTrue("${item.name} active text on copper pill contrast ($activeOnPillContrast) >= 4.0", activeOnPillContrast >= 4.0f)
     }
   }
 
@@ -829,6 +851,36 @@ class DipeNavigationShellAdaptiveTest {
     currentTheme = AppThemeMode.INK
     composeTestRule.waitForIdle()
     saveRender(capturedView, "phone_portrait_bottom_ink_412x915")
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land-xhdpi")
+  fun tabletLandscape_headerHasGenerousTopBreathingRoom() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("home_lazy_column")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.waitForIdle()
+
+    val titleBounds =
+      composeTestRule.onNode(hasText("Leitura") and !hasClickAction()).getBoundsInRoot()
+    assertTrue(
+      "Tablet landscape title Leitura (${titleBounds.top}) must have generous editorial breathing room (>= 36.dp)",
+      titleBounds.top.value >= 36f,
+    )
   }
 
   private fun intersects(

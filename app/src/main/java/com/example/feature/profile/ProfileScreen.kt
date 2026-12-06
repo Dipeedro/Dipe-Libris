@@ -1,5 +1,6 @@
 package com.example.feature.profile
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +65,10 @@ fun ProfileScreen(
 ) {
   val listState = rememberLazyListState()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
+  val configuration = LocalConfiguration.current
+  val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+  val tabletTopSpacing =
+    DipeSpacing.editorialHeaderTopSpacing(widthClass = widthClass, isLandscape = isLandscape)
   val customName = uiState.preferences.readerName.trim()
   val displayName = customName.ifBlank { stringResource(R.string.profile_default_name) }
   val displayBio =
@@ -78,7 +84,7 @@ fun ProfileScreen(
         PaddingValues(
           start = horizontalPadding,
           end = horizontalPadding,
-          top = DipeSpacing.md,
+          top = DipeSpacing.md + tabletTopSpacing,
           bottom = DipeSpacing.xxl,
         ),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xl),
