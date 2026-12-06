@@ -436,4 +436,23 @@ class Phase11FlowsTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_add_book_button").assertIsDisplayed()
   }
+
+  @Test
+  @Config(qualifiers = "w1200dp-h900dp-land")
+  fun landscapeExpandedWidthShowsSideRailAndNavigatesToLibrary() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val container = DefaultAppContainer(context)
+
+    composeTestRule.setContent {
+      DipeLibrisTheme {
+        DipeNavigationShell(container = container)
+      }
+    }
+
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("nav_rail_library").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("library_add_book_button").assertIsDisplayed()
+  }
 }

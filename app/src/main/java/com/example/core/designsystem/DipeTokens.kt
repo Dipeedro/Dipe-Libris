@@ -253,7 +253,12 @@ class EndSquircleShape(
     density: androidx.compose.ui.unit.Density,
   ): androidx.compose.ui.graphics.Outline {
     val radiusPx = with(density) { cornerRadius.toPx() }
-    val reach = (radiusPx * 1.4f).coerceAtMost(size.width * 0.65f).coerceAtMost(size.height * 0.45f)
+    val reach =
+      minOf(
+        radiusPx * 1.4f,
+        size.width * 0.32f,
+        size.height * 0.18f,
+      ).coerceAtLeast(0f)
     val handle = reach * 0.30f
     val path =
       androidx.compose.ui.graphics.Path().apply {

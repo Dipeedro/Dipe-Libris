@@ -219,7 +219,7 @@ fun DipeNavigationShell(
 
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val widthClass = WindowWidthClass.fromWidth(maxWidth)
-    val useRail = maxWidth > maxHeight && maxWidth >= 600.dp && maxHeight >= 480.dp
+    val useRail = maxWidth > maxHeight && maxWidth >= 480.dp
     val hasBottomNavBar = isTopLevel && !useRail
     val view = LocalView.current
     val bottomNavContainerColor = DipeTheme.colors.bottomNavContainer
@@ -283,8 +283,6 @@ fun DipeNavigationShell(
           EditorialSideNavBar(
             currentDestination = currentDestination,
             onNavigate = navigateToTopLevel,
-            topInsetPadding = innerPadding.calculateTopPadding(),
-            bottomInsetPadding = innerPadding.calculateBottomPadding(),
           )
         }
 
@@ -866,95 +864,105 @@ private fun EditorialBottomNavBar(
 private fun EditorialSideNavBar(
   currentDestination: NavDestination?,
   onNavigate: (TopLevelDestination) -> Unit,
-  topInsetPadding: Dp,
-  bottomInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   val motion = DipeTheme.motion
   val layoutDirection = LocalLayoutDirection.current
   val sidebarShape = remember { EndSquircleShape(cornerRadius = 24.dp) }
-  val safeEdgeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
-  val startSafeInset = safeEdgeInsets.calculateStartPadding(layoutDirection)
+  val realSystemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+  val startSafeInset = realSystemInsets.calculateStartPadding(layoutDirection)
+  val topSystemInset = realSystemInsets.calculateTopPadding()
+  val bottomSystemInset = realSystemInsets.calculateBottomPadding()
+  val symmetricVerticalMargin = maxOf(topSystemInset, bottomSystemInset)
   val activePillColor = DipeTheme.colors.navBarActiveIndicator
 
-  Surface(
+  Box(
     modifier =
       modifier
-        .padding(top = topInsetPadding, bottom = bottomInsetPadding)
         .fillMaxHeight()
-        .testTag("dipe_navigation_rail"),
-    shape = sidebarShape,
-    color = DipeTheme.colors.navBarContainer,
-    tonalElevation = DipeElevation.flat,
-    shadowElevation = DipeElevation.flat,
+        .padding(top = symmetricVerticalMargin, bottom = symmetricVerticalMargin)
   ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxHeight()) {
-      val railUsefulHeight = maxHeight
-      Column(
-        modifier =
-          Modifier.verticalScroll(rememberScrollState())
-            .heightIn(min = railUsefulHeight)
-            .padding(
-              start = startSafeInset + DipeSpacing.md,
-              end = DipeSpacing.md,
-              top = DipeSpacing.md,
-              bottom = DipeSpacing.md,
-            )
-            .width(IntrinsicSize.Max)
-            .widthIn(min = 104.dp)
-            .selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        TopLevelDestination.entries.forEach { dest ->
-          val selected = currentDestination?.hasRoute(dest.route::class) == true
-          val label = stringResource(dest.labelRes)
-          val pillColor by
-            animateColorAsState(
-              targetValue = if (selected) activePillColor else Color.Transparent,
-              animationSpec = motion.standardTween(180),
-              label = "nav_rail_pill_${dest.routeKey}",
-            )
-          val iconColor =
-            if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
-          val labelColor =
-            if (selected) DipeTheme.colors.navBarSelectedLabel
-            else DipeTheme.colors.navBarMutedLabel
-          val labelStyle =
-            if (selected) DipeTheme.typography.navBarLabelActive
-            else DipeTheme.typography.navBarLabel
+    Surface(
+      modifier = Modifier.fillMaxHeight().testTag("dipe_navigation_rail"),
+      shape = sidebarShape,
+      color = DipeTheme.colors.navBarContainer,
+      tonalElevation = DipeElevation.flat,
+      shadowElevation = DipeElevation.flat,
+    ) {
+      BoxWithConstraints(modifier = Modifier.fillMaxHeight()) {
+        val railUsefulHeight = maxHeight
+        val isCompactHeight = railUsefulHeight < 360.dp
+        val outerVerticalPadding = if (isCompactHeight) DipeSpacing.sm else DipeSpacing.md
+        val itemGap = if (isCompactHeight) DipeSpacing.xs else DipeSpacing.compact
+        val itemVerticalPadding = if (isCompactHeight) 6.dp else 10.dp
+        val iconLabelGap = if (isCompactHeight) 2.dp else 4.dp
 
-          Column(
-            modifier =
-              Modifier.fillMaxWidth()
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clip(CircleShape)
-                .background(pillColor)
-                .selectable(
-                  selected = selected,
-                  onClick = { onNavigate(dest) },
-                  role = Role.Tab,
-                )
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag("nav_rail_${dest.routeKey}"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-          ) {
-            Icon(
-              imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-              contentDescription = label,
-              tint = iconColor,
-              modifier = Modifier.size(22.dp),
-            )
-            Text(
-              text = label,
-              style = labelStyle,
-              color = labelColor,
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis,
-              textAlign = TextAlign.Center,
-            )
+        Column(
+          modifier =
+            Modifier.verticalScroll(rememberScrollState())
+              .heightIn(min = railUsefulHeight)
+              .padding(
+                start = startSafeInset + DipeSpacing.md,
+                end = DipeSpacing.md,
+                top = outerVerticalPadding,
+                bottom = outerVerticalPadding,
+              )
+              .width(IntrinsicSize.Max)
+              .widthIn(min = 104.dp)
+              .selectableGroup(),
+          verticalArrangement = Arrangement.spacedBy(itemGap, Alignment.CenterVertically),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          TopLevelDestination.entries.forEach { dest ->
+            val selected = currentDestination?.hasRoute(dest.route::class) == true
+            val label = stringResource(dest.labelRes)
+            val pillColor by
+              animateColorAsState(
+                targetValue = if (selected) activePillColor else Color.Transparent,
+                animationSpec = motion.standardTween(180),
+                label = "nav_rail_pill_${dest.routeKey}",
+              )
+            val iconColor =
+              if (selected) DipeTheme.colors.navBarContent else DipeTheme.colors.navBarContentMuted
+            val labelColor =
+              if (selected) DipeTheme.colors.navBarSelectedLabel
+              else DipeTheme.colors.navBarMutedLabel
+            val labelStyle =
+              if (selected) DipeTheme.typography.navBarLabelActive
+              else DipeTheme.typography.navBarLabel
+
+            Column(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .clip(CircleShape)
+                  .background(pillColor)
+                  .selectable(
+                    selected = selected,
+                    onClick = { onNavigate(dest) },
+                    role = Role.Tab,
+                  )
+                  .padding(horizontal = 14.dp, vertical = itemVerticalPadding)
+                  .testTag("nav_rail_${dest.routeKey}"),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(iconLabelGap, Alignment.CenterVertically),
+            ) {
+              Icon(
+                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                contentDescription = label,
+                tint = iconColor,
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = label,
+                style = labelStyle,
+                color = labelColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+              )
+            }
           }
         }
       }

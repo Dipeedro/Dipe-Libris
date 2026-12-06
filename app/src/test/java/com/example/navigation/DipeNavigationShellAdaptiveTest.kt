@@ -17,11 +17,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -70,7 +75,7 @@ class DipeNavigationShellAdaptiveTest {
       AppLanguage.PORTUGUESE_BR,
     )
 
-  private fun saveRender(rootView: View?, name: String) {
+  private fun captureRootBitmap(rootView: View?): Bitmap {
     composeTestRule.waitForIdle()
     val view = rootView!!
     val w = view.width
@@ -90,15 +95,36 @@ class DipeNavigationShellAdaptiveTest {
       }
       if (hasVariance) break
     }
-    assertTrue("Rendered bitmap '$name' must not be uniform", hasVariance)
+    assertTrue("Rendered bitmap must not be uniform", hasVariance)
+    return bmp
+  }
 
+  private fun saveRenderBitmap(bmp: Bitmap, name: String) {
     val dir = File("build/reports/nav-adaptive-renders").apply { mkdirs() }
     val outFile = File(dir, "$name.png")
     FileOutputStream(outFile).use { stream ->
       assertTrue(bmp.compress(Bitmap.CompressFormat.PNG, 100, stream))
     }
-    bmp.recycle()
     assertTrue(outFile.exists() && outFile.length() > 2048L)
+  }
+
+  private fun saveRender(rootView: View?, name: String) {
+    val bmp = captureRootBitmap(rootView)
+    saveRenderBitmap(bmp, name)
+    bmp.recycle()
+  }
+
+  private fun assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp: Float) {
+    listOf("nav_rail_home", "nav_rail_library", "nav_rail_statistics", "nav_rail_profile").forEach { tag ->
+      val node = composeTestRule.onNodeWithTag(tag)
+      node.assertIsDisplayed()
+      val bounds = node.getBoundsInRoot()
+      assertTrue("$tag top (${bounds.top}) must be >= 0.dp", bounds.top >= 0.dp)
+      assertTrue(
+        "$tag bottom (${bounds.bottom}) must be <= $rootHeightDp.dp",
+        bounds.bottom.value <= rootHeightDp + 0.5f,
+      )
+    }
   }
 
   @Test
@@ -126,12 +152,14 @@ class DipeNavigationShellAdaptiveTest {
   }
 
   @Test
-  @Config(sdk = [36], qualifiers = "pt-rBR-w915dp-h412dp-land-xxhdpi")
-  fun phoneLandscape_evenAbove840dp_usesBottomNavBarBecauseHeightBelow480dp() {
+  @Config(sdk = [36], qualifiers = "pt-rBR-w568dp-h320dp-land-mdpi")
+  fun phoneCompactLandscape_568x320_usesSideRailWithoutClippingDestinations() {
     val context = ptContext()
     val container = DefaultAppContainer(context)
+    var capturedView: View? = null
 
     composeTestRule.setContent {
+      capturedView = LocalView.current.rootView
       CompositionLocalProvider(
         LocalContext provides context,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
@@ -143,10 +171,40 @@ class DipeNavigationShellAdaptiveTest {
     }
 
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("nav_tab_home")).fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodes(hasTestTag("dipe_navigation_rail")).fetchSemanticsNodes().isNotEmpty()
     }
-    composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
+    assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 320f)
+    saveRender(capturedView, "phone_compact_landscape_paper_568x320")
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w915dp-h412dp-land-xxhdpi")
+  fun phoneLandscape_915x412_usesSideRail() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+    var capturedView: View? = null
+
+    composeTestRule.setContent {
+      capturedView = LocalView.current.rootView
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("dipe_navigation_rail")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
+    assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 412f)
+    saveRender(capturedView, "phone_landscape_paper_915x412")
   }
 
   @Test
@@ -198,6 +256,109 @@ class DipeNavigationShellAdaptiveTest {
   }
 
   @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w800dp-h1280dp-port-xhdpi")
+  fun tabletPortraitBottomBar_rendersTerracottaPixelsAcrossAllFourThemes() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+    var currentTheme by mutableStateOf(AppThemeMode.PAPER)
+    var capturedView: View? = null
+
+    composeTestRule.setContent {
+      capturedView = LocalView.current.rootView
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = currentTheme) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("nav_tab_home")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+
+    fun assertBottomTerracottaAndSave(expectedBg: Color, neutralRailBg: Color, renderName: String) {
+      composeTestRule.waitForIdle()
+      val bmp = captureRootBitmap(capturedView)
+      val sampleX = bmp.width / 2
+      val sampleY = bmp.height - 6
+      val pixel = bmp.getPixel(sampleX, sampleY)
+      assertEquals(
+        "$renderName bottom bar pixel must match terracotta (${Integer.toHexString(expectedBg.toArgb())})",
+        expectedBg.toArgb(),
+        pixel,
+      )
+      assertNotEquals(
+        "$renderName bottom bar pixel must not use neutral rail surfaceContainerHigh",
+        neutralRailBg.toArgb(),
+        pixel,
+      )
+      saveRenderBitmap(bmp, renderName)
+      bmp.recycle()
+    }
+
+    assertBottomTerracottaAndSave(
+      expectedBg = Color(0xFFA6442E),
+      neutralRailBg = PaperColorScheme.surfaceContainerHigh,
+      renderName = "tablet_portrait_paper_800x1280",
+    )
+
+    currentTheme = AppThemeMode.SEPIA
+    assertBottomTerracottaAndSave(
+      expectedBg = Color(0xFF9A4426),
+      neutralRailBg = SepiaColorScheme.surfaceContainerHigh,
+      renderName = "tablet_portrait_sepia_800x1280",
+    )
+
+    currentTheme = AppThemeMode.INK
+    assertBottomTerracottaAndSave(
+      expectedBg = Color(0xFF8C3B26),
+      neutralRailBg = InkColorScheme.surfaceContainerHigh,
+      renderName = "tablet_portrait_ink_800x1280",
+    )
+
+    currentTheme = AppThemeMode.SYSTEM
+    assertBottomTerracottaAndSave(
+      expectedBg = Color(0xFFA6442E),
+      neutralRailBg = PaperColorScheme.surfaceContainerHigh,
+      renderName = "tablet_portrait_system_light_800x1280",
+    )
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w800dp-h1280dp-port-night-xhdpi")
+  fun tabletPortraitBottomBar_systemDarkTheme_rendersInkTerracotta() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+    var capturedView: View? = null
+
+    composeTestRule.setContent {
+      capturedView = LocalView.current.rootView
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.SYSTEM) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("nav_tab_home")).fetchSemanticsNodes().isNotEmpty()
+    }
+    val bmp = captureRootBitmap(capturedView)
+    val pixel = bmp.getPixel(bmp.width / 2, bmp.height - 6)
+    assertEquals(Color(0xFF8C3B26).toArgb(), pixel)
+    assertNotEquals(InkColorScheme.surfaceContainerHigh.toArgb(), pixel)
+    saveRenderBitmap(bmp, "tablet_portrait_system_dark_800x1280")
+    bmp.recycle()
+  }
+
+  @Test
   @Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land-xhdpi")
   fun tabletLandscape_usesSymmetricSideRailAcrossThemes() {
     val context = ptContext()
@@ -223,13 +384,15 @@ class DipeNavigationShellAdaptiveTest {
     composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_rail_home").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
+    assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 800f)
 
     val railBounds = composeTestRule.onNodeWithTag("dipe_navigation_rail").getBoundsInRoot()
-    assertTrue(
-      "Side rail must occupy symmetric height <= 800dp",
-      (railBounds.bottom - railBounds.top) <= 800.dp,
+    assertEquals(
+      "Side rail top and bottom outer margins must be symmetric",
+      railBounds.top.value,
+      (800.dp - railBounds.bottom).value,
+      1f,
     )
-    assertTrue("Side rail must not clip below root", railBounds.bottom <= 800.dp)
 
     saveRender(capturedView, "tablet_landscape_paper_1280x800")
 
@@ -240,6 +403,43 @@ class DipeNavigationShellAdaptiveTest {
     currentTheme = AppThemeMode.SEPIA
     composeTestRule.waitForIdle()
     saveRender(capturedView, "tablet_landscape_sepia_1280x800")
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land-mdpi")
+  fun sideRail_withAsymmetricSystemInsets_appliesSymmetricOuterVerticalMargin() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+
+    composeTestRule.setContent {
+      val view = LocalView.current
+      ViewCompat.setOnApplyWindowInsetsListener(view) { _, _ ->
+        WindowInsetsCompat.Builder()
+          .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 32, 0, 0))
+          .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 12))
+          .build()
+      }
+      ViewCompat.requestApplyInsets(view)
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("dipe_navigation_rail")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.waitForIdle()
+
+    val railBounds = composeTestRule.onNodeWithTag("dipe_navigation_rail").getBoundsInRoot()
+    val topMargin = railBounds.top.value
+    val bottomMargin = (800.dp - railBounds.bottom).value
+    assertEquals("Top and bottom rail margins must be identical", topMargin, bottomMargin, 1f)
+    assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 800f)
   }
 
   @Test
@@ -288,6 +488,55 @@ class DipeNavigationShellAdaptiveTest {
     }
     composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
     composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w420dp-h360dp-land-mdpi")
+  fun narrowSplitScreen_below480dpWidth_usesBottomNavBarEvenWhenWiderThanTall() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("nav_tab_home")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w800dp-h460dp-land-xhdpi")
+  fun horizontalSplitScreenOnTablet_800x460_usesSideRail() {
+    val context = ptContext()
+    val container = DefaultAppContainer(context)
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides context,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          DipeNavigationShell(container = container)
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.onAllNodes(hasTestTag("dipe_navigation_rail")).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("dipe_navigation_rail").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
+    assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 460f)
   }
 
   @Test
@@ -343,58 +592,61 @@ class DipeNavigationShellAdaptiveTest {
   }
 
   @Test
-  fun endSquircleShape_hasSymmetricTopAndBottomCurvesInLtrAndRtl() {
+  fun endSquircleShape_hasSymmetricTopAndBottomCurvesInLtrAndRtlAcrossCompactAndExpandedHeights() {
     val shape = EndSquircleShape(cornerRadius = 24.dp)
-    val size = Size(120f, 600f)
     val density = Density(1f)
 
-    val ltrOutline = shape.createOutline(size, LayoutDirection.Ltr, density) as Outline.Generic
-    val ltrBounds = ltrOutline.path.getBounds()
-    assertEquals(0f, ltrBounds.left, 0.01f)
-    assertEquals(120f, ltrBounds.right, 0.01f)
-    assertEquals(0f, ltrBounds.top, 0.01f)
-    assertEquals(600f, ltrBounds.bottom, 0.01f)
+    listOf(
+      Size(104f, 272f), // compact landscape after symmetric insets
+      Size(104f, 412f), // standard phone landscape
+      Size(120f, 600f), // medium height
+      Size(104f, 760f), // expanded tablet landscape
+    ).forEach { size ->
+      val ltrOutline = shape.createOutline(size, LayoutDirection.Ltr, density) as Outline.Generic
+      val ltrBounds = ltrOutline.path.getBounds()
+      assertEquals(0f, ltrBounds.left, 0.01f)
+      assertEquals(size.width, ltrBounds.right, 0.01f)
+      assertEquals(0f, ltrBounds.top, 0.01f)
+      assertEquals(size.height, ltrBounds.bottom, 0.01f)
 
-    // Left (start) edge stays square while TopEnd and BottomEnd corners are cut symmetrically
-    // Sample vertical symmetry around mid-height using Path intersection
-    val ltrTopCornerMid = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(118f, 1f, 120f, 3f))
-    }
-    val ltrBottomCornerMid = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(118f, 597f, 120f, 599f))
-    }
-    assertFalse(
-      "LTR TopEnd outer pixel should be clipped by squircle",
-      intersects(ltrOutline.path, ltrTopCornerMid),
-    )
-    assertFalse(
-      "LTR BottomEnd outer pixel should be clipped symmetrically by squircle",
-      intersects(ltrOutline.path, ltrBottomCornerMid),
-    )
-    val ltrLeftTop = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(0.5f, 0.5f, 2f, 2f))
-    }
-    val ltrLeftBottom = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(0.5f, 598f, 2f, 599.5f))
-    }
-    assertTrue("LTR TopStart edge stays flush square", intersects(ltrOutline.path, ltrLeftTop))
-    assertTrue("LTR BottomStart edge stays flush square", intersects(ltrOutline.path, ltrLeftBottom))
+      val ltrTopCornerMid = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(size.width - 2f, 1f, size.width, 3f))
+      }
+      val ltrBottomCornerMid = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(size.width - 2f, size.height - 3f, size.width, size.height - 1f))
+      }
+      assertFalse(
+        "LTR TopEnd outer pixel should be clipped by squircle for $size",
+        intersects(ltrOutline.path, ltrTopCornerMid),
+      )
+      assertFalse(
+        "LTR BottomEnd outer pixel should be clipped symmetrically by squircle for $size",
+        intersects(ltrOutline.path, ltrBottomCornerMid),
+      )
+      val ltrLeftTop = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(0.5f, 0.5f, 2f, 2f))
+      }
+      val ltrLeftBottom = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(0.5f, size.height - 2f, 2f, size.height - 0.5f))
+      }
+      assertTrue("LTR TopStart edge stays flush square for $size", intersects(ltrOutline.path, ltrLeftTop))
+      assertTrue("LTR BottomStart edge stays flush square for $size", intersects(ltrOutline.path, ltrLeftBottom))
 
-    // RTL flips rounding cleanly to TopStart & BottomStart (x near 0)
-    val rtlOutline = shape.createOutline(size, LayoutDirection.Rtl, density) as Outline.Generic
-    val rtlTopLeftCorner = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(0f, 1f, 2f, 3f))
+      val rtlOutline = shape.createOutline(size, LayoutDirection.Rtl, density) as Outline.Generic
+      val rtlTopLeftCorner = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(0f, 1f, 2f, 3f))
+      }
+      val rtlBottomLeftCorner = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(0f, size.height - 3f, 2f, size.height - 1f))
+      }
+      val rtlRightTop = androidx.compose.ui.graphics.Path().apply {
+        addRect(androidx.compose.ui.geometry.Rect(size.width - 2f, 0.5f, size.width - 0.5f, 2f))
+      }
+      assertFalse("RTL TopStart outer pixel clipped for $size", intersects(rtlOutline.path, rtlTopLeftCorner))
+      assertFalse("RTL BottomStart outer pixel clipped for $size", intersects(rtlOutline.path, rtlBottomLeftCorner))
+      assertTrue("RTL TopEnd edge stays flush square for $size", intersects(rtlOutline.path, rtlRightTop))
+      assertNotEquals(Offset.Zero, Offset(ltrBounds.width, ltrBounds.height))
     }
-    val rtlBottomLeftCorner = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(0f, 597f, 2f, 599f))
-    }
-    val rtlRightTop = androidx.compose.ui.graphics.Path().apply {
-      addRect(androidx.compose.ui.geometry.Rect(118f, 0.5f, 119.5f, 2f))
-    }
-    assertFalse("RTL TopStart outer pixel clipped", intersects(rtlOutline.path, rtlTopLeftCorner))
-    assertFalse("RTL BottomStart outer pixel clipped", intersects(rtlOutline.path, rtlBottomLeftCorner))
-    assertTrue("RTL TopEnd edge stays flush square", intersects(rtlOutline.path, rtlRightTop))
-    assertNotEquals(Offset.Zero, Offset(ltrBounds.width, ltrBounds.height))
   }
 
   @Test
