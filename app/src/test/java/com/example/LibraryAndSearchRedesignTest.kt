@@ -7,9 +7,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -353,7 +357,14 @@ class LibraryAndSearchRedesignTest {
     assertEquals(null, genreFilter)
 
     // Filtered empty state shows "Nada por aqui" + "Ver todos" clearing filters
-    composeTestRule.onNodeWithTag("library_filter_abandoned").performClick()
+    composeTestRule
+      .onNode(
+        SemanticsMatcher("HorizontalScrollableStatusRow") {
+          SemanticsProperties.HorizontalScrollAxisRange in it.config
+        } and hasScrollToNodeAction() and hasAnyDescendant(hasTestTag("library_filter_all")),
+      )
+      .performScrollToNode(hasTestTag("library_filter_abandoned"))
+    composeTestRule.onNodeWithTag("library_filter_abandoned").assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("library_filtered_empty_stage").assertIsDisplayed()
     composeTestRule.onNodeWithTag("library_empty_show_all_button").assertIsDisplayed().performClick()
     assertEquals(null, statusFilter)

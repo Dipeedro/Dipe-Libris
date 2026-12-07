@@ -97,7 +97,7 @@ internal fun LibraryFiltersSheet(
           ) {
             Text(
               text = stringResource(R.string.library_filters_clear_short),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               maxLines = 1,
             )
           }
@@ -123,7 +123,7 @@ internal fun LibraryFiltersSheet(
                   if (filteredCount == 1) 1 else 2,
                   filteredCount,
                 ),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -154,7 +154,12 @@ internal fun LibraryFiltersSheet(
           FilterChip(
             selected = genreFilter == null,
             onClick = { onGenreFilterChange(null) },
-            label = { Text(stringResource(R.string.library_filters_all_genres)) },
+            label = {
+              Text(
+                text = stringResource(R.string.library_filters_all_genres),
+                style = DipeTheme.typography.uiLabel,
+              )
+            },
             shape = CircleShape,
             colors = chipColors,
             border = null,
@@ -165,7 +170,12 @@ internal fun LibraryFiltersSheet(
             FilterChip(
               selected = selected,
               onClick = { onGenreFilterChange(if (selected) null else genre.id) },
-              label = { Text(genre.localizedName(language)) },
+              label = {
+                Text(
+                  text = genre.localizedName(language),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               shape = CircleShape,
               colors = chipColors,
               border = null,
@@ -208,7 +218,12 @@ internal fun LibraryFiltersSheet(
               } else {
                 null
               },
-            label = { Text(label) },
+            label = {
+              Text(
+                text = label,
+                style = DipeTheme.typography.uiLabel,
+              )
+            },
             shape = CircleShape,
             colors = chipColors,
             border = null,

@@ -111,7 +111,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,7 +121,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.LocalDipeTypography
+import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.BookSpineTile
@@ -726,7 +725,7 @@ fun LibraryScreen(
               )
               Text(
                 text = viewModePillLabel(activeMode),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
                 softWrap = false,
               )
@@ -754,120 +753,133 @@ fun LibraryScreen(
   }
 
   statusDialogBook?.let { target ->
-    AlertDialog(
-      onDismissRequest = { statusDialogBook = null },
-      shape = MaterialTheme.shapes.large,
-      containerColor = DipeTheme.colors.surfaceElevated,
-      title = {
-        Text(
-          text = stringResource(R.string.library_status_dialog_title),
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onBackground,
-        )
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
-          ReadingStatus.entries.forEach { status ->
-            val selected = target.status == status
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(MaterialTheme.shapes.small)
-                  .clickable {
-                    onUpdateBookStatus(target.id, status)
-                    statusDialogBook = null
-                  }
-                  .minimumInteractiveComponentSize()
-                  .padding(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs)
-                  .testTag("library_status_choice_${status.name.lowercase()}"),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
+    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
+      AlertDialog(
+        onDismissRequest = { statusDialogBook = null },
+        shape = MaterialTheme.shapes.large,
+        containerColor = DipeTheme.colors.surfaceElevated,
+        title = {
+          Text(
+            text = stringResource(R.string.library_status_dialog_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+        },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
+            ReadingStatus.entries.forEach { status ->
+              val selected = target.status == status
               Row(
-                horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable {
+                      onUpdateBookStatus(target.id, status)
+                      statusDialogBook = null
+                    }
+                    .minimumInteractiveComponentSize()
+                    .padding(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs)
+                    .testTag("library_status_choice_${status.name.lowercase()}"),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Box(
-                  modifier =
-                    Modifier.size(8.dp)
-                      .clip(CircleShape)
-                      .background(readingStatusAccentColor(status)),
-                )
-                Text(
-                  text = readingStatusLabel(status),
-                  style = MaterialTheme.typography.bodyLarge,
-                  color =
-                    if (selected) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.onSurface,
-                )
-              }
-              if (selected) {
-                Icon(
-                  imageVector = Icons.Outlined.Check,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.size(18.dp),
-                )
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.size(8.dp)
+                        .clip(CircleShape)
+                        .background(readingStatusAccentColor(status)),
+                  )
+                  Text(
+                    text = readingStatusLabel(status),
+                    style = DipeTheme.typography.uiBody,
+                    color =
+                      if (selected) MaterialTheme.colorScheme.secondary
+                      else MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                if (selected) {
+                  Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
               }
             }
           }
-        }
-      },
-      confirmButton = {
-        TextButton(onClick = { statusDialogBook = null }) {
-          Text(stringResource(R.string.book_cancel_action))
-        }
-      },
-      modifier = Modifier.testTag("library_status_dialog"),
-    )
+        },
+        confirmButton = {
+          TextButton(onClick = { statusDialogBook = null }) {
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
+        },
+        modifier = Modifier.testTag("library_status_dialog"),
+      )
+    }
   }
 
   deleteConfirmBook?.let { target ->
-    AlertDialog(
-      onDismissRequest = { deleteConfirmBook = null },
-      shape = MaterialTheme.shapes.large,
-      containerColor = DipeTheme.colors.surfaceElevated,
-      title = {
-        Text(
-          text = stringResource(R.string.book_delete_confirm_title),
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onBackground,
-        )
-      },
-      text = {
-        Text(
-          text = stringResource(R.string.book_delete_confirm_message),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            onDeleteBook(target.id)
-            deleteConfirmBook = null
-          },
-          shape = CircleShape,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.error,
-              contentColor = MaterialTheme.colorScheme.onError,
-            ),
-          modifier = Modifier.heightIn(min = 48.dp).testTag("library_delete_confirm_button"),
-        ) {
-          Text(stringResource(R.string.book_delete_confirm_action))
-        }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = { deleteConfirmBook = null },
-          modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-          Text(stringResource(R.string.book_cancel_action))
-        }
-      },
-      modifier = Modifier.testTag("library_delete_confirm_dialog"),
-    )
+    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
+      AlertDialog(
+        onDismissRequest = { deleteConfirmBook = null },
+        shape = MaterialTheme.shapes.large,
+        containerColor = DipeTheme.colors.surfaceElevated,
+        title = {
+          Text(
+            text = stringResource(R.string.book_delete_confirm_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+        },
+        text = {
+          Text(
+            text = stringResource(R.string.book_delete_confirm_message),
+            style = DipeTheme.typography.uiBody,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              onDeleteBook(target.id)
+              deleteConfirmBook = null
+            },
+            shape = CircleShape,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+              ),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("library_delete_confirm_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.book_delete_confirm_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = { deleteConfirmBook = null },
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
+        },
+        modifier = Modifier.testTag("library_delete_confirm_dialog"),
+      )
+    }
   }
 }
 
@@ -979,7 +991,7 @@ private fun LibraryPortraitHeader(
               Spacer(modifier = Modifier.width(DipeSpacing.xs))
               Text(
                 text = stringResource(R.string.library_add_book),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 maxLines = 1,
                 softWrap = false,
               )
@@ -1234,7 +1246,14 @@ private fun LibraryStatusChipsRow(
           FilterChip(
             selected = true,
             onClick = onClearGenreFilter,
-            label = { Text(activeGenreName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = {
+              Text(
+                text = activeGenreName,
+                style = DipeTheme.typography.uiLabel,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
             trailingIcon = {
               Icon(
                 imageVector = Icons.Outlined.Close,
@@ -1266,7 +1285,14 @@ private fun LibraryStatusChipsRow(
               modifier = Modifier.size(16.dp),
             )
           },
-          label = { Text(stringResource(R.string.library_filter_all), maxLines = 1, softWrap = false) },
+          label = {
+            Text(
+              text = stringResource(R.string.library_filter_all),
+              style = DipeTheme.typography.uiLabel,
+              maxLines = 1,
+              softWrap = false,
+            )
+          },
           shape = CircleShape,
           colors = chipColors,
           border = null,
@@ -1286,7 +1312,14 @@ private fun LibraryStatusChipsRow(
               modifier = Modifier.size(16.dp),
             )
           },
-          label = { Text(readingStatusLabel(status), maxLines = 1, softWrap = false) },
+          label = {
+            Text(
+              text = readingStatusLabel(status),
+              style = DipeTheme.typography.uiLabel,
+              maxLines = 1,
+              softWrap = false,
+            )
+          },
           shape = CircleShape,
           colors = chipColors,
           border = null,
@@ -1493,7 +1526,7 @@ private fun LibraryFilteredEmptyStage(
           ) {
             Text(
               text = stringResource(R.string.library_empty_filtered_show_all),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               maxLines = 1,
             )
           }
@@ -1538,7 +1571,7 @@ private fun LibraryFilteredEmptyStage(
         ) {
           Text(
             text = stringResource(R.string.library_empty_filtered_show_all),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             maxLines = 1,
           )
         }
@@ -1607,17 +1640,9 @@ private fun LibraryGridCard(
       modifier = Modifier.fillMaxWidth(),
     )
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      val displayFamily = LocalDipeTypography.current.displayFontFamily
       Text(
         text = book.title,
-        style =
-          MaterialTheme.typography.titleMedium.copy(
-            fontFamily = displayFamily,
-            fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 21.sp,
-            letterSpacing = (-0.1).sp,
-          ),
+        style = DipeTheme.typography.bookCardTitle,
         color = MaterialTheme.colorScheme.onSurface,
         minLines = 2,
         maxLines = 2,
@@ -1625,7 +1650,7 @@ private fun LibraryGridCard(
       )
       Text(
         text = book.author,
-        style = MaterialTheme.typography.bodySmall,
+        style = DipeTheme.typography.bookAuthor,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         minLines = 1,
         maxLines = 1,
@@ -1659,7 +1684,7 @@ private fun LibraryGridCard(
           if (book.pendingSuggestionsCount > 0) {
             Text(
               text = "+${book.pendingSuggestionsCount}",
-              style = LocalDipeTypography.current.monoMetadata.copy(fontSize = 11.sp),
+              style = DipeTheme.typography.monoMetadataCompact,
               color = MaterialTheme.colorScheme.secondary,
             )
           }
@@ -1700,7 +1725,7 @@ private fun LibraryGridStatusAndLanguageRow(
           Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(statusColor))
           Text(
             text = statusText,
-            style = LocalDipeTypography.current.monoMetadata.copy(fontSize = 11.5.sp),
+            style = DipeTheme.typography.monoMetadata.copy(fontSize = 11.5.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
@@ -1747,7 +1772,7 @@ private fun LibraryGridStatusAndLanguageRow(
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(statusColor))
             Text(
               text = statusText,
-              style = LocalDipeTypography.current.monoMetadata.copy(fontSize = 11.5.sp),
+              style = DipeTheme.typography.monoMetadata.copy(fontSize = 11.5.sp),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 2,
             )
@@ -1808,7 +1833,6 @@ private fun LibraryListRow(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          val displayFamily = LocalDipeTypography.current.displayFontFamily
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
@@ -1816,13 +1840,7 @@ private fun LibraryListRow(
           ) {
             Text(
               text = book.title,
-              style =
-                MaterialTheme.typography.titleMedium.copy(
-                  fontFamily = displayFamily,
-                  fontWeight = FontWeight.Normal,
-                  fontSize = 16.5.sp,
-                  lineHeight = 22.sp,
-                ),
+              style = DipeTheme.typography.bookListTitle,
               color = MaterialTheme.colorScheme.onSurface,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -1835,7 +1853,7 @@ private fun LibraryListRow(
           }
           Text(
             text = book.author,
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.bookAuthor,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -1858,7 +1876,7 @@ private fun LibraryListRow(
                 }
               Text(
                 text = statusStr,
-                style = LocalDipeTypography.current.monoMetadata.copy(fontSize = 11.5.sp),
+                style = DipeTheme.typography.monoMetadata.copy(fontSize = 11.5.sp),
                 color = statusColor,
                 maxLines = 2,
               )
@@ -1905,7 +1923,12 @@ private fun LibraryListRow(
                   modifier = Modifier.size(18.dp),
                 )
               },
-              text = { Text(stringResource(R.string.library_row_action_status)) },
+              text = {
+                Text(
+                  text = stringResource(R.string.library_row_action_status),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               onClick = {
                 menuExpanded = false
                 onChangeStatus()
@@ -1920,7 +1943,12 @@ private fun LibraryListRow(
                   modifier = Modifier.size(18.dp),
                 )
               },
-              text = { Text(stringResource(R.string.library_row_action_details)) },
+              text = {
+                Text(
+                  text = stringResource(R.string.library_row_action_details),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               onClick = {
                 menuExpanded = false
                 onViewDetails()
@@ -1939,6 +1967,7 @@ private fun LibraryListRow(
               text = {
                 Text(
                   text = stringResource(R.string.library_row_action_remove),
+                  style = DipeTheme.typography.uiLabel,
                   color = MaterialTheme.colorScheme.error,
                 )
               },
@@ -2065,7 +2094,7 @@ private fun LibraryGalleryItem(
         )
         Text(
           text = book.author,
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.bookAuthor,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
         )
@@ -2110,7 +2139,7 @@ private fun LibraryGalleryItem(
           EditorialProgressBar(progressPercent = book.activeProgressPercent!!, height = 3.dp)
           Text(
             text = LocaleManager.formatPercent(book.activeProgressPercent!!, language),
-            style = LocalDipeTypography.current.monoMetadata,
+            style = DipeTheme.typography.monoMetadata,
             color = MaterialTheme.colorScheme.secondary,
           )
         }
