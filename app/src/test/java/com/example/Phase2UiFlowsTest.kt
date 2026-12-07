@@ -541,13 +541,14 @@ class Phase2UiFlowsTest {
       )
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("home_reading_book_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_update_progress_button").assertDoesNotExist()
     composeTestRule
       .onNodeWithTag("home_featured_progress_label", useUnmergedTree = true)
       .assertIsDisplayed()
     composeTestRule
       .onNodeWithTag("home_lazy_column")
-      .performScrollToNode(hasTestTag("home_update_progress_button"))
-    composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
+      .performScrollToNode(hasTestTag("home_featured_progress_trigger"))
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performClick()
     composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
     composeTestRule.onNodeWithTag("progress_cancel_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("progress_save_button").performScrollTo().performClick()

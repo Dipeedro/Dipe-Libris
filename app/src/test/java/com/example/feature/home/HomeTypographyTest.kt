@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontStyle
@@ -161,6 +162,8 @@ class HomeTypographyTest {
     val openBookLabel = context.getString(R.string.home_open_book)
     val updateProgressLabel = context.getString(R.string.journey_update_progress)
     val alsoReadingHeader = context.getString(R.string.home_section_also_reading).uppercase()
+    val unexpectedSubtitle =
+      "2 ${context.resources.getQuantityString(R.plurals.home_overview_reading_label, 2)}"
 
     TypographyPreset.entries.forEach { preset ->
       activePreset = preset
@@ -168,19 +171,15 @@ class HomeTypographyTest {
 
       val expectedDisplay = displayFontFamilyFor(preset)
 
-      // Masthead: title follows displayFamily, subtitle stays on Inter
-      composeTestRule
-        .onNodeWithTag("home_lazy_column")
-        .performScrollToNode(hasText(mastheadTitle))
-      val expectedSubtitle =
-        "2 ${context.resources.getQuantityString(R.plurals.home_overview_reading_label, 2)}"
-      assertEquals(expectedDisplay, composeTestRule.onNodeWithText(mastheadTitle).resolvedTextLayout().layoutInput.style.fontFamily)
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(expectedSubtitle).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
+      // Masthead title, reading counter, and redundant action buttons must not exist
+      composeTestRule.onNodeWithText(mastheadTitle).assertDoesNotExist()
+      composeTestRule.onNodeWithText(unexpectedSubtitle).assertDoesNotExist()
+      composeTestRule.onNodeWithText(openBookLabel).assertDoesNotExist()
+      composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
+      composeTestRule.onNodeWithTag("home_update_progress_button").assertDoesNotExist()
 
-      // Featured book details: title & author follow displayFamily, metadata & progress use Mono + tnum, buttons use Inter
+      // Featured book details: title & author follow displayFamily, metadata & progress use Mono + tnum
+      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_1"))
       val featuredTitleNodes = composeTestRule.onAllNodesWithText("Dom Casmurro", useUnmergedTree = true)
       val featuredTitleLayouts =
         featuredTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
@@ -209,17 +208,6 @@ class HomeTypographyTest {
         composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
       assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
       assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
-
-      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasText(openBookLabel))
-      val openButtonStyle =
-        composeTestRule.onNodeWithText(openBookLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, openButtonStyle.fontFamily)
-      assertEquals(FontWeight.Medium, openButtonStyle.fontWeight)
-
-      val updateButtonStyle =
-        composeTestRule.onNodeWithText(updateProgressLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, updateButtonStyle.fontFamily)
-      assertEquals(FontWeight.Medium, updateButtonStyle.fontWeight)
 
       // Secondary reading section & CurrentlyReadingPlate
       composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_2"))
@@ -385,9 +373,9 @@ class HomeTypographyTest {
     val sheetTitle = context.getString(R.string.progress_sheet_title)
     val saveAction = context.getString(R.string.book_save_action)
 
-    // Home under CLASSIC_EDITORIAL uses Libron for author, while sheet for book with LITERARY_PRESS override uses CormorantGaramond
-    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_update_progress_button"))
-    composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
+    // Home under CLASSIC_EDITORIAL uses Libron for author, while sheet opened via progress bar with LITERARY_PRESS override uses CormorantGaramond
+    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_featured_progress_trigger"))
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
@@ -404,8 +392,8 @@ class HomeTypographyTest {
     books = booksWithoutOverride
     composeTestRule.waitForIdle()
 
-    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_update_progress_button"))
-    composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
+    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_featured_progress_trigger"))
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performClick()
     composeTestRule.waitForIdle()
 
     assertEquals(
@@ -420,6 +408,7 @@ class HomeTypographyTest {
   fun homeWorksAcrossAllFourThemesAndExpandedLandscapeWithoutClipping() {
     var activeTheme by mutableStateOf(AppThemeMode.PAPER)
     val books = sampleReadingBooks()
+    var openedBookId: Long? = null
 
     composeTestRule.setContent {
       val localized = remember { ptContext() }
@@ -441,13 +430,14 @@ class HomeTypographyTest {
                 isLoading = false,
               ),
             widthClass = WindowWidthClass.EXPANDED,
-            onOpenBook = {},
+            onOpenBook = { openedBookId = it },
           )
         }
       }
     }
 
     val context = ptContext()
+    val mastheadTitle = context.getString(R.string.home_masthead_title)
     val openBookLabel = context.getString(R.string.home_open_book)
     val updateProgressLabel = context.getString(R.string.journey_update_progress)
 
@@ -455,18 +445,92 @@ class HomeTypographyTest {
       activeTheme = themeMode
       composeTestRule.waitForIdle()
 
+      composeTestRule.onNodeWithText(mastheadTitle).assertDoesNotExist()
+      composeTestRule.onNodeWithText(openBookLabel).assertDoesNotExist()
+      composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
+
       val authorLayout = composeTestRule.onNodeWithText("Machado de Assis").resolvedTextLayout()
       assertEquals(CormorantGaramondFontFamily, authorLayout.layoutInput.style.fontFamily)
       assertFalse(authorLayout.didOverflowHeight)
 
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(openBookLabel).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(updateProgressLabel).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
+      val progressLayout =
+        composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
+      assertFalse(progressLayout.didOverflowHeight)
     }
+
+    // Both independent tap areas work in expanded landscape
+    composeTestRule.onNodeWithTag("home_featured_book_area").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1L, openedBookId)
+
+    composeTestRule.onNodeWithTag("home_featured_progress_bar", useUnmergedTree = true).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
+  }
+
+  @Test
+  fun homeFeaturedBookAreaAndProgressBarWorkIndependentlyAndSaveUpdatedProgress() {
+    val book = sampleReadingBooks(knownTotalPages = true).first()
+    var openedBookId: Long? = null
+    var savedBookId: Long? = null
+    var savedPage: Int? = null
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+          HomeScreen(
+            uiState =
+              HomeUiState(
+                currentlyReading = listOf(book),
+                snapshot = ArchiveSnapshot(readingCount = 1),
+                isLoading = false,
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onOpenBook = { openedBookId = it },
+            onUpdateProgressByPage = { target, page, _ ->
+              savedBookId = target.id
+              savedPage = page
+            },
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    composeTestRule.onNodeWithText(context.getString(R.string.home_masthead_title)).assertDoesNotExist()
+    composeTestRule
+      .onNodeWithText("1 ${context.resources.getQuantityString(R.plurals.home_overview_reading_label, 1)}")
+      .assertDoesNotExist()
+    composeTestRule.onNodeWithText(context.getString(R.string.home_open_book)).assertDoesNotExist()
+    composeTestRule.onNodeWithText(context.getString(R.string.journey_update_progress)).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_update_progress_button").assertDoesNotExist()
+
+    // 1) Tapping cover/book area opens Book Detail and does NOT open QuickProgressSheet
+    composeTestRule.onNodeWithTag("home_featured_book_area").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(1L, openedBookId)
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertDoesNotExist()
+
+    // 2) Tapping progress bar opens QuickProgressSheet and does NOT trigger Book Detail again
+    openedBookId = null
+    composeTestRule.onNodeWithTag("home_featured_progress_bar", useUnmergedTree = true).performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(null, openedBookId)
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
+
+    // 3) Increment progress by +10 pages (144 -> 154) and save
+    composeTestRule.onNodeWithTag("progress_step_plus_10").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("progress_save_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(1L, savedBookId)
+    assertEquals(154, savedPage)
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertDoesNotExist()
   }
 }

@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,12 +53,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +71,6 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.DipeEditorialIllustration
 import com.example.core.designsystem.components.EditorialIllustration
-import com.example.core.designsystem.components.EditorialMasthead
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.localization.LocalAppLanguage
@@ -112,30 +109,6 @@ fun HomeScreen(
   var progressSheetBook by remember { mutableStateOf<CatalogBook?>(null) }
   var progressSheetFocusTotal by remember { mutableStateOf(false) }
 
-  val mastheadSubtitle =
-    when {
-      uiState.snapshot.readingCount > 0 ->
-        "${LocaleManager.formatInteger(uiState.snapshot.readingCount, language)} ${
-          pluralStringResource(
-            R.plurals.home_overview_reading_label,
-            if (uiState.snapshot.readingCount == 1) 1 else 2,
-          )
-        }"
-      uiState.snapshot.pausedCount > 0 ->
-        pluralStringResource(
-          R.plurals.home_empty_subtitle_paused,
-          if (uiState.snapshot.pausedCount == 1) 1 else 2,
-          uiState.snapshot.pausedCount,
-        )
-      uiState.snapshot.totalWorks > 0 ->
-        pluralStringResource(
-          R.plurals.home_empty_subtitle_cataloged,
-          if (uiState.snapshot.totalWorks == 1) 1 else 2,
-          uiState.snapshot.totalWorks,
-        )
-      else -> stringResource(R.string.home_masthead_empty_subtitle)
-    }
-
   if (uiState.isLoading) {
     Box(modifier = modifier.fillMaxSize())
     return
@@ -156,10 +129,6 @@ fun HomeScreen(
     remember(featuredBookId, reduceMotion) {
       Animatable(if (reduceMotion || featuredBookId == null) 1f else 0f)
     }
-  val buttonsProgress =
-    remember(featuredBookId, reduceMotion) {
-      Animatable(if (reduceMotion || featuredBookId == null) 1f else 0f)
-    }
   val homeShadowProgress =
     remember(featuredBookId, hasAnyReadingBooks, reduceMotion) {
       Animatable(if (reduceMotion || !hasAnyReadingBooks) 1f else 0f)
@@ -170,7 +139,6 @@ fun HomeScreen(
       coverCascadeProgress.snapTo(1f)
       titleMetaProgress.snapTo(1f)
       progressStageProgress.snapTo(1f)
-      buttonsProgress.snapTo(1f)
       homeShadowProgress.snapTo(1f)
     } else {
       coverCascadeProgress.snapTo(0f)
@@ -178,7 +146,6 @@ fun HomeScreen(
       if (featuredBookId != null) {
         titleMetaProgress.snapTo(0f)
         progressStageProgress.snapTo(0f)
-        buttonsProgress.snapTo(0f)
       }
 
       val coverJob =
@@ -212,23 +179,10 @@ fun HomeScreen(
         } else {
           null
         }
-      val buttonsJob =
-        if (featuredBookId != null) {
-          launch {
-            delay(220L)
-            buttonsProgress.animateTo(
-              targetValue = 1f,
-              animationSpec = tween(durationMillis = 310, easing = FastOutSlowInEasing),
-            )
-          }
-        } else {
-          null
-        }
 
       coverJob.join()
       titleJob?.join()
       progressJob?.join()
-      buttonsJob?.join()
 
       homeShadowProgress.animateTo(
         targetValue = 1f,
@@ -241,8 +195,6 @@ fun HomeScreen(
 
   val centerPrimaryStage = secondaryReading.isEmpty()
   val configuration = LocalConfiguration.current
-  val density = LocalDensity.current
-  var measuredMastheadHeightPx by remember { mutableIntStateOf(0) }
 
   BoxWithConstraints(
     modifier = modifier.fillMaxSize(),
@@ -269,12 +221,8 @@ fun HomeScreen(
         centerPrimaryStage -> DipeSpacing.md
         else -> DipeSpacing.xl
       }
-    val defaultMastheadReserve = if (isCompactHeight) 84.dp else 116.dp
-    val mastheadHeightDp =
-      if (measuredMastheadHeightPx > 0) with(density) { measuredMastheadHeightPx.toDp() }
-      else defaultMastheadReserve
     val minStageHeight =
-      (maxHeight - mastheadHeightDp - topContentPadding - bottomContentPadding).coerceAtLeast(160.dp)
+      (maxHeight - topContentPadding - bottomContentPadding).coerceAtLeast(160.dp)
     val maxContentWidth = if (widthClass == WindowWidthClass.COMPACT) 760.dp else 880.dp
 
     LazyColumn(
@@ -290,14 +238,6 @@ fun HomeScreen(
       verticalArrangement =
         if (centerPrimaryStage) Arrangement.Top else Arrangement.spacedBy(DipeSpacing.lg),
     ) {
-      item(key = "home_masthead", contentType = "masthead") {
-        EditorialMasthead(
-          title = stringResource(R.string.home_masthead_title),
-          subtitle = mastheadSubtitle,
-          modifier = Modifier.onSizeChanged { measuredMastheadHeightPx = it.height },
-        )
-      }
-
       item(key = "home_currently_reading", contentType = "currently_reading") {
         Box(
           modifier =
@@ -329,7 +269,6 @@ fun HomeScreen(
               shadowProgressProvider = homeShadowProgressProvider,
               titleMetaProgressProvider = { titleMetaProgress.value },
               progressStageProgressProvider = { progressStageProgress.value },
-              buttonsProgressProvider = { buttonsProgress.value },
               onClick = onFeaturedClick,
               onUpdateProgress = {
                 progressSheetFocusTotal = false
@@ -421,7 +360,6 @@ private fun FeaturedReadingShowcase(
   shadowProgressProvider: () -> Float,
   titleMetaProgressProvider: () -> Float,
   progressStageProgressProvider: () -> Float,
-  buttonsProgressProvider: () -> Float,
   onClick: () -> Unit,
   onUpdateProgress: () -> Unit,
   onDefineTotal: () -> Unit,
@@ -456,14 +394,8 @@ private fun FeaturedReadingShowcase(
       alpha = p
       translationY = (1f - p) * risePx
     }
-  val buttonsCascadeModifier =
-    Modifier.graphicsLayer {
-      val p = buttonsProgressProvider()
-      alpha = p
-      translationY = (1f - p) * risePx
-    }
 
-  val interactionSource = remember { MutableInteractionSource() }
+  val openBookActionLabel = stringResource(R.string.home_open_book)
 
   if (isSideBySide) {
     val maxCoverHeight =
@@ -479,14 +411,26 @@ private fun FeaturedReadingShowcase(
     Row(
       modifier =
         Modifier.fillMaxWidth()
-          .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
           .padding(horizontal = DipeSpacing.xs, vertical = DipeSpacing.xs)
           .testTag("home_reading_book_${book.id}"),
-      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xl, Alignment.CenterHorizontally),
+      horizontalArrangement = Arrangement.Center,
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(
-        modifier = Modifier.padding(16.dp),
+        modifier =
+          Modifier.clip(RoundedCornerShape(16.dp))
+            .clickable(
+              role = Role.Button,
+              onClickLabel = openBookActionLabel,
+              onClick = onClick,
+            )
+            .padding(
+              start = 16.dp,
+              top = 16.dp,
+              bottom = 16.dp,
+              end = DipeSpacing.md,
+            )
+            .testTag("home_featured_book_area"),
         contentAlignment = Alignment.Center,
       ) {
         BookCoverArtwork(
@@ -506,21 +450,29 @@ private fun FeaturedReadingShowcase(
         )
       }
       Column(
-        modifier = Modifier.weight(1f).widthIn(max = 440.dp),
+        modifier =
+          Modifier.weight(1f)
+            .widthIn(max = 440.dp)
+            .padding(start = DipeSpacing.md),
         horizontalAlignment = Alignment.Start,
       ) {
-        FeaturedBookDetails(
+        FeaturedBookIdentityBlock(
           book = book,
           metadataParts = metadataParts,
+          centered = false,
+          isLandscape = isLandscape,
+          onOpenBook = onClick,
+          openBookActionLabel = openBookActionLabel,
+          modifier = titleMetaCascadeModifier.testTag("home_featured_details_area"),
+        )
+        FeaturedBookProgressBlock(
+          book = book,
           progressPercent = progressPercent,
           currentPage = currentPage,
           language = language,
           centered = false,
           isLandscape = isLandscape,
-          titleMetaModifier = titleMetaCascadeModifier,
           progressModifier = progressCascadeModifier,
-          buttonsModifier = buttonsCascadeModifier,
-          onOpenBook = onClick,
           onUpdateProgress = onUpdateProgress,
           onDefineTotal = onDefineTotal,
         )
@@ -530,46 +482,65 @@ private fun FeaturedReadingShowcase(
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
           .padding(horizontal = DipeSpacing.xs, vertical = DipeSpacing.sm)
           .testTag("home_reading_book_${book.id}"),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       val featuredWidth = if (widthClass == WindowWidthClass.COMPACT) 204.dp else 224.dp
-      Box(
-        modifier = Modifier.padding(16.dp),
-        contentAlignment = Alignment.Center,
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+              role = Role.Button,
+              onClickLabel = openBookActionLabel,
+              onClick = onClick,
+            )
+            .padding(horizontal = DipeSpacing.xs, vertical = DipeSpacing.xs)
+            .testTag("home_featured_book_area"),
+        horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        BookCoverArtwork(
-          title = book.title,
-          author = book.author,
-          isFavorite = book.isFavorite,
-          coverUri = book.coverUri,
-          elevated = true,
-          shadowElevation = 12.dp,
-          entranceKey = "home_featured_${book.id}",
-          entranceProgress = coverProgressProvider,
-          applyEntranceScale = false,
-          shadowProgress = shadowProgressProvider,
-          widthHintDp = featuredWidth,
-          modifier = Modifier.width(featuredWidth),
+        Box(
+          modifier = Modifier.padding(16.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          BookCoverArtwork(
+            title = book.title,
+            author = book.author,
+            isFavorite = book.isFavorite,
+            coverUri = book.coverUri,
+            elevated = true,
+            shadowElevation = 12.dp,
+            entranceKey = "home_featured_${book.id}",
+            entranceProgress = coverProgressProvider,
+            applyEntranceScale = false,
+            shadowProgress = shadowProgressProvider,
+            widthHintDp = featuredWidth,
+            modifier = Modifier.width(featuredWidth),
+          )
+        }
+
+        Spacer(modifier = Modifier.height(DipeSpacing.sm))
+
+        FeaturedBookIdentityBlock(
+          book = book,
+          metadataParts = metadataParts,
+          centered = true,
+          isLandscape = false,
+          onOpenBook = null,
+          openBookActionLabel = openBookActionLabel,
+          modifier = titleMetaCascadeModifier,
         )
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.sm))
-
-      FeaturedBookDetails(
+      FeaturedBookProgressBlock(
         book = book,
-        metadataParts = metadataParts,
         progressPercent = progressPercent,
         currentPage = currentPage,
         language = language,
         centered = true,
         isLandscape = false,
-        titleMetaModifier = titleMetaCascadeModifier,
         progressModifier = progressCascadeModifier,
-        buttonsModifier = buttonsCascadeModifier,
-        onOpenBook = onClick,
         onUpdateProgress = onUpdateProgress,
         onDefineTotal = onDefineTotal,
       )
@@ -579,349 +550,245 @@ private fun FeaturedReadingShowcase(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeaturedBookDetails(
+private fun FeaturedBookIdentityBlock(
   book: CatalogBook,
   metadataParts: List<String>,
-  progressPercent: Float?,
-  currentPage: Int?,
-  language: AppLanguage,
   centered: Boolean,
   isLandscape: Boolean,
-  titleMetaModifier: Modifier = Modifier,
-  progressModifier: Modifier = Modifier,
-  buttonsModifier: Modifier = Modifier,
-  onOpenBook: () -> Unit,
-  onUpdateProgress: () -> Unit,
-  onDefineTotal: () -> Unit,
+  onOpenBook: (() -> Unit)?,
+  openBookActionLabel: String,
+  modifier: Modifier = Modifier,
 ) {
   val textAlign = if (centered) TextAlign.Center else TextAlign.Start
   val columnAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
-  val hasKnownTotal = (book.totalPages ?: 0) > 0
+  val clickableModifier =
+    if (onOpenBook != null) {
+      Modifier.clip(RoundedCornerShape(12.dp))
+        .clickable(
+          role = Role.Button,
+          onClickLabel = openBookActionLabel,
+          onClick = onOpenBook,
+        )
+        .padding(vertical = DipeSpacing.xs)
+    } else {
+      Modifier
+    }
 
   Column(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().then(clickableModifier).then(modifier),
     horizontalAlignment = columnAlignment,
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().then(titleMetaModifier),
-      horizontalAlignment = columnAlignment,
-    ) {
-      Text(
-        text = book.title,
-        style = MaterialTheme.typography.displayMedium,
-        color = MaterialTheme.colorScheme.onBackground,
-        textAlign = textAlign,
-        maxLines = if (isLandscape) 2 else 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth(),
-      )
-
-      Spacer(modifier = Modifier.height(DipeSpacing.xs))
-
-      if (isLandscape) {
-        Column(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalAlignment = Alignment.Start,
-          verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
-        ) {
-          Text(
-            text = book.author,
-            style = DipeTheme.typography.bookAuthor,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Start,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          if (metadataParts.isNotEmpty()) {
-            Text(
-              text = metadataParts.joinToString(" · "),
-              style = DipeTheme.typography.monoMetadata,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Start,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-      } else {
-        FlowRow(
-          horizontalArrangement =
-            Arrangement.spacedBy(
-              DipeSpacing.compact,
-              if (centered) Alignment.CenterHorizontally else Alignment.Start,
-            ),
-          verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
-        ) {
-          Text(
-            text = book.author,
-            style = DipeTheme.typography.bookAuthor,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = textAlign,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.CenterVertically),
-          )
-          if (metadataParts.isNotEmpty()) {
-            Text(
-              text = metadataParts.joinToString(" · "),
-              style = DipeTheme.typography.monoMetadata,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = textAlign,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.align(Alignment.CenterVertically),
-            )
-          }
-        }
-      }
-    }
-
-    if (progressPercent != null || book.activeSessionId != null) {
-      Spacer(modifier = Modifier.height(if (hasKnownTotal) DipeSpacing.compact else DipeSpacing.xs))
-      if (hasKnownTotal) {
-        val progressParts =
-          buildList {
-            if (book.activeRereadNumber != null && book.activeRereadNumber > 1) {
-              add(stringResource(R.string.journey_reread_label, book.activeRereadNumber))
-            }
-            if (currentPage != null && book.totalPages != null) {
-              add(
-                stringResource(
-                  R.string.journey_page_of_total,
-                  LocaleManager.formatInteger(currentPage, language),
-                  LocaleManager.formatInteger(book.totalPages!!, language),
-                )
-              )
-            } else if (currentPage != null && currentPage > 0) {
-              add(
-                stringResource(
-                  R.string.journey_page_only,
-                  LocaleManager.formatInteger(currentPage, language),
-                )
-              )
-            }
-            add(LocaleManager.formatPercent(progressPercent ?: 0f, language))
-          }
-
-        Column(
-          modifier =
-            (if (isLandscape) Modifier.fillMaxWidth() else Modifier.widthIn(max = 264.dp).fillMaxWidth())
-              .then(progressModifier),
-          horizontalAlignment = columnAlignment,
-          verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-        ) {
-          EditorialProgressBar(progressPercent = progressPercent ?: 0f, height = 3.dp)
-          Text(
-            text = progressParts.joinToString(" · "),
-            style = DipeTheme.typography.monoMetadata,
-            color = MaterialTheme.colorScheme.secondary,
-            textAlign = textAlign,
-            modifier = Modifier.testTag("home_featured_progress_label"),
-          )
-        }
-      } else {
-        val safePage = (currentPage ?: book.primaryCopy?.currentPage ?: 0).coerceAtLeast(0)
-        val pageUnknownBase =
-          stringResource(
-            R.string.journey_page_total_unknown,
-            LocaleManager.formatInteger(safePage, language),
-          )
-        val pageUnknownLabel =
-          if (book.activeRereadNumber != null && book.activeRereadNumber > 1) {
-            "${stringResource(R.string.journey_reread_label, book.activeRereadNumber)} · $pageUnknownBase"
-          } else {
-            pageUnknownBase
-          }
-
-        FlowRow(
-          modifier =
-            (if (isLandscape) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp).fillMaxWidth())
-              .then(progressModifier),
-          horizontalArrangement =
-            Arrangement.spacedBy(
-              DipeSpacing.sm,
-              if (centered) Alignment.CenterHorizontally else Alignment.Start,
-            ),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          Text(
-            text = pageUnknownLabel,
-            style = DipeTheme.typography.monoMetadata,
-            color = MaterialTheme.colorScheme.secondary,
-            textAlign = textAlign,
-            modifier = Modifier.align(Alignment.CenterVertically).testTag("home_featured_progress_label"),
-          )
-          Box(
-            modifier =
-              Modifier.align(Alignment.CenterVertically)
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onDefineTotal)
-                .padding(horizontal = DipeSpacing.xs)
-                .testTag("home_define_total_link"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = stringResource(R.string.journey_define_total_action),
-              style = DipeTheme.typography.uiLabel.copy(textDecoration = TextDecoration.Underline),
-              color = MaterialTheme.colorScheme.secondary,
-            )
-          }
-        }
-      }
-    }
-
-    Spacer(
-      modifier =
-        Modifier.height(
-          when {
-            !hasKnownTotal -> DipeSpacing.xs
-            isLandscape -> DipeSpacing.md
-            else -> DipeSpacing.lg
-          }
-        )
+    Text(
+      text = book.title,
+      style = MaterialTheme.typography.displayMedium,
+      color = MaterialTheme.colorScheme.onBackground,
+      textAlign = textAlign,
+      maxLines = if (isLandscape) 2 else 3,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.fillMaxWidth(),
     )
 
+    Spacer(modifier = Modifier.height(DipeSpacing.xs))
+
     if (isLandscape) {
-      BoxWithConstraints(modifier = Modifier.fillMaxWidth().then(buttonsModifier)) {
-        val sideBySideButtons = maxWidth >= 320.dp
-        if (sideBySideButtons) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Button(
-              onClick = onOpenBook,
-              shape = CircleShape,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.secondary,
-                  contentColor = MaterialTheme.colorScheme.onSecondary,
-                ),
-              contentPadding = PaddingValues(horizontal = DipeSpacing.compact, vertical = DipeSpacing.compact),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) {
-              Text(
-                text = stringResource(R.string.home_open_book),
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-
-            OutlinedButton(
-              onClick = onUpdateProgress,
-              shape = CircleShape,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = Color.Transparent,
-                  contentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-              contentPadding = PaddingValues(horizontal = DipeSpacing.compact, vertical = DipeSpacing.compact),
-              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("home_update_progress_button"),
-            ) {
-              Text(
-                text = stringResource(R.string.journey_update_progress),
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-        } else {
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-          ) {
-            Button(
-              onClick = onOpenBook,
-              shape = CircleShape,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.secondary,
-                  contentColor = MaterialTheme.colorScheme.onSecondary,
-                ),
-              contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.compact),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-              Text(
-                text = stringResource(R.string.home_open_book),
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-              )
-            }
-
-            OutlinedButton(
-              onClick = onUpdateProgress,
-              shape = CircleShape,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              colors =
-                ButtonDefaults.outlinedButtonColors(
-                  containerColor = Color.Transparent,
-                  contentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-              contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.compact),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home_update_progress_button"),
-            ) {
-              Text(
-                text = stringResource(R.string.journey_update_progress),
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-              )
-            }
-          }
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+      ) {
+        Text(
+          text = book.author,
+          style = DipeTheme.typography.bookAuthor,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Start,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (metadataParts.isNotEmpty()) {
+          Text(
+            text = metadataParts.joinToString(" · "),
+            style = DipeTheme.typography.monoMetadata,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
     } else {
       FlowRow(
-        modifier = buttonsModifier,
         horizontalArrangement =
           Arrangement.spacedBy(
             DipeSpacing.compact,
             if (centered) Alignment.CenterHorizontally else Alignment.Start,
           ),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
       ) {
-        Button(
-          onClick = onOpenBook,
-          shape = CircleShape,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.secondary,
-              contentColor = MaterialTheme.colorScheme.onSecondary,
-            ),
-          contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.compact),
-          modifier = Modifier.heightIn(min = 48.dp),
-        ) {
+        Text(
+          text = book.author,
+          style = DipeTheme.typography.bookAuthor,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = textAlign,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        if (metadataParts.isNotEmpty()) {
           Text(
-            text = stringResource(R.string.home_open_book),
-            style = DipeTheme.typography.uiLabel,
+            text = metadataParts.joinToString(" · "),
+            style = DipeTheme.typography.monoMetadata,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = textAlign,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.CenterVertically),
           )
         }
+      }
+    }
+  }
+}
 
-        OutlinedButton(
-          onClick = onUpdateProgress,
-          shape = CircleShape,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          colors =
-            ButtonDefaults.outlinedButtonColors(
-              containerColor = Color.Transparent,
-              contentColor = MaterialTheme.colorScheme.onBackground,
-            ),
-          contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.compact),
-          modifier = Modifier.heightIn(min = 48.dp).testTag("home_update_progress_button"),
-        ) {
-          Text(
-            text = stringResource(R.string.journey_update_progress),
-            style = DipeTheme.typography.uiLabel,
-            maxLines = 1,
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FeaturedBookProgressBlock(
+  book: CatalogBook,
+  progressPercent: Float?,
+  currentPage: Int?,
+  language: AppLanguage,
+  centered: Boolean,
+  isLandscape: Boolean,
+  progressModifier: Modifier,
+  onUpdateProgress: () -> Unit,
+  onDefineTotal: () -> Unit,
+) {
+  if (progressPercent == null && book.activeSessionId == null) return
+
+  val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+  val columnAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
+  val hasKnownTotal = (book.totalPages ?: 0) > 0
+  val updateProgressActionLabel = stringResource(R.string.journey_update_progress)
+
+  Spacer(modifier = Modifier.height(if (hasKnownTotal) DipeSpacing.compact else DipeSpacing.xs))
+  if (hasKnownTotal) {
+    val progressParts =
+      buildList {
+        if (book.activeRereadNumber != null && book.activeRereadNumber > 1) {
+          add(stringResource(R.string.journey_reread_label, book.activeRereadNumber))
+        }
+        if (currentPage != null && book.totalPages != null) {
+          add(
+            stringResource(
+              R.string.journey_page_of_total,
+              LocaleManager.formatInteger(currentPage, language),
+              LocaleManager.formatInteger(book.totalPages!!, language),
+            )
+          )
+        } else if (currentPage != null && currentPage > 0) {
+          add(
+            stringResource(
+              R.string.journey_page_only,
+              LocaleManager.formatInteger(currentPage, language),
+            )
           )
         }
+        add(LocaleManager.formatPercent(progressPercent ?: 0f, language))
+      }
+
+    Column(
+      modifier =
+        (if (isLandscape) Modifier.fillMaxWidth() else Modifier.widthIn(max = 264.dp).fillMaxWidth())
+          .then(progressModifier)
+          .clip(RoundedCornerShape(10.dp))
+          .defaultMinSize(minHeight = 48.dp)
+          .clickable(
+            role = Role.Button,
+            onClickLabel = updateProgressActionLabel,
+            onClick = onUpdateProgress,
+          )
+          .padding(vertical = DipeSpacing.sm)
+          .testTag("home_featured_progress_trigger"),
+      horizontalAlignment = columnAlignment,
+      verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+    ) {
+      EditorialProgressBar(
+        progressPercent = progressPercent ?: 0f,
+        height = 3.dp,
+        modifier = Modifier.testTag("home_featured_progress_bar"),
+      )
+      Text(
+        text = progressParts.joinToString(" · "),
+        style = DipeTheme.typography.monoMetadata,
+        color = MaterialTheme.colorScheme.secondary,
+        textAlign = textAlign,
+        modifier = Modifier.testTag("home_featured_progress_label"),
+      )
+    }
+  } else {
+    val safePage = (currentPage ?: book.primaryCopy?.currentPage ?: 0).coerceAtLeast(0)
+    val pageUnknownBase =
+      stringResource(
+        R.string.journey_page_total_unknown,
+        LocaleManager.formatInteger(safePage, language),
+      )
+    val pageUnknownLabel =
+      if (book.activeRereadNumber != null && book.activeRereadNumber > 1) {
+        "${stringResource(R.string.journey_reread_label, book.activeRereadNumber)} · $pageUnknownBase"
+      } else {
+        pageUnknownBase
+      }
+
+    FlowRow(
+      modifier =
+        (if (isLandscape) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp).fillMaxWidth())
+          .then(progressModifier),
+      horizontalArrangement =
+        Arrangement.spacedBy(
+          DipeSpacing.sm,
+          if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        ),
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.align(Alignment.CenterVertically)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+              role = Role.Button,
+              onClickLabel = updateProgressActionLabel,
+              onClick = onUpdateProgress,
+            )
+            .padding(horizontal = DipeSpacing.xs)
+            .testTag("home_featured_progress_trigger"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = pageUnknownLabel,
+          style = DipeTheme.typography.monoMetadata,
+          color = MaterialTheme.colorScheme.secondary,
+          textAlign = textAlign,
+          modifier = Modifier.testTag("home_featured_progress_label"),
+        )
+      }
+      Box(
+        modifier =
+          Modifier.align(Alignment.CenterVertically)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(CircleShape)
+            .clickable(
+              role = Role.Button,
+              onClick = onDefineTotal,
+            )
+            .padding(horizontal = DipeSpacing.xs)
+            .testTag("home_define_total_link"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = stringResource(R.string.journey_define_total_action),
+          style = DipeTheme.typography.uiLabel.copy(textDecoration = TextDecoration.Underline),
+          color = MaterialTheme.colorScheme.secondary,
+        )
       }
     }
   }
