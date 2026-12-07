@@ -183,7 +183,7 @@ val LocalDipeTypography =
 
 fun displayFontFamilyFor(preset: TypographyPreset): FontFamily =
   when (preset) {
-    TypographyPreset.CLASSIC_EDITORIAL -> PlayfairDisplayFontFamily
+    TypographyPreset.CLASSIC_EDITORIAL -> LibronFontFamily
     TypographyPreset.LITERARY_PRESS -> CormorantGaramondFontFamily
     TypographyPreset.MODERN_ARCHIVE -> LoraFontFamily
   }
@@ -198,6 +198,7 @@ fun bodyFontFamilyFor(preset: TypographyPreset): FontFamily =
 fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypographyExtensions> {
   val displayFamily = displayFontFamilyFor(preset)
   val bodyFamily = bodyFontFamilyFor(preset)
+  val isLibronDisplay = displayFamily == LibronFontFamily
 
   val typography =
     Typography(
@@ -207,7 +208,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontWeight = FontWeight.Normal,
           fontSize = 34.sp,
           lineHeight = 40.sp,
-          letterSpacing = (-0.5).sp,
+          letterSpacing = if (isLibronDisplay) (-0.45).sp else (-0.5).sp,
         ),
       displayMedium =
         TextStyle(
@@ -345,7 +346,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontWeight = FontWeight.Normal,
           fontSize = 34.sp,
           lineHeight = 40.sp,
-          letterSpacing = (-0.6).sp,
+          letterSpacing = if (isLibronDisplay) (-0.45).sp else (-0.6).sp,
         ),
       navBarLabel =
         TextStyle(
@@ -409,7 +410,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontWeight = FontWeight.Normal,
           fontSize = 16.sp,
           lineHeight = 21.sp,
-          letterSpacing = (-0.1).sp,
+          letterSpacing = if (isLibronDisplay) (-0.05).sp else (-0.1).sp,
         ),
       bookListTitle =
         TextStyle(
@@ -422,10 +423,11 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
       bookAuthor =
         TextStyle(
           fontFamily = displayFamily,
-          fontWeight = FontWeight.Medium,
+          fontWeight = if (isLibronDisplay) FontWeight.Normal else FontWeight.Medium,
+          fontStyle = if (isLibronDisplay) FontStyle.Italic else FontStyle.Normal,
           fontSize = 13.5.sp,
           lineHeight = 18.sp,
-          letterSpacing = 0.05.sp,
+          letterSpacing = if (isLibronDisplay) 0.1.sp else 0.05.sp,
         ),
       monoMetadata =
         TextStyle(
@@ -451,7 +453,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontWeight = FontWeight.Normal,
           fontSize = 44.sp,
           lineHeight = 48.sp,
-          letterSpacing = (-0.8).sp,
+          letterSpacing = if (isLibronDisplay) (-0.5).sp else (-0.8).sp,
           fontFeatureSettings = "tnum",
         ),
       metricHeroNumber =
@@ -460,7 +462,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
           fontWeight = FontWeight.Normal,
           fontSize = 36.sp,
           lineHeight = 40.sp,
-          letterSpacing = (-0.6).sp,
+          letterSpacing = if (isLibronDisplay) (-0.4).sp else (-0.6).sp,
           fontFeatureSettings = "tnum",
         ),
       metricRowValue =
@@ -477,7 +479,7 @@ fun buildTypographyBundle(preset: TypographyPreset): Pair<Typography, DipeTypogr
       bookCoverMonogram =
         TextStyle(
           fontFamily = displayFamily,
-          fontWeight = FontWeight.Medium,
+          fontWeight = if (isLibronDisplay) FontWeight.Bold else FontWeight.Medium,
           fontSize = 16.sp,
           lineHeight = 20.sp,
           letterSpacing = 0.5.sp,

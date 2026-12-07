@@ -46,10 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
@@ -177,7 +180,7 @@ fun DiaryScreen(
                     Spacer(modifier = Modifier.width(DipeSpacing.xs))
                     Text(
                       text = stringResource(R.string.diary_new_entry),
-                      style = MaterialTheme.typography.labelLarge,
+                      style = DipeTheme.typography.uiLabel,
                       maxLines = 1,
                     )
                   }
@@ -197,9 +200,15 @@ fun DiaryScreen(
                   maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
+                val authorSpan = DipeTheme.typography.bookAuthor.toSpanStyle()
+                val countSpan = DipeTheme.typography.uiBody.toSpanStyle()
                 Text(
-                  text = "${book.author} · $countLabel",
-                  style = MaterialTheme.typography.bodyMedium,
+                  text =
+                    buildAnnotatedString {
+                      withStyle(authorSpan) { append(book.author) }
+                      withStyle(countSpan) { append(" · $countLabel") }
+                    },
+                  style = DipeTheme.typography.uiBody,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -254,7 +263,7 @@ fun DiaryScreen(
         text = {
           Text(
             text = stringResource(R.string.diary_delete_confirm_message),
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.uiBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         },
@@ -269,6 +278,7 @@ fun DiaryScreen(
           ) {
             Text(
               text = stringResource(R.string.diary_delete_confirm_action),
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.error,
             )
           }
@@ -279,7 +289,10 @@ fun DiaryScreen(
             modifier =
               Modifier.minimumInteractiveComponentSize().testTag("diary_delete_cancel_button"),
           ) {
-            Text(stringResource(R.string.book_cancel_action))
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
         },
         modifier = Modifier.testTag("diary_delete_confirm_dialog"),

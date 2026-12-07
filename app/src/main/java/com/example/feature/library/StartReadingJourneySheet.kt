@@ -32,8 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.copyMediaTypeLabel
 import com.example.core.designsystem.components.editionFormatLabel
@@ -90,7 +92,7 @@ fun StartReadingJourneySheet(
       if (allOptions.isNotEmpty()) {
         Text(
           text = stringResource(R.string.start_journey_choose_copy),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -137,12 +139,12 @@ fun StartReadingJourneySheet(
                 ) {
                   Text(
                     text = copyTitle,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                   Text(
                     text = "$editionSummary · $copyMeta",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
@@ -155,7 +157,13 @@ fun StartReadingJourneySheet(
       OutlinedTextField(
         value = noteText,
         onValueChange = { noteText = it },
-        label = { Text(stringResource(R.string.copy_field_note)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.copy_field_note),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         maxLines = 2,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -171,7 +179,10 @@ fun StartReadingJourneySheet(
           modifier =
             Modifier.minimumInteractiveComponentSize().testTag("start_journey_cancel_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
         Spacer(modifier = Modifier.width(DipeSpacing.sm))
         Button(
@@ -186,7 +197,10 @@ fun StartReadingJourneySheet(
           modifier =
             Modifier.minimumInteractiveComponentSize().testTag("start_journey_confirm_button"),
         ) {
-          Text(stringResource(R.string.start_journey_action))
+          Text(
+            text = stringResource(R.string.start_journey_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 

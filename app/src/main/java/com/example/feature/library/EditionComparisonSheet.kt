@@ -24,8 +24,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.EditorialSurfaceCard
@@ -70,7 +72,10 @@ fun EditionComparisonSheet(
           onClick = requestDismiss,
           modifier = Modifier.minimumInteractiveComponentSize().testTag("compare_close_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 
@@ -107,7 +112,7 @@ fun EditionComparisonSheet(
 
               Text(
                 text = edition.publisherOrNote?.takeIf { it.isNotBlank() } ?: unspecified,
-                style = MaterialTheme.typography.titleSmall,
+                style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -173,7 +178,7 @@ private fun ComparisonFieldRow(
     )
     Text(
       text = value,
-      style = MaterialTheme.typography.bodySmall,
+      style = DipeTheme.typography.uiBodySmall,
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,

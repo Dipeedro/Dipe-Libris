@@ -35,11 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
@@ -229,7 +232,7 @@ internal fun BookDetailHeroSection(
           ) {
             Text(
               text = stringResource(R.string.book_detail_edit_edition),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
             )
           }
           if (!focusedEdition.isPrimary && editions.size > 1) {
@@ -241,7 +244,7 @@ internal fun BookDetailHeroSection(
             ) {
               Text(
                 text = stringResource(R.string.book_detail_set_primary_edition),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
               )
             }
           }
@@ -260,7 +263,7 @@ internal fun BookDetailHeroSection(
           Spacer(modifier = Modifier.width(4.dp))
           Text(
             text = stringResource(R.string.book_detail_add_edition),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
           )
         }
         if (editions.size >= 2) {
@@ -278,7 +281,7 @@ internal fun BookDetailHeroSection(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = stringResource(R.string.book_detail_compare_editions),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
             )
           }
         }
@@ -297,7 +300,12 @@ internal fun BookDetailHeroSection(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = sub,
-          style = MaterialTheme.typography.titleMedium,
+          style =
+            DipeTheme.typography.bookListTitle.copy(
+              fontStyle = FontStyle.Italic,
+              fontSize = 16.sp,
+              lineHeight = 22.sp,
+            ),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = horizontalPadding),
@@ -307,7 +315,7 @@ internal fun BookDetailHeroSection(
         Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = stringResource(R.string.book_detail_original_title, orig),
-          style = MaterialTheme.typography.bodySmall,
+          style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
           modifier =
@@ -318,7 +326,7 @@ internal fun BookDetailHeroSection(
       Spacer(modifier = Modifier.height(DipeSpacing.xs))
       Text(
         text = work.author,
-        style = MaterialTheme.typography.titleMedium,
+        style = DipeTheme.typography.bookAuthor.copy(fontSize = 15.sp, lineHeight = 20.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = horizontalPadding),
@@ -373,7 +381,7 @@ internal fun BookDetailHeroSection(
         ) {
           Text(
             text = stringResource(R.string.book_detail_delete_edition),
-            style = MaterialTheme.typography.labelMedium,
+            style = DipeTheme.typography.uiLabelMedium,
             color = MaterialTheme.colorScheme.error,
           )
         }
@@ -397,7 +405,7 @@ internal fun BookDetailHeroSection(
           text =
             if (isCheckingUpdates) "…"
             else stringResource(R.string.detail_check_updates),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
         )
       }
     }

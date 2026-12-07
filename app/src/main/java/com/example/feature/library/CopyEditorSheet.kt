@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.components.copyConditionLabel
 import com.example.core.designsystem.components.copyMediaTypeLabel
 import com.example.core.designsystem.components.copyOriginLabel
@@ -145,7 +146,7 @@ fun CopyEditorSheet(
       Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
         Text(
           text = stringResource(R.string.book_field_copy_type),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -154,7 +155,12 @@ fun CopyEditorSheet(
             FilterChip(
               selected = selected,
               onClick = { mediaType = option },
-              label = { Text(copyMediaTypeLabel(option)) },
+              label = {
+                Text(
+                  text = copyMediaTypeLabel(option),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               shape = CircleShape,
               colors = chipColors,
               border =
@@ -173,7 +179,13 @@ fun CopyEditorSheet(
       OutlinedTextField(
         value = label,
         onValueChange = { label = it },
-        label = { Text(stringResource(R.string.book_field_copy_label)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_copy_label),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -183,7 +195,13 @@ fun CopyEditorSheet(
       OutlinedTextField(
         value = location,
         onValueChange = { location = it },
-        label = { Text(stringResource(R.string.book_field_copy_location)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_copy_location),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -193,7 +211,13 @@ fun CopyEditorSheet(
       OutlinedTextField(
         value = physicalFormat,
         onValueChange = { physicalFormat = it },
-        label = { Text(stringResource(R.string.book_field_format)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_format),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -203,7 +227,13 @@ fun CopyEditorSheet(
       OutlinedTextField(
         value = personalNote,
         onValueChange = { personalNote = it },
-        label = { Text(stringResource(R.string.copy_field_note)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.copy_field_note),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         maxLines = 3,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -214,13 +244,16 @@ fun CopyEditorSheet(
         onClick = { showCollectorExtras = !showCollectorExtras },
         modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_collector_toggle"),
       ) {
-        Text(stringResource(R.string.review_copy_collector_toggle))
+        Text(
+          text = stringResource(R.string.review_copy_collector_toggle),
+          style = DipeTheme.typography.uiLabel,
+        )
       }
 
       if (showCollectorExtras) {
         Text(
           text = stringResource(R.string.review_copy_condition),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         androidx.compose.foundation.layout.FlowRow(
@@ -232,7 +265,12 @@ fun CopyEditorSheet(
             FilterChip(
               selected = selected,
               onClick = { condition = if (selected) null else cond },
-              label = { Text(copyConditionLabel(cond)) },
+              label = {
+                Text(
+                  text = copyConditionLabel(cond),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               shape = CircleShape,
               colors = chipColors,
             )
@@ -240,7 +278,7 @@ fun CopyEditorSheet(
         }
         Text(
           text = stringResource(R.string.review_copy_origin),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         androidx.compose.foundation.layout.FlowRow(
@@ -252,7 +290,12 @@ fun CopyEditorSheet(
             FilterChip(
               selected = selected,
               onClick = { acquisitionOrigin = if (selected) null else orig },
-              label = { Text(copyOriginLabel(orig)) },
+              label = {
+                Text(
+                  text = copyOriginLabel(orig),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               shape = CircleShape,
               colors = chipColors,
             )
@@ -265,7 +308,13 @@ fun CopyEditorSheet(
           OutlinedTextField(
             value = priceText,
             onValueChange = { priceText = it },
-            label = { Text(stringResource(R.string.review_copy_price)) },
+            textStyle = DipeTheme.typography.uiBody,
+            label = {
+              Text(
+                text = stringResource(R.string.review_copy_price),
+                style = DipeTheme.typography.uiBodySmall,
+              )
+            },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             colors = textFieldColors,
@@ -274,7 +323,13 @@ fun CopyEditorSheet(
           OutlinedTextField(
             value = customCopyCode,
             onValueChange = { customCopyCode = it },
-            label = { Text(stringResource(R.string.review_copy_code)) },
+            textStyle = DipeTheme.typography.uiBody,
+            label = {
+              Text(
+                text = stringResource(R.string.review_copy_code),
+                style = DipeTheme.typography.uiBodySmall,
+              )
+            },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             colors = textFieldColors,
@@ -291,7 +346,7 @@ fun CopyEditorSheet(
         ) {
           Text(
             text = stringResource(R.string.copy_field_active_toggle),
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.uiBody,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
           )
@@ -322,6 +377,7 @@ fun CopyEditorSheet(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = stringResource(R.string.copy_delete_action),
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.error,
             )
           }
@@ -334,7 +390,10 @@ fun CopyEditorSheet(
             onClick = requestDismiss,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_cancel_button"),
           ) {
-            Text(stringResource(R.string.book_cancel_action))
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
           Spacer(modifier = Modifier.width(DipeSpacing.sm))
           Button(
@@ -366,7 +425,10 @@ fun CopyEditorSheet(
             contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_save_button"),
           ) {
-            Text(stringResource(R.string.book_save_action))
+            Text(
+              text = stringResource(R.string.book_save_action),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
         }
       }
@@ -389,7 +451,7 @@ fun CopyEditorSheet(
       text = {
         Text(
           text = stringResource(R.string.copy_delete_confirm_message),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
@@ -404,6 +466,7 @@ fun CopyEditorSheet(
         ) {
           Text(
             text = stringResource(R.string.book_delete_confirm_action),
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.error,
           )
         }
@@ -413,7 +476,10 @@ fun CopyEditorSheet(
           onClick = { showDeleteConfirmation = false },
           modifier = Modifier.minimumInteractiveComponentSize(),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       },
     )

@@ -26,8 +26,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.suggestionFieldLabel
@@ -76,7 +78,7 @@ fun MetadataSuggestionsSheet(
               ) {
                 Text(
                   text = suggestionFieldLabel(suggestion.fieldName),
-                  style = MaterialTheme.typography.titleMedium,
+                  style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                   color = MaterialTheme.colorScheme.onSurface,
                 )
                 Surface(
@@ -94,7 +96,7 @@ fun MetadataSuggestionsSheet(
 
               Text(
                 text = suggestionReasonLabel(suggestion.reason),
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.secondary,
               )
 
@@ -104,7 +106,7 @@ fun MetadataSuggestionsSheet(
                     suggestion.currentValue?.takeIf { it.isNotBlank() }
                       ?: stringResource(R.string.suggestions_empty)
                   }",
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -112,7 +114,7 @@ fun MetadataSuggestionsSheet(
 
               Text(
                 text = "${stringResource(R.string.suggestions_found_label)}: ${suggestion.suggestedValue}",
-                style = MaterialTheme.typography.bodyMedium,
+                style = DipeTheme.typography.uiBody,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
@@ -128,7 +130,10 @@ fun MetadataSuggestionsSheet(
                   shape = CircleShape,
                   modifier = Modifier.testTag("suggestion_reject_${suggestion.id}"),
                 ) {
-                  Text(stringResource(R.string.suggestions_reject))
+                  Text(
+                    text = stringResource(R.string.suggestions_reject),
+                    style = DipeTheme.typography.uiLabel,
+                  )
                 }
                 Spacer(modifier = Modifier.width(DipeSpacing.sm))
                 Button(
@@ -141,7 +146,10 @@ fun MetadataSuggestionsSheet(
                     ),
                   modifier = Modifier.testTag("suggestion_accept_${suggestion.id}"),
                 ) {
-                  Text(stringResource(R.string.suggestions_accept))
+                  Text(
+                    text = stringResource(R.string.suggestions_accept),
+                    style = DipeTheme.typography.uiLabel,
+                  )
                 }
               }
             }

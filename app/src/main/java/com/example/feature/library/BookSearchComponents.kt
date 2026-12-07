@@ -251,7 +251,6 @@ internal fun SearchLocalMatchCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val displayFontFamily = LocalDipeTypography.current.displayFontFamily
   val displayTitle = remember(book.title) { formatEditorialDisplayTitle(book.title) }
 
   EditorialSurfaceCard(
@@ -279,27 +278,14 @@ internal fun SearchLocalMatchCard(
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = displayTitle,
-          style =
-            TextStyle(
-              fontFamily = displayFontFamily,
-              fontWeight = FontWeight.Medium,
-              fontSize = 15.5.sp,
-              lineHeight = 20.sp,
-              letterSpacing = (-0.1).sp,
-            ),
+          style = DipeTheme.typography.bookCardTitle.copy(fontSize = 15.5.sp, lineHeight = 20.sp),
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
         Text(
           text = book.author,
-          style =
-            TextStyle(
-              fontFamily = InterFontFamily,
-              fontWeight = FontWeight.Normal,
-              fontSize = 12.5.sp,
-              lineHeight = 17.sp,
-            ),
+          style = DipeTheme.typography.bookAuthor.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -376,7 +362,6 @@ internal fun SearchWorkHeaderItem(
     }
 
   val motion = DipeTheme.motion
-  val displayFontFamily = LocalDipeTypography.current.displayFontFamily
   val closedMetaStyle =
     TextStyle(
       fontFamily = InterFontFamily,
@@ -480,14 +465,7 @@ internal fun SearchWorkHeaderItem(
           Column(modifier = Modifier.fillMaxWidth()) {
             Text(
               text = displayTitle,
-              style =
-                TextStyle(
-                  fontFamily = displayFontFamily,
-                  fontWeight = FontWeight.Medium,
-                  fontSize = 17.sp,
-                  lineHeight = 22.sp,
-                  letterSpacing = (-0.15).sp,
-                ),
+              style = DipeTheme.typography.bookListTitle,
               color = MaterialTheme.colorScheme.onSurface,
               maxLines = 3,
               overflow = TextOverflow.Ellipsis,
@@ -497,13 +475,7 @@ internal fun SearchWorkHeaderItem(
               Spacer(modifier = Modifier.height(3.dp))
               Text(
                 text = closedAuthorText,
-                style =
-                  TextStyle(
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 13.sp,
-                    lineHeight = 17.5.sp,
-                  ),
+                style = DipeTheme.typography.bookAuthor.copy(fontSize = 13.sp, lineHeight = 17.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1766,7 +1738,12 @@ internal fun DuplicateResolutionDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.duplicate_exact_title)) },
+        title = {
+          Text(
+            text = stringResource(R.string.duplicate_exact_title),
+            style = MaterialTheme.typography.headlineSmall,
+          )
+        },
         text = {
           Text(
             text =
@@ -1775,7 +1752,8 @@ internal fun DuplicateResolutionDialog(
                 assessment.existingTitle,
                 assessment.matchedIsbn,
                 assessment.existingCopiesCount,
-              )
+              ),
+            style = DipeTheme.typography.uiBody,
           )
         },
         confirmButton = {
@@ -1786,7 +1764,10 @@ internal fun DuplicateResolutionDialog(
               },
               modifier = Modifier.fillMaxWidth().testTag("duplicate_add_copy_button"),
             ) {
-              Text(stringResource(R.string.duplicate_add_copy_action))
+              Text(
+                text = stringResource(R.string.duplicate_add_copy_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
             OutlinedButton(
               onClick = {
@@ -1795,12 +1776,20 @@ internal fun DuplicateResolutionDialog(
               },
               modifier = Modifier.fillMaxWidth().testTag("duplicate_open_existing_button"),
             ) {
-              Text(stringResource(R.string.duplicate_open_existing_action))
+              Text(
+                text = stringResource(R.string.duplicate_open_existing_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
           }
         },
         dismissButton = {
-          TextButton(onClick = onDismiss) { Text(stringResource(R.string.book_cancel_action)) }
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
         },
       )
     }
@@ -1810,7 +1799,12 @@ internal fun DuplicateResolutionDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.duplicate_same_work_title)) },
+        title = {
+          Text(
+            text = stringResource(R.string.duplicate_same_work_title),
+            style = MaterialTheme.typography.headlineSmall,
+          )
+        },
         text = {
           Text(
             text =
@@ -1818,7 +1812,8 @@ internal fun DuplicateResolutionDialog(
                 R.string.duplicate_same_work_body,
                 assessment.existingTitle,
                 assessment.existingAuthor,
-              )
+              ),
+            style = DipeTheme.typography.uiBody,
           )
         },
         confirmButton = {
@@ -1827,7 +1822,10 @@ internal fun DuplicateResolutionDialog(
               onClick = { onAddEdition(candidate, assessment.existingWorkId) },
               modifier = Modifier.fillMaxWidth().testTag("duplicate_add_edition_button"),
             ) {
-              Text(stringResource(R.string.duplicate_add_edition_action))
+              Text(
+                text = stringResource(R.string.duplicate_add_edition_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
             OutlinedButton(
               onClick = {
@@ -1836,18 +1834,29 @@ internal fun DuplicateResolutionDialog(
               },
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Text(stringResource(R.string.duplicate_open_existing_action))
+              Text(
+                text = stringResource(R.string.duplicate_open_existing_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
             TextButton(
               onClick = { onSaveSeparately(candidate) },
               modifier = Modifier.fillMaxWidth().testTag("duplicate_save_separately_button"),
             ) {
-              Text(stringResource(R.string.duplicate_save_as_new_work))
+              Text(
+                text = stringResource(R.string.duplicate_save_as_new_work),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
           }
         },
         dismissButton = {
-          TextButton(onClick = onDismiss) { Text(stringResource(R.string.book_cancel_action)) }
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
         },
       )
     }
@@ -1857,16 +1866,27 @@ internal fun DuplicateResolutionDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.duplicate_uncertain_title)) },
+        title = {
+          Text(
+            text = stringResource(R.string.duplicate_uncertain_title),
+            style = MaterialTheme.typography.headlineSmall,
+          )
+        },
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
-            Text(stringResource(R.string.duplicate_uncertain_body))
+            Text(
+              text = stringResource(R.string.duplicate_uncertain_body),
+              style = DipeTheme.typography.uiBody,
+            )
             assessment.candidates.take(3).forEach { similar ->
               TextButton(
                 onClick = { onAddEdition(candidate, similar.work.id) },
                 modifier = Modifier.fillMaxWidth(),
               ) {
-                Text("${similar.title} — ${similar.author}")
+                Text(
+                  text = "${similar.title} — ${similar.author}",
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             }
           }
@@ -1876,11 +1896,19 @@ internal fun DuplicateResolutionDialog(
             onClick = { onSaveSeparately(candidate) },
             modifier = Modifier.testTag("duplicate_confirm_new_work_button"),
           ) {
-            Text(stringResource(R.string.duplicate_save_as_new_work))
+            Text(
+              text = stringResource(R.string.duplicate_save_as_new_work),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
         },
         dismissButton = {
-          TextButton(onClick = onDismiss) { Text(stringResource(R.string.book_cancel_action)) }
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
         },
       )
     }

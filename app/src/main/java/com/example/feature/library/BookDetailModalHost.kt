@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.model.BookDetailAggregate
 import com.example.core.model.Edition
@@ -211,7 +212,7 @@ internal fun BookDetailModalHost(
       text = {
         Text(
           text = stringResource(R.string.book_detail_delete_edition_confirm_message),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
@@ -227,6 +228,7 @@ internal fun BookDetailModalHost(
         ) {
           Text(
             text = stringResource(R.string.book_delete_confirm_action),
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.error,
           )
         }
@@ -236,7 +238,10 @@ internal fun BookDetailModalHost(
           onClick = { modalState.editionPendingDelete = null },
           modifier = Modifier.minimumInteractiveComponentSize(),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       },
     )
@@ -256,7 +261,7 @@ internal fun BookDetailModalHost(
       text = {
         Text(
           text = stringResource(R.string.book_delete_confirm_message),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
@@ -271,6 +276,7 @@ internal fun BookDetailModalHost(
         ) {
           Text(
             text = stringResource(R.string.book_delete_confirm_action),
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.error,
           )
         }
@@ -281,7 +287,10 @@ internal fun BookDetailModalHost(
           modifier =
             Modifier.minimumInteractiveComponentSize().testTag("book_delete_cancel_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       },
       modifier = Modifier.testTag("book_delete_confirm_dialog"),

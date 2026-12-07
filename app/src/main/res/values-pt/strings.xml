@@ -300,7 +300,7 @@
     <string name="settings_theme_sepia">Sépia</string>
     <string name="settings_section_typography">Tipografia</string>
     <string name="settings_typo_classic">Clássico Editorial</string>
-    <string name="settings_typo_classic_desc">Playfair Display + Inter + JetBrains Mono</string>
+    <string name="settings_typo_classic_desc">Libron + Inter + JetBrains Mono</string>
     <string name="settings_typo_literary">Imprensa Literária</string>
     <string name="settings_typo_literary_desc">Cormorant Garamond + Lora + JetBrains Mono</string>
     <string name="settings_typo_modern">Moderno</string>

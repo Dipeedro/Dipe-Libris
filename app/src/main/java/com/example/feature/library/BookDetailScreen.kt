@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialEmptyState
@@ -298,7 +299,7 @@ fun BookDetailScreen(
               item(key = "detail_no_notes", contentType = "empty_notes") {
                 Text(
                   text = stringResource(R.string.book_detail_no_notes),
-                  style = MaterialTheme.typography.bodyMedium,
+                  style = DipeTheme.typography.uiBody,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
@@ -386,7 +387,7 @@ private fun BookDetailLoadingContent(
           CircularProgressIndicator(strokeWidth = 2.dp)
           Text(
             text = stringResource(R.string.book_detail_loading),
-            style = MaterialTheme.typography.bodyMedium,
+            style = DipeTheme.typography.uiBody,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }

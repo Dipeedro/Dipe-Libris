@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.model.TypographyPreset
 
@@ -73,7 +74,7 @@ fun NewDiaryEntrySheet(
         )
         Text(
           text = bookTitle,
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.bookCardTitle,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -83,7 +84,13 @@ fun NewDiaryEntrySheet(
       OutlinedTextField(
         value = content,
         onValueChange = { content = it },
-        label = { Text(stringResource(R.string.diary_field_content)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.diary_field_content),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         minLines = 4,
         maxLines = 8,
         shape = MaterialTheme.shapes.medium,
@@ -101,7 +108,10 @@ fun NewDiaryEntrySheet(
           onClick = requestDismiss,
           modifier = Modifier.minimumInteractiveComponentSize().testTag("diary_cancel_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
         Spacer(modifier = Modifier.width(DipeSpacing.sm))
         Button(
@@ -120,7 +130,10 @@ fun NewDiaryEntrySheet(
           contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
           modifier = Modifier.minimumInteractiveComponentSize().testTag("diary_save_button"),
         ) {
-          Text(stringResource(R.string.diary_save_action))
+          Text(
+            text = stringResource(R.string.diary_save_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 
 @Composable
 fun EditProfileSheet(
@@ -70,7 +71,13 @@ fun EditProfileSheet(
       OutlinedTextField(
         value = name,
         onValueChange = { name = it },
-        label = { Text(stringResource(R.string.profile_field_name)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.profile_field_name),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -79,7 +86,13 @@ fun EditProfileSheet(
       OutlinedTextField(
         value = bio,
         onValueChange = { bio = it },
-        label = { Text(stringResource(R.string.profile_field_bio)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.profile_field_bio),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         minLines = 3,
         maxLines = 5,
         shape = MaterialTheme.shapes.medium,
@@ -94,7 +107,10 @@ fun EditProfileSheet(
           onClick = requestDismiss,
           modifier = Modifier.minimumInteractiveComponentSize(),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
         Spacer(modifier = Modifier.width(DipeSpacing.sm))
         Button(
@@ -108,7 +124,10 @@ fun EditProfileSheet(
           contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
           modifier = Modifier.minimumInteractiveComponentSize().testTag("profile_save_button"),
         ) {
-          Text(stringResource(R.string.profile_save_identity))
+          Text(
+            text = stringResource(R.string.profile_save_identity),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
       Spacer(modifier = Modifier.height(DipeSpacing.lg))

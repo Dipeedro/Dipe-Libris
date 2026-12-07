@@ -64,8 +64,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
@@ -178,7 +180,7 @@ fun BookReviewScreen(
             ) {
               Text(
                 text = stringResource(errorRes),
-                style = MaterialTheme.typography.bodyMedium,
+                style = DipeTheme.typography.uiBody,
                 color = MaterialTheme.colorScheme.onErrorContainer,
               )
             }
@@ -204,7 +206,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.title,
               onValueChange = viewModel::setTitle,
-              label = { Text(stringResource(R.string.book_field_title)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.book_field_title),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -213,7 +221,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.subtitle,
               onValueChange = viewModel::setSubtitle,
-              label = { Text(stringResource(R.string.review_field_subtitle)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.review_field_subtitle),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -222,7 +236,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.originalTitle,
               onValueChange = viewModel::setOriginalTitle,
-              label = { Text(stringResource(R.string.review_field_original_title)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.review_field_original_title),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -231,7 +251,7 @@ fun BookReviewScreen(
 
             Text(
               text = stringResource(R.string.review_contributors_label),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
@@ -254,7 +274,10 @@ fun BookReviewScreen(
             ) {
               Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(4.dp))
-              Text(stringResource(R.string.review_add_contributor))
+              Text(
+                text = stringResource(R.string.review_add_contributor),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
           }
         }
@@ -315,19 +338,25 @@ fun BookReviewScreen(
                     modifier = Modifier.size(16.dp),
                   )
                   Spacer(modifier = Modifier.width(DipeSpacing.xs))
-                  Text(stringResource(R.string.cover_pick_photo))
+                  Text(
+                    text = stringResource(R.string.cover_pick_photo),
+                    style = DipeTheme.typography.uiLabel,
+                  )
                 }
                 TextButton(
                   onClick = viewModel::chooseTypographicCover,
                   modifier =
                     Modifier.minimumInteractiveComponentSize().testTag("review_no_cover_button"),
                 ) {
-                  Text(stringResource(R.string.review_cover_no_photo))
+                  Text(
+                    text = stringResource(R.string.review_cover_no_photo),
+                    style = DipeTheme.typography.uiLabel,
+                  )
                 }
                 if (coverPickerError) {
                   Text(
                     text = stringResource(R.string.cover_picker_unavailable),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.error,
                   )
                 }
@@ -337,7 +366,7 @@ fun BookReviewScreen(
             if (uiState.coverCandidates.isNotEmpty()) {
               Text(
                 text = stringResource(R.string.review_cover_alternatives),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               LazyRow(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -410,7 +439,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.publisher,
               onValueChange = viewModel::setPublisher,
-              label = { Text(stringResource(R.string.review_field_publisher)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.review_field_publisher),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -419,7 +454,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.editionLabel,
               onValueChange = viewModel::setEditionLabel,
-              label = { Text(stringResource(R.string.review_field_edition_label)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.review_field_edition_label),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -432,7 +473,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.publicationYear,
                 onValueChange = viewModel::setPublicationYear,
-                label = { Text(stringResource(R.string.book_field_year)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_year),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.medium,
@@ -442,7 +489,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.totalPages,
                 onValueChange = viewModel::setTotalPages,
-                label = { Text(stringResource(R.string.book_field_pages)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_pages),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.medium,
@@ -457,7 +510,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.isbn13,
                 onValueChange = viewModel::setIsbn13,
-                label = { Text(stringResource(R.string.review_field_isbn13)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.review_field_isbn13),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -466,7 +525,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.isbn10,
                 onValueChange = viewModel::setIsbn10,
-                label = { Text(stringResource(R.string.review_field_isbn10)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.review_field_isbn10),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -476,7 +541,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.language,
               onValueChange = viewModel::setLanguage,
-              label = { Text(stringResource(R.string.book_field_language)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.book_field_language),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -489,7 +560,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.seriesName,
                 onValueChange = viewModel::setSeriesName,
-                label = { Text(stringResource(R.string.review_field_series)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.review_field_series),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -498,7 +575,13 @@ fun BookReviewScreen(
               OutlinedTextField(
                 value = uiState.seriesVolume,
                 onValueChange = viewModel::setSeriesVolume,
-                label = { Text(stringResource(R.string.review_field_volume)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.review_field_volume),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -507,7 +590,7 @@ fun BookReviewScreen(
             }
             Text(
               text = stringResource(R.string.book_field_format),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(
@@ -519,7 +602,12 @@ fun BookReviewScreen(
                 FilterChip(
                   selected = selected,
                   onClick = { viewModel.toggleFormat(format) },
-                  label = { Text(editionFormatLabel(format)) },
+                  label = {
+                    Text(
+                      text = editionFormatLabel(format),
+                      style = DipeTheme.typography.uiLabel,
+                    )
+                  },
                   shape = CircleShape,
                   colors = chipColors,
                   modifier = Modifier.testTag("review_format_${format.name.lowercase()}"),
@@ -545,7 +633,7 @@ fun BookReviewScreen(
           ) {
             Text(
               text = stringResource(R.string.review_genre_primary_label),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(
@@ -570,7 +658,10 @@ fun BookReviewScreen(
                           modifier = Modifier.size(14.dp),
                         )
                       }
-                      Text(genre.localizedName(language))
+                      Text(
+                        text = genre.localizedName(language),
+                        style = DipeTheme.typography.uiLabel,
+                      )
                     }
                   },
                   shape = CircleShape,
@@ -585,19 +676,22 @@ fun BookReviewScreen(
                 modifier =
                   Modifier.minimumInteractiveComponentSize().testTag("review_create_genre_button"),
               ) {
-                Text(stringResource(R.string.review_genre_create_new))
+                Text(
+                  text = stringResource(R.string.review_genre_create_new),
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             }
 
             if (uiState.secondaryCategories.isNotEmpty()) {
               Text(
                 text = stringResource(R.string.review_categories_secondary),
-                style = MaterialTheme.typography.labelMedium,
+                style = DipeTheme.typography.uiLabelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Text(
                 text = uiState.secondaryCategories.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
@@ -652,10 +746,12 @@ fun BookReviewScreen(
                       .testTag("review_synopsis_alternatives_button"),
                 ) {
                   Text(
-                    stringResource(
-                      R.string.review_synopsis_alternatives,
-                      uiState.synopsisCandidates.size,
-                    )
+                    text =
+                      stringResource(
+                        R.string.review_synopsis_alternatives,
+                        uiState.synopsisCandidates.size,
+                      ),
+                    style = DipeTheme.typography.uiLabel,
                   )
                 }
               }
@@ -664,7 +760,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.synopsis,
               onValueChange = viewModel::setSynopsis,
-              label = { Text(stringResource(R.string.review_synopsis_label)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.review_synopsis_label),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               minLines = 3,
               maxLines = 8,
               shape = MaterialTheme.shapes.medium,
@@ -692,7 +794,7 @@ fun BookReviewScreen(
           ) {
             Text(
               text = stringResource(R.string.book_field_copy_type),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -701,7 +803,12 @@ fun BookReviewScreen(
                 FilterChip(
                   selected = selected,
                   onClick = { viewModel.setCopyMediaType(mediaType) },
-                  label = { Text(copyMediaTypeLabel(mediaType)) },
+                  label = {
+                    Text(
+                      text = copyMediaTypeLabel(mediaType),
+                      style = DipeTheme.typography.uiLabel,
+                    )
+                  },
                   shape = CircleShape,
                   colors = chipColors,
                   modifier = Modifier.testTag("review_copy_media_${mediaType.name.lowercase()}"),
@@ -712,7 +819,7 @@ fun BookReviewScreen(
             if (uiState.mode != BookReviewMode.ADD_COPY_TO_EDITION && uiState.mode != BookReviewMode.ADD_EDITION_TO_WORK) {
               Text(
                 text = stringResource(R.string.book_field_status),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               FlowRow(
@@ -724,7 +831,12 @@ fun BookReviewScreen(
                   FilterChip(
                     selected = selected,
                     onClick = { viewModel.setReadingStatus(status) },
-                    label = { Text(readingStatusLabel(status)) },
+                    label = {
+                      Text(
+                        text = readingStatusLabel(status),
+                        style = DipeTheme.typography.uiLabel,
+                      )
+                    },
                     shape = CircleShape,
                     colors = chipColors,
                     modifier = Modifier.testTag("review_status_${status.name.lowercase()}"),
@@ -736,7 +848,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.copyLabel,
               onValueChange = viewModel::setCopyLabel,
-              label = { Text(stringResource(R.string.book_field_copy_label)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.book_field_copy_label),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -745,7 +863,13 @@ fun BookReviewScreen(
             OutlinedTextField(
               value = uiState.copyLocation,
               onValueChange = viewModel::setCopyLocation,
-              label = { Text(stringResource(R.string.book_field_copy_location)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.book_field_copy_location),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -766,7 +890,10 @@ fun BookReviewScreen(
                 contentDescription = null,
               )
               Spacer(modifier = Modifier.width(4.dp))
-              Text(stringResource(R.string.review_copy_collector_toggle))
+              Text(
+                text = stringResource(R.string.review_copy_collector_toggle),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
 
             AnimatedVisibility(visible = uiState.collectorDetailsExpanded) {
@@ -776,7 +903,7 @@ fun BookReviewScreen(
               ) {
                 Text(
                   text = stringResource(R.string.review_copy_condition),
-                  style = MaterialTheme.typography.labelLarge,
+                  style = DipeTheme.typography.uiLabel,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(
@@ -788,7 +915,12 @@ fun BookReviewScreen(
                     FilterChip(
                       selected = selected,
                       onClick = { viewModel.toggleCopyCondition(cond) },
-                      label = { Text(copyConditionLabel(cond)) },
+                      label = {
+                        Text(
+                          text = copyConditionLabel(cond),
+                          style = DipeTheme.typography.uiLabel,
+                        )
+                      },
                       shape = CircleShape,
                       colors = chipColors,
                     )
@@ -797,7 +929,7 @@ fun BookReviewScreen(
 
                 Text(
                   text = stringResource(R.string.review_copy_origin),
-                  style = MaterialTheme.typography.labelLarge,
+                  style = DipeTheme.typography.uiLabel,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(
@@ -809,7 +941,12 @@ fun BookReviewScreen(
                     FilterChip(
                       selected = selected,
                       onClick = { viewModel.toggleCopyOrigin(origin) },
-                      label = { Text(copyOriginLabel(origin)) },
+                      label = {
+                        Text(
+                          text = copyOriginLabel(origin),
+                          style = DipeTheme.typography.uiLabel,
+                        )
+                      },
                       shape = CircleShape,
                       colors = chipColors,
                     )
@@ -823,7 +960,13 @@ fun BookReviewScreen(
                   OutlinedTextField(
                     value = uiState.copyPriceText,
                     onValueChange = viewModel::setCopyPriceText,
-                    label = { Text(stringResource(R.string.review_copy_price)) },
+                    textStyle = DipeTheme.typography.uiBody,
+                    label = {
+                      Text(
+                        text = stringResource(R.string.review_copy_price),
+                        style = DipeTheme.typography.uiBodySmall,
+                      )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -833,7 +976,13 @@ fun BookReviewScreen(
                   OutlinedTextField(
                     value = uiState.copyCustomCode,
                     onValueChange = viewModel::setCopyCustomCode,
-                    label = { Text(stringResource(R.string.review_copy_code)) },
+                    textStyle = DipeTheme.typography.uiBody,
+                    label = {
+                      Text(
+                        text = stringResource(R.string.review_copy_code),
+                        style = DipeTheme.typography.uiBodySmall,
+                      )
+                    },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     colors = textFieldColors,
@@ -852,16 +1001,22 @@ fun BookReviewScreen(
                     }
                   Text(
                     text = dateText ?: stringResource(R.string.book_detail_unspecified),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                   if (uiState.copyAcquisitionEpochMillis == null) {
                     TextButton(onClick = viewModel::setCopyAcquiredToday) {
-                      Text(stringResource(R.string.review_copy_acquired_today))
+                      Text(
+                        text = stringResource(R.string.review_copy_acquired_today),
+                        style = DipeTheme.typography.uiLabel,
+                      )
                     }
                   } else {
                     TextButton(onClick = viewModel::clearCopyAcquiredDate) {
-                      Text(stringResource(R.string.review_copy_acquired_clear))
+                      Text(
+                        text = stringResource(R.string.review_copy_acquired_clear),
+                        style = DipeTheme.typography.uiLabel,
+                      )
                     }
                   }
                 }
@@ -869,7 +1024,13 @@ fun BookReviewScreen(
                 OutlinedTextField(
                   value = uiState.copyPersonalNote,
                   onValueChange = viewModel::setCopyPersonalNote,
-                  label = { Text(stringResource(R.string.copy_field_note)) },
+                  textStyle = DipeTheme.typography.uiBody,
+                  label = {
+                    Text(
+                      text = stringResource(R.string.copy_field_note),
+                      style = DipeTheme.typography.uiBodySmall,
+                    )
+                  },
                   maxLines = 3,
                   shape = MaterialTheme.shapes.medium,
                   colors = textFieldColors,
@@ -895,7 +1056,10 @@ fun BookReviewScreen(
             enabled = !uiState.isSaving,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("review_cancel_button"),
           ) {
-            Text(stringResource(R.string.book_cancel_action))
+            Text(
+              text = stringResource(R.string.book_cancel_action),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
           Spacer(modifier = Modifier.weight(1f))
           Button(
@@ -918,7 +1082,10 @@ fun BookReviewScreen(
               )
               Spacer(modifier = Modifier.width(DipeSpacing.xs))
             }
-            Text(stringResource(R.string.review_save_catalog))
+            Text(
+              text = stringResource(R.string.review_save_catalog),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
         }
       }
@@ -940,7 +1107,12 @@ fun BookReviewScreen(
       onDismissRequest = { showSynopsisPickerDialog = false },
       shape = MaterialTheme.shapes.large,
       containerColor = MaterialTheme.colorScheme.surface,
-      title = { Text(stringResource(R.string.review_synopsis_label)) },
+      title = {
+        Text(
+          text = stringResource(R.string.review_synopsis_label),
+          style = MaterialTheme.typography.headlineSmall,
+        )
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
           uiState.synopsisCandidates.forEachIndexed { idx, candidate ->
@@ -966,7 +1138,7 @@ fun BookReviewScreen(
               Spacer(modifier = Modifier.height(4.dp))
               Text(
                 text = candidate.text,
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
@@ -977,7 +1149,10 @@ fun BookReviewScreen(
       },
       confirmButton = {
         TextButton(onClick = { showSynopsisPickerDialog = false }) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       },
     )
@@ -1010,13 +1185,13 @@ private fun ReviewAccordionCard(
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = title,
-          style = MaterialTheme.typography.titleMedium,
+          style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
           color = MaterialTheme.colorScheme.onSurface,
         )
         if (!expanded && !summary.isNullOrBlank()) {
           Text(
             text = summary,
-            style = MaterialTheme.typography.bodySmall,
+            style = DipeTheme.typography.uiBodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1062,7 +1237,13 @@ private fun ContributorEditorRow(
       OutlinedTextField(
         value = row.name,
         onValueChange = onNameChange,
-        placeholder = { Text(stringResource(R.string.review_contributor_name_hint)) },
+        textStyle = DipeTheme.typography.uiBody,
+        placeholder = {
+          Text(
+            text = stringResource(R.string.review_contributor_name_hint),
+            style = DipeTheme.typography.uiBody,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -1079,7 +1260,7 @@ private fun ContributorEditorRow(
         ) {
           Text(
             text = contributorRoleLabel(row.role),
-            style = MaterialTheme.typography.labelMedium,
+            style = DipeTheme.typography.uiLabelMedium,
             maxLines = 1,
           )
         }
@@ -1089,7 +1270,12 @@ private fun ContributorEditorRow(
         ) {
           ContributorRole.entries.forEach { role ->
             DropdownMenuItem(
-              text = { Text(contributorRoleLabel(role)) },
+              text = {
+                Text(
+                  text = contributorRoleLabel(role),
+                  style = DipeTheme.typography.uiBody,
+                )
+              },
               onClick = {
                 onRoleChange(role)
                 roleMenuOpen = false
@@ -1125,12 +1311,23 @@ private fun CustomGenreDialog(
     onDismissRequest = onDismiss,
     shape = MaterialTheme.shapes.large,
     containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text(stringResource(R.string.review_genre_custom_dialog_title)) },
+    title = {
+      Text(
+        text = stringResource(R.string.review_genre_custom_dialog_title),
+        style = MaterialTheme.typography.headlineSmall,
+      )
+    },
     text = {
       OutlinedTextField(
         value = name,
         onValueChange = { name = it },
-        label = { Text(stringResource(R.string.review_genre_custom_name_label)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.review_genre_custom_name_label),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("review_custom_genre_input"),
       )
@@ -1141,11 +1338,19 @@ private fun CustomGenreDialog(
         enabled = name.isNotBlank(),
         modifier = Modifier.testTag("review_custom_genre_confirm"),
       ) {
-        Text(stringResource(R.string.book_save_action))
+        Text(
+          text = stringResource(R.string.book_save_action),
+          style = DipeTheme.typography.uiLabel,
+        )
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text(stringResource(R.string.book_cancel_action)) }
+      TextButton(onClick = onDismiss) {
+        Text(
+          text = stringResource(R.string.book_cancel_action),
+          style = DipeTheme.typography.uiLabel,
+        )
+      }
     },
   )
 }

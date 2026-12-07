@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialMasthead
@@ -127,14 +128,14 @@ fun StatisticsScreen(
                       LocaleManager.formatInteger(snapshot.finishedCount, language),
                       LocaleManager.formatInteger(snapshot.totalWorks, language),
                     ),
-                  style = MaterialTheme.typography.bodyMedium,
+                  style = DipeTheme.typography.uiBody,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
               Text(
                 text = "${LocaleManager.formatInteger(completionPercent, language)}%",
                 style =
-                  MaterialTheme.typography.displayLarge.copy(
+                  DipeTheme.typography.metricHeroNumber.copy(
                     fontSize = 38.sp,
                     lineHeight = 42.sp,
                   ),
@@ -357,12 +358,17 @@ private fun StatisticMetricCard(
       Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
         Text(
           text = value,
-          style = MaterialTheme.typography.displayMedium,
+          style =
+            DipeTheme.typography.metricHeroNumber.copy(
+              fontSize = 26.sp,
+              lineHeight = 32.sp,
+              letterSpacing = (-0.25).sp,
+            ),
           color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
           text = label,
-          style = MaterialTheme.typography.bodySmall,
+          style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
@@ -391,7 +397,7 @@ private fun StatusDistributionRow(
       Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
       Text(
         text = label,
-        style = MaterialTheme.typography.bodyMedium,
+        style = DipeTheme.typography.uiBody,
         color = MaterialTheme.colorScheme.onSurface,
       )
     }
@@ -406,7 +412,7 @@ private fun StatusDistributionRow(
       )
       Text(
         text = count,
-        style = MaterialTheme.typography.titleSmall,
+        style = DipeTheme.typography.metricRowValue,
         color = MaterialTheme.colorScheme.onSurface,
       )
     }

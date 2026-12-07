@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
+import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.LoraFontFamily
 import kotlin.math.max
@@ -509,7 +510,7 @@ internal fun BookBackCoverSurface(
                 TextStyle(
                   fontFamily = primaryFont,
                   fontWeight =
-                    if (isMinimalText) FontWeight.Normal
+                    if (isMinimalText || primaryFont == LibronFontFamily) FontWeight.Normal
                     else FontWeight.Medium,
                   fontSize = if (isMinimalText) 10.5.sp else 11.5.sp,
                   lineHeight = if (isMinimalText) 12.5.sp else 13.5.sp,
@@ -572,7 +573,9 @@ internal fun BookBackCoverSurface(
               style =
                 TextStyle(
                   fontFamily = primaryFont,
-                  fontWeight = FontWeight.Medium,
+                  fontWeight =
+                    if (primaryFont == LibronFontFamily) FontWeight.Normal
+                    else FontWeight.Medium,
                   fontSize = 12.sp,
                   lineHeight = 14.sp,
                   fontFeatureSettings = "tnum",

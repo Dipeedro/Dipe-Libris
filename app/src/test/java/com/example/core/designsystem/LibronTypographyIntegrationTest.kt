@@ -88,8 +88,8 @@ class LibronTypographyIntegrationTest {
   }
 
   @Test
-  fun existingTypographyPresetsRemainUnchangedWhileEditorialStylesStayIsolated() {
-    assertEquals(PlayfairDisplayFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
+  fun typographyPresetsUseLibronForClassicEditorialWhileKeepingEditorialStylesIsolated() {
+    assertEquals(LibronFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
     assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
 
     assertEquals(CormorantGaramondFontFamily, displayFontFamilyFor(TypographyPreset.LITERARY_PRESS))
@@ -219,24 +219,93 @@ class LibronTypographyIntegrationTest {
   }
 
   @Test
-  fun bibliographicTokensTrackPresetDisplayFamilyAndHierarchyWithoutLibron() {
-    val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
-
+  fun bibliographicTokensTrackPresetDisplayFamilyAndCompatibleLibronWeights() {
     TypographyPreset.entries.forEach { preset ->
       val expectedDisplay = displayFontFamilyFor(preset)
       val (_, ext) = buildTypographyBundle(preset)
+      val isClassic = preset == TypographyPreset.CLASSIC_EDITORIAL
 
-      listOf(ext.bookListTitle, ext.bookCardTitle, ext.bookAuthor).forEach { style ->
+      listOf(ext.bookListTitle, ext.bookCardTitle, ext.bookCoverTitle, ext.bookSpineTitle).forEach { style ->
         assertEquals(expectedDisplay, style.fontFamily)
-        assertNotEquals(LibronFontFamily, style.fontFamily)
-        assertTrue("Expected registered display weight on $style", style.fontWeight in allowedVariableWeights)
-        assertNotEquals(FontWeight.Bold, style.fontWeight)
+        assertEquals(FontWeight.Normal, style.fontWeight)
         assertTrue(style.lineHeight.isSpecified)
         assertTrue(style.lineHeight > style.fontSize)
       }
 
+      assertEquals(expectedDisplay, ext.bookAuthor.fontFamily)
+      assertEquals(if (isClassic) FontWeight.Normal else FontWeight.Medium, ext.bookAuthor.fontWeight)
+      assertEquals(if (isClassic) FontStyle.Italic else FontStyle.Normal, ext.bookAuthor.fontStyle)
+      assertTrue(ext.bookAuthor.lineHeight.isSpecified)
+      assertTrue(ext.bookAuthor.lineHeight > ext.bookAuthor.fontSize)
+
+      assertEquals(expectedDisplay, ext.bookCoverMonogram.fontFamily)
+      assertEquals(if (isClassic) FontWeight.Bold else FontWeight.Medium, ext.bookCoverMonogram.fontWeight)
+
       assertTrue(ext.bookListTitle.fontSize > ext.bookCardTitle.fontSize)
       assertTrue(ext.bookCardTitle.fontSize > ext.bookAuthor.fontSize)
+    }
+  }
+
+  @Test
+  fun libronTokensNeverUseUnmappedMediumOrSemiBoldWeightsAcrossAllPresets() {
+    val allowedLibronWeights = setOf(FontWeight.Normal, FontWeight.Bold)
+
+    TypographyPreset.entries.forEach { preset ->
+      val (mat, ext) = buildTypographyBundle(preset)
+      val allStyles =
+        listOf(
+          mat.displayLarge,
+          mat.displayMedium,
+          mat.displaySmall,
+          mat.headlineLarge,
+          mat.headlineMedium,
+          mat.headlineSmall,
+          mat.titleLarge,
+          mat.titleMedium,
+          mat.titleSmall,
+          mat.bodyLarge,
+          mat.bodyMedium,
+          mat.bodySmall,
+          mat.labelLarge,
+          mat.labelMedium,
+          mat.labelSmall,
+          ext.editorialMasthead,
+          ext.navBarLabel,
+          ext.navBarLabelActive,
+          ext.uiTitle,
+          ext.uiBody,
+          ext.uiBodySmall,
+          ext.uiLabel,
+          ext.uiLabelMedium,
+          ext.bookCardTitle,
+          ext.bookListTitle,
+          ext.bookAuthor,
+          ext.monoMetadata,
+          ext.monoMetadataCompact,
+          ext.progressHeroNumber,
+          ext.metricHeroNumber,
+          ext.metricRowValue,
+          ext.editorialKicker,
+          ext.bookCoverTitle,
+          ext.bookCoverMonogram,
+          ext.bookCoverAuthor,
+          ext.bookSpineTitle,
+          ext.editorial.workTitle,
+          ext.editorial.workSubtitle,
+          ext.editorial.sectionHeading,
+          ext.editorial.synopsisBody,
+          ext.editorial.quoteExcerpt,
+          ext.editorial.reflectionBody,
+        )
+
+      allStyles
+        .filter { it.fontFamily == LibronFontFamily }
+        .forEach { libronStyle ->
+          assertTrue(
+            "Libron style $libronStyle in $preset must only use Normal (400) or Bold (700)",
+            libronStyle.fontWeight in allowedLibronWeights,
+          )
+        }
     }
   }
 

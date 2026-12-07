@@ -65,11 +65,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
@@ -193,7 +195,7 @@ fun IsbnScannerScreen(
               text =
                 detectedIsbn?.let { stringResource(R.string.scanner_detected_isbn, it) }
                   ?: stringResource(R.string.scanner_hint),
-              style = MaterialTheme.typography.bodySmall,
+              style = DipeTheme.typography.uiBodySmall,
               color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
             )
@@ -217,13 +219,13 @@ fun IsbnScannerScreen(
               )
               Text(
                 text = stringResource(R.string.scanner_permission_title),
-                style = MaterialTheme.typography.titleMedium,
+                style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                 color = MaterialTheme.colorScheme.onSurface,
               )
             }
             Text(
               text = stringResource(R.string.scanner_permission_body),
-              style = MaterialTheme.typography.bodyMedium,
+              style = DipeTheme.typography.uiBody,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!hasCameraPermission) {
@@ -233,7 +235,10 @@ fun IsbnScannerScreen(
                 modifier =
                   Modifier.minimumInteractiveComponentSize().testTag("scanner_permission_button"),
               ) {
-                Text(stringResource(R.string.scanner_permission_grant))
+                Text(
+                  text = stringResource(R.string.scanner_permission_grant),
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             }
           }
@@ -248,7 +253,10 @@ fun IsbnScannerScreen(
         ) {
           Icon(imageVector = Icons.Outlined.QrCodeScanner, contentDescription = null)
           Spacer(modifier = Modifier.width(DipeSpacing.xs))
-          Text(stringResource(R.string.scanner_retry_action))
+          Text(
+            text = stringResource(R.string.scanner_retry_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 
@@ -268,7 +276,13 @@ fun IsbnScannerScreen(
               manualIsbnInput = it
               manualError = false
             },
-            placeholder = { Text("9788535914849") },
+            textStyle = DipeTheme.typography.uiBody,
+            placeholder = {
+              Text(
+                text = "9788535914849",
+                style = DipeTheme.typography.uiBody,
+              )
+            },
             isError = manualError,
             singleLine = true,
             keyboardOptions =
@@ -300,7 +314,7 @@ fun IsbnScannerScreen(
           if (manualError) {
             Text(
               text = stringResource(R.string.book_validation_isbn),
-              style = MaterialTheme.typography.bodySmall,
+              style = DipeTheme.typography.uiBodySmall,
               color = MaterialTheme.colorScheme.error,
               modifier = Modifier.testTag("scanner_manual_isbn_error"),
             )
@@ -332,7 +346,10 @@ fun IsbnScannerScreen(
               modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(DipeSpacing.xs))
-            Text(stringResource(R.string.scanner_manual_isbn_submit))
+            Text(
+              text = stringResource(R.string.scanner_manual_isbn_submit),
+              style = DipeTheme.typography.uiLabel,
+            )
           }
         }
       }

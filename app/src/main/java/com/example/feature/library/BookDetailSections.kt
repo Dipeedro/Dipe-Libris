@@ -45,8 +45,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSectionHeader
@@ -83,7 +85,7 @@ internal fun PendingSuggestionsBanner(
     ) {
       Text(
         text = stringResource(R.string.detail_suggestions_banner, suggestionsCount),
-        style = MaterialTheme.typography.titleSmall,
+        style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
         color = MaterialTheme.colorScheme.onSecondaryContainer,
         modifier = Modifier.weight(1f),
       )
@@ -97,7 +99,10 @@ internal fun PendingSuggestionsBanner(
           ),
         modifier = Modifier.testTag("book_detail_review_suggestions_button"),
       ) {
-        Text(stringResource(R.string.detail_review_suggestions))
+        Text(
+          text = stringResource(R.string.detail_review_suggestions),
+          style = DipeTheme.typography.uiLabel,
+        )
       }
     }
   }
@@ -164,7 +169,7 @@ internal fun CurrentReadingJourneySection(
             ) {
               Text(
                 text = readingStatusLabel(session.status),
-                style = MaterialTheme.typography.titleSmall,
+                style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                 color = readingStatusAccentColor(session.status),
               )
               if (session.rereadNumber > 1) {
@@ -178,7 +183,7 @@ internal fun CurrentReadingJourneySection(
             }
             Text(
               text = LocaleManager.formatPercent(session.progressPercent, language),
-              style = MaterialTheme.typography.titleMedium,
+              style = DipeTheme.typography.metricRowValue.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
               color = MaterialTheme.colorScheme.secondary,
             )
           }
@@ -223,7 +228,7 @@ internal fun CurrentReadingJourneySection(
                       ?: readingEdition.publicationYear?.toString()
                       ?: stringResource(R.string.book_detail_edition_label),
                   ),
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
               )
@@ -233,7 +238,10 @@ internal fun CurrentReadingJourneySection(
                   Modifier.minimumInteractiveComponentSize()
                     .testTag("book_detail_jump_reading_edition_button"),
               ) {
-                Text(stringResource(R.string.book_detail_jump_to_reading_edition))
+                Text(
+                  text = stringResource(R.string.book_detail_jump_to_reading_edition),
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             }
           }
@@ -257,7 +265,7 @@ internal fun CurrentReadingJourneySection(
             ) {
               Text(
                 text = stringResource(R.string.journey_update_progress),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
               )
             }
 
@@ -269,7 +277,10 @@ internal fun CurrentReadingJourneySection(
                 modifier =
                   Modifier.minimumInteractiveComponentSize().testTag("book_detail_pause_button"),
               ) {
-                Text(stringResource(R.string.journey_pause))
+                Text(
+                  text = stringResource(R.string.journey_pause),
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             } else if (session.status == ReadingStatus.PAUSED) {
               OutlinedButton(
@@ -279,7 +290,10 @@ internal fun CurrentReadingJourneySection(
                 modifier =
                   Modifier.minimumInteractiveComponentSize().testTag("book_detail_resume_button"),
               ) {
-                Text(stringResource(R.string.journey_resume))
+                Text(
+                  text = stringResource(R.string.journey_resume),
+                  style = DipeTheme.typography.uiLabel,
+                )
               }
             }
 
@@ -290,7 +304,10 @@ internal fun CurrentReadingJourneySection(
               modifier =
                 Modifier.minimumInteractiveComponentSize().testTag("book_detail_finish_button"),
             ) {
-              Text(stringResource(R.string.journey_finish))
+              Text(
+                text = stringResource(R.string.journey_finish),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
           }
         }
@@ -319,7 +336,7 @@ internal fun CurrentReadingJourneySection(
               stringResource(
                 if (showReread) R.string.journey_start_reread else R.string.journey_start_reading
               ),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
           )
         }
       }
@@ -356,7 +373,12 @@ internal fun ReadingStatusSection(
         FilterChip(
           selected = selected,
           onClick = { onUpdateStatus(status) },
-          label = { Text(readingStatusLabel(status)) },
+          label = {
+            Text(
+              text = readingStatusLabel(status),
+              style = DipeTheme.typography.uiLabel,
+            )
+          },
           shape = CircleShape,
           colors = chipColors,
           border = null,
@@ -390,7 +412,7 @@ internal fun EditionCopiesSection(
     if (copies.isEmpty()) {
       Text(
         text = stringResource(R.string.book_detail_no_copies),
-        style = MaterialTheme.typography.bodyMedium,
+        style = DipeTheme.typography.uiBody,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     } else {
@@ -455,7 +477,7 @@ internal fun CopySummaryCard(
       ) {
         Text(
           text = title,
-          style = MaterialTheme.typography.titleSmall,
+          style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -468,7 +490,7 @@ internal fun CopySummaryCard(
         copy.personalNote?.takeIf { it.isNotBlank() }?.let { note ->
           Text(
             text = note,
-            style = MaterialTheme.typography.bodySmall,
+            style = DipeTheme.typography.uiBodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -478,7 +500,7 @@ internal fun CopySummaryCard(
       if (isActiveReadingCopy) {
         Text(
           text = stringResource(R.string.copy_active_reading_badge),
-          style = MaterialTheme.typography.labelMedium,
+          style = DipeTheme.typography.uiLabelMedium,
           color = MaterialTheme.colorScheme.secondary,
           modifier = Modifier.testTag("book_detail_active_copy_badge_${copy.id}"),
         )
@@ -489,7 +511,10 @@ internal fun CopySummaryCard(
             Modifier.minimumInteractiveComponentSize()
               .testTag("book_detail_read_copy_${copy.id}"),
         ) {
-          Text(stringResource(R.string.copy_set_active_reading))
+          Text(
+            text = stringResource(R.string.copy_set_active_reading),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
     }
@@ -541,7 +566,7 @@ internal fun WorkContributorsSection(
         ) {
           Text(
             text = "${contrib.name} · ${contributorRoleLabel(contrib.role)}",
-            style = MaterialTheme.typography.bodySmall,
+            style = DipeTheme.typography.uiBodySmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
           )
@@ -627,7 +652,7 @@ internal fun OpenDiaryActionButton(
       Spacer(modifier = Modifier.width(DipeSpacing.sm))
       Text(
         text = stringResource(R.string.book_detail_open_diary),
-        style = MaterialTheme.typography.labelLarge,
+        style = DipeTheme.typography.uiLabel,
       )
     }
   }
@@ -648,7 +673,7 @@ internal fun ReadingHistorySection(
     if (journeys.isEmpty()) {
       Text(
         text = stringResource(R.string.journey_no_history),
-        style = MaterialTheme.typography.bodyMedium,
+        style = DipeTheme.typography.uiBody,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     } else {
@@ -713,7 +738,7 @@ internal fun JourneyHistoryCard(
         Text(
           text =
             "${stringResource(R.string.journey_reread_label, session.rereadNumber)} · ${readingStatusLabel(session.status)}",
-          style = MaterialTheme.typography.titleSmall,
+          style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
           color = readingStatusAccentColor(session.status),
         )
         Text(
@@ -731,7 +756,7 @@ internal fun JourneyHistoryCard(
 
       Text(
         text = copyDesc,
-        style = MaterialTheme.typography.bodySmall,
+        style = DipeTheme.typography.uiBodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
@@ -757,7 +782,7 @@ internal fun JourneyHistoryCard(
               .joinToString(" · ")
           Text(
             text = line,
-            style = MaterialTheme.typography.bodySmall,
+            style = DipeTheme.typography.uiBodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -802,7 +827,7 @@ internal fun DeleteBookSection(
       Spacer(modifier = Modifier.width(DipeSpacing.sm))
       Text(
         text = stringResource(R.string.book_detail_delete),
-        style = MaterialTheme.typography.labelLarge,
+        style = DipeTheme.typography.uiLabel,
         color = MaterialTheme.colorScheme.error,
       )
     }

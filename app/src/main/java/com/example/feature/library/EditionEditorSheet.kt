@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.copyMediaTypeLabel
 import com.example.core.designsystem.components.editionFormatLabel
@@ -199,7 +200,7 @@ fun EditionEditorSheet(
                   if (previewCoverUri == null) R.string.cover_pick_photo
                   else R.string.cover_change_photo
                 ),
-              style = MaterialTheme.typography.labelLarge,
+              style = DipeTheme.typography.uiLabel,
             )
           }
           if (previewCoverUri != null) {
@@ -220,14 +221,14 @@ fun EditionEditorSheet(
               Spacer(modifier = Modifier.width(4.dp))
               Text(
                 text = stringResource(R.string.cover_remove_photo),
-                style = MaterialTheme.typography.labelMedium,
+                style = DipeTheme.typography.uiLabelMedium,
               )
             }
           }
           coverErrorRes?.let { errorRes ->
             Text(
               text = stringResource(errorRes),
-              style = MaterialTheme.typography.bodySmall,
+              style = DipeTheme.typography.uiBodySmall,
               color = MaterialTheme.colorScheme.error,
               modifier = Modifier.testTag("edition_cover_error"),
             )
@@ -238,7 +239,13 @@ fun EditionEditorSheet(
       OutlinedTextField(
         value = publisherText,
         onValueChange = { publisherText = it },
-        label = { Text(stringResource(R.string.book_field_edition_note)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_edition_note),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -256,7 +263,13 @@ fun EditionEditorSheet(
             pagesError = false
             validationErrorRes = null
           },
-          label = { Text(stringResource(R.string.book_field_pages)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_pages),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           isError = pagesError,
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
@@ -271,7 +284,13 @@ fun EditionEditorSheet(
             yearError = false
             validationErrorRes = null
           },
-          label = { Text(stringResource(R.string.book_field_year)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_year),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           isError = yearError,
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
@@ -292,7 +311,13 @@ fun EditionEditorSheet(
             isbnError = false
             validationErrorRes = null
           },
-          label = { Text(stringResource(R.string.book_field_isbn)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_isbn),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           isError = isbnError,
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
@@ -302,7 +327,13 @@ fun EditionEditorSheet(
         OutlinedTextField(
           value = languageText,
           onValueChange = { languageText = it },
-          label = { Text(stringResource(R.string.book_field_language)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_language),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
           colors = textFieldColors,
@@ -313,7 +344,13 @@ fun EditionEditorSheet(
       OutlinedTextField(
         value = translatorText,
         onValueChange = { translatorText = it },
-        label = { Text(stringResource(R.string.book_field_translator)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_translator),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = textFieldColors,
@@ -323,7 +360,7 @@ fun EditionEditorSheet(
       Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
         Text(
           text = stringResource(R.string.book_field_format),
-          style = MaterialTheme.typography.labelLarge,
+          style = DipeTheme.typography.uiLabel,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(
@@ -335,7 +372,12 @@ fun EditionEditorSheet(
             FilterChip(
               selected = selected,
               onClick = { selectedFormat = if (selected) null else format },
-              label = { Text(editionFormatLabel(format)) },
+              label = {
+                Text(
+                  text = editionFormatLabel(format),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              },
               shape = CircleShape,
               colors = chipColors,
               border =
@@ -355,7 +397,7 @@ fun EditionEditorSheet(
         Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
           Text(
             text = stringResource(R.string.book_field_copy_type),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -364,7 +406,12 @@ fun EditionEditorSheet(
               FilterChip(
                 selected = selected,
                 onClick = { initialCopyMedia = mediaType },
-                label = { Text(copyMediaTypeLabel(mediaType)) },
+                label = {
+                  Text(
+                    text = copyMediaTypeLabel(mediaType),
+                    style = DipeTheme.typography.uiLabel,
+                  )
+                },
                 shape = CircleShape,
                 colors = chipColors,
                 border =
@@ -381,7 +428,13 @@ fun EditionEditorSheet(
           OutlinedTextField(
             value = initialCopyLabel,
             onValueChange = { initialCopyLabel = it },
-            label = { Text(stringResource(R.string.book_field_copy_label)) },
+            textStyle = DipeTheme.typography.uiBody,
+            label = {
+              Text(
+                text = stringResource(R.string.book_field_copy_label),
+                style = DipeTheme.typography.uiBodySmall,
+              )
+            },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             colors = textFieldColors,
@@ -397,7 +450,7 @@ fun EditionEditorSheet(
       ) {
         Text(
           text = stringResource(R.string.edition_set_primary_toggle),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Switch(
@@ -410,7 +463,7 @@ fun EditionEditorSheet(
       validationErrorRes?.let { errorRes ->
         Text(
           text = stringResource(errorRes),
-          style = MaterialTheme.typography.bodySmall,
+          style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.error,
           modifier = Modifier.testTag("edition_validation_error"),
         )
@@ -424,7 +477,10 @@ fun EditionEditorSheet(
           onClick = requestDismiss,
           modifier = Modifier.minimumInteractiveComponentSize().testTag("edition_cancel_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
         Spacer(modifier = Modifier.width(DipeSpacing.sm))
         Button(
@@ -477,7 +533,10 @@ fun EditionEditorSheet(
           contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
           modifier = Modifier.minimumInteractiveComponentSize().testTag("edition_save_button"),
         ) {
-          Text(stringResource(R.string.book_save_action))
+          Text(
+            text = stringResource(R.string.book_save_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 
 @Composable
 fun WorkEditSheet(
@@ -78,7 +79,13 @@ fun WorkEditSheet(
           title = it
           showError = false
         },
-        label = { Text(stringResource(R.string.book_field_title)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_title),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         isError = showError && title.isBlank(),
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
@@ -92,7 +99,13 @@ fun WorkEditSheet(
           author = it
           showError = false
         },
-        label = { Text(stringResource(R.string.book_field_author)) },
+        textStyle = DipeTheme.typography.uiBody,
+        label = {
+          Text(
+            text = stringResource(R.string.book_field_author),
+            style = DipeTheme.typography.uiBodySmall,
+          )
+        },
         isError = showError && author.isBlank(),
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
@@ -104,7 +117,13 @@ fun WorkEditSheet(
         OutlinedTextField(
           value = originalTitle,
           onValueChange = { originalTitle = it },
-          label = { Text(stringResource(R.string.review_field_original_title)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.review_field_original_title),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           singleLine = true,
           shape = MaterialTheme.shapes.medium,
           colors = textFieldColors,
@@ -115,7 +134,7 @@ fun WorkEditSheet(
       if (showError) {
         Text(
           text = stringResource(R.string.book_validation_required),
-          style = MaterialTheme.typography.bodySmall,
+          style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.error,
           modifier = Modifier.testTag("work_edit_validation_error"),
         )
@@ -129,7 +148,10 @@ fun WorkEditSheet(
           onClick = requestDismiss,
           modifier = Modifier.minimumInteractiveComponentSize().testTag("work_edit_cancel_button"),
         ) {
-          Text(stringResource(R.string.book_cancel_action))
+          Text(
+            text = stringResource(R.string.book_cancel_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
         Spacer(modifier = Modifier.width(DipeSpacing.sm))
         Button(
@@ -156,7 +178,10 @@ fun WorkEditSheet(
           contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
           modifier = Modifier.minimumInteractiveComponentSize().testTag("work_edit_save_button"),
         ) {
-          Text(stringResource(R.string.book_save_action))
+          Text(
+            text = stringResource(R.string.book_save_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       }
 

@@ -45,8 +45,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.EditorialMasthead
@@ -146,7 +148,7 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                   text = stringResource(R.string.profile_edit_identity),
-                  style = MaterialTheme.typography.labelLarge,
+                  style = DipeTheme.typography.uiLabel,
                 )
               }
             }
@@ -173,7 +175,7 @@ fun ProfileScreen(
           if (uiState.favoriteBooks.isEmpty()) {
             Text(
               text = stringResource(R.string.profile_empty_favorites),
-              style = MaterialTheme.typography.bodyMedium,
+              style = DipeTheme.typography.uiBody,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           } else {
@@ -202,7 +204,11 @@ fun ProfileScreen(
                   )
                   Text(
                     text = book.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style =
+                      DipeTheme.typography.bookCardTitle.copy(
+                        fontSize = 14.5.sp,
+                        lineHeight = 19.sp,
+                      ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -220,7 +226,7 @@ fun ProfileScreen(
           if (uiState.favoriteAuthors.isEmpty()) {
             Text(
               text = stringResource(R.string.profile_empty_authors),
-              style = MaterialTheme.typography.bodyMedium,
+              style = DipeTheme.typography.uiBody,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           } else {
@@ -235,7 +241,7 @@ fun ProfileScreen(
                 ) {
                   Text(
                     text = author,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = DipeTheme.typography.bookAuthor,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier =
                       Modifier.padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.sm),
@@ -286,12 +292,12 @@ fun ProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
                   Text(
                     text = stringResource(R.string.profile_open_settings),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                   Text(
                     text = stringResource(R.string.profile_open_settings_desc),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

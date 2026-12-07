@@ -28,7 +28,6 @@ import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.LoraFontFamily
 import com.example.core.designsystem.PaperColorScheme
-import com.example.core.designsystem.PlayfairDisplayFontFamily
 import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.bodyFontFamilyFor
@@ -288,7 +287,7 @@ class TypographyLabScreenTest {
   @Test
   fun debugSettingsEntryAndTypographyPresetsRemainIsolated() {
     assertFalse(TopLevelDestination.entries.any { it.route == TypographyLabRoute })
-    assertEquals(PlayfairDisplayFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
+    assertEquals(LibronFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
     assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
     assertEquals(CormorantGaramondFontFamily, displayFontFamilyFor(TypographyPreset.LITERARY_PRESS))
     assertEquals(LoraFontFamily, bodyFontFamilyFor(TypographyPreset.LITERARY_PRESS))

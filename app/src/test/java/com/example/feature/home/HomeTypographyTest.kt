@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
@@ -193,6 +194,10 @@ class HomeTypographyTest {
         composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
       assertEquals(expectedDisplay, featuredAuthorLayout.layoutInput.style.fontFamily)
       assertEquals(13.5.sp, featuredAuthorLayout.layoutInput.style.fontSize)
+      if (preset == TypographyPreset.CLASSIC_EDITORIAL) {
+        assertEquals(FontWeight.Normal, featuredAuthorLayout.layoutInput.style.fontWeight)
+        assertEquals(FontStyle.Italic, featuredAuthorLayout.layoutInput.style.fontStyle)
+      }
       assertFalse(featuredAuthorLayout.didOverflowHeight)
 
       val metadataLayout =
@@ -380,7 +385,7 @@ class HomeTypographyTest {
     val sheetTitle = context.getString(R.string.progress_sheet_title)
     val saveAction = context.getString(R.string.book_save_action)
 
-    // Home under CLASSIC_EDITORIAL uses PlayfairDisplay for author, while sheet for book with LITERARY_PRESS override uses CormorantGaramond
+    // Home under CLASSIC_EDITORIAL uses Libron for author, while sheet for book with LITERARY_PRESS override uses CormorantGaramond
     composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_update_progress_button"))
     composeTestRule.onNodeWithTag("home_update_progress_button").performClick()
     composeTestRule.waitForIdle()

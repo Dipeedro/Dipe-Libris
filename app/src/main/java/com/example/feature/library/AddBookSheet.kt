@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.designsystem.components.copyMediaTypeLabel
@@ -286,7 +287,7 @@ fun AddBookSheet(
             ) {
               Text(
                 text = stringResource(R.string.cover_remove_photo),
-                style = MaterialTheme.typography.labelMedium,
+                style = DipeTheme.typography.uiLabelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
@@ -295,7 +296,7 @@ fun AddBookSheet(
           coverErrorRes?.let { errorRes ->
             Text(
               text = stringResource(errorRes),
-              style = MaterialTheme.typography.bodySmall,
+              style = DipeTheme.typography.uiBodySmall,
               color = MaterialTheme.colorScheme.error,
               textAlign = TextAlign.Center,
               modifier = Modifier.fillMaxWidth().testTag("add_book_cover_error"),
@@ -312,7 +313,13 @@ fun AddBookSheet(
             titleAuthorError = false
             validationErrorRes = null
           },
-          label = { Text(stringResource(R.string.book_field_title)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_title),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           isError = titleAuthorError && title.isBlank(),
           singleLine = true,
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -328,7 +335,13 @@ fun AddBookSheet(
             titleAuthorError = false
             validationErrorRes = null
           },
-          label = { Text(stringResource(R.string.book_field_author)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_author),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           isError = titleAuthorError && author.isBlank(),
           singleLine = true,
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -348,7 +361,13 @@ fun AddBookSheet(
               pagesError = false
               validationErrorRes = null
             },
-            label = { Text(stringResource(R.string.book_field_pages)) },
+            textStyle = DipeTheme.typography.uiBody,
+            label = {
+              Text(
+                text = stringResource(R.string.book_field_pages),
+                style = DipeTheme.typography.uiBodySmall,
+              )
+            },
             isError = pagesError,
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
@@ -364,7 +383,13 @@ fun AddBookSheet(
               yearError = false
               validationErrorRes = null
             },
-            label = { Text(stringResource(R.string.book_field_year)) },
+            textStyle = DipeTheme.typography.uiBody,
+            label = {
+              Text(
+                text = stringResource(R.string.book_field_year),
+                style = DipeTheme.typography.uiBodySmall,
+              )
+            },
             isError = yearError,
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
@@ -378,7 +403,13 @@ fun AddBookSheet(
         OutlinedTextField(
           value = editionNote,
           onValueChange = { editionNote = it },
-          label = { Text(stringResource(R.string.book_field_edition_note)) },
+          textStyle = DipeTheme.typography.uiBody,
+          label = {
+            Text(
+              text = stringResource(R.string.book_field_edition_note),
+              style = DipeTheme.typography.uiBodySmall,
+            )
+          },
           singleLine = true,
           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
           shape = MaterialTheme.shapes.medium,
@@ -389,7 +420,7 @@ fun AddBookSheet(
         Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
           Text(
             text = stringResource(R.string.book_field_status),
-            style = MaterialTheme.typography.labelLarge,
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           FlowRow(
@@ -401,7 +432,12 @@ fun AddBookSheet(
               FilterChip(
                 selected = selected,
                 onClick = { selectedStatus = status },
-                label = { Text(readingStatusLabel(status)) },
+                label = {
+                  Text(
+                    text = readingStatusLabel(status),
+                    style = DipeTheme.typography.uiLabel,
+                  )
+                },
                 shape = CircleShape,
                 colors = chipColors,
                 border =
@@ -432,7 +468,7 @@ fun AddBookSheet(
         ) {
           Text(
             text = stringResource(R.string.book_more_edition_details),
-            style = MaterialTheme.typography.titleSmall,
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.onSurface,
           )
           Icon(
@@ -456,7 +492,13 @@ fun AddBookSheet(
                   isbnError = false
                   validationErrorRes = null
                 },
-                label = { Text(stringResource(R.string.book_field_isbn)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_isbn),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 isError = isbnError,
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -466,7 +508,13 @@ fun AddBookSheet(
               OutlinedTextField(
                 value = languageText,
                 onValueChange = { languageText = it },
-                label = { Text(stringResource(R.string.book_field_language)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_language),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -477,7 +525,13 @@ fun AddBookSheet(
             OutlinedTextField(
               value = translatorText,
               onValueChange = { translatorText = it },
-              label = { Text(stringResource(R.string.book_field_translator)) },
+              textStyle = DipeTheme.typography.uiBody,
+              label = {
+                Text(
+                  text = stringResource(R.string.book_field_translator),
+                  style = DipeTheme.typography.uiBodySmall,
+                )
+              },
               singleLine = true,
               shape = MaterialTheme.shapes.medium,
               colors = textFieldColors,
@@ -487,7 +541,7 @@ fun AddBookSheet(
             Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
               Text(
                 text = stringResource(R.string.book_field_format),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               FlowRow(
@@ -499,7 +553,12 @@ fun AddBookSheet(
                   FilterChip(
                     selected = selected,
                     onClick = { selectedFormat = if (selected) null else format },
-                    label = { Text(editionFormatLabel(format)) },
+                    label = {
+                      Text(
+                        text = editionFormatLabel(format),
+                        style = DipeTheme.typography.uiLabel,
+                      )
+                    },
                     shape = CircleShape,
                     colors = chipColors,
                     border =
@@ -518,7 +577,7 @@ fun AddBookSheet(
             Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
               Text(
                 text = stringResource(R.string.book_field_copy_type),
-                style = MaterialTheme.typography.labelLarge,
+                style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -527,7 +586,12 @@ fun AddBookSheet(
                   FilterChip(
                     selected = selected,
                     onClick = { selectedCopyMedia = mediaType },
-                    label = { Text(copyMediaTypeLabel(mediaType)) },
+                    label = {
+                      Text(
+                        text = copyMediaTypeLabel(mediaType),
+                        style = DipeTheme.typography.uiLabel,
+                      )
+                    },
                     shape = CircleShape,
                     colors = chipColors,
                     border =
@@ -551,7 +615,13 @@ fun AddBookSheet(
               OutlinedTextField(
                 value = copyLabelText,
                 onValueChange = { copyLabelText = it },
-                label = { Text(stringResource(R.string.book_field_copy_label)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_copy_label),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -560,7 +630,13 @@ fun AddBookSheet(
               OutlinedTextField(
                 value = copyLocationText,
                 onValueChange = { copyLocationText = it },
-                label = { Text(stringResource(R.string.book_field_copy_location)) },
+                textStyle = DipeTheme.typography.uiBody,
+                label = {
+                  Text(
+                    text = stringResource(R.string.book_field_copy_location),
+                    style = DipeTheme.typography.uiBodySmall,
+                  )
+                },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 colors = textFieldColors,
@@ -584,7 +660,7 @@ fun AddBookSheet(
           validationErrorRes?.let { errorRes ->
             Text(
               text = stringResource(errorRes),
-              style = MaterialTheme.typography.bodySmall,
+              style = DipeTheme.typography.uiBodySmall,
               color = MaterialTheme.colorScheme.error,
               modifier =
                 Modifier.fillMaxWidth()
@@ -604,7 +680,10 @@ fun AddBookSheet(
               modifier =
                 Modifier.minimumInteractiveComponentSize().testTag("add_book_cancel_button"),
             ) {
-              Text(stringResource(R.string.book_cancel_action))
+              Text(
+                text = stringResource(R.string.book_cancel_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
             Spacer(modifier = Modifier.width(DipeSpacing.sm))
             Button(
@@ -667,7 +746,10 @@ fun AddBookSheet(
               modifier =
                 Modifier.minimumInteractiveComponentSize().testTag("add_book_save_button"),
             ) {
-              Text(stringResource(R.string.book_save_action))
+              Text(
+                text = stringResource(R.string.book_save_action),
+                style = DipeTheme.typography.uiLabel,
+              )
             }
           }
         }
@@ -689,7 +771,7 @@ fun AddBookSheet(
       text = {
         Text(
           text = stringResource(R.string.book_discard_message),
-          style = MaterialTheme.typography.bodyMedium,
+          style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       },
@@ -704,6 +786,7 @@ fun AddBookSheet(
         ) {
           Text(
             text = stringResource(R.string.book_discard_action),
+            style = DipeTheme.typography.uiLabel,
             color = MaterialTheme.colorScheme.error,
           )
         }
@@ -713,7 +796,10 @@ fun AddBookSheet(
           onClick = { showDiscardConfirm = false },
           modifier = Modifier.minimumInteractiveComponentSize().testTag("add_book_discard_keep"),
         ) {
-          Text(stringResource(R.string.book_keep_editing_action))
+          Text(
+            text = stringResource(R.string.book_keep_editing_action),
+            style = DipeTheme.typography.uiLabel,
+          )
         }
       },
     )

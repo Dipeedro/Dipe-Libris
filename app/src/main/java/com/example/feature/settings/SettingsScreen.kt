@@ -47,6 +47,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.core.data.local.preferences.UserPreferences
 import com.example.core.designsystem.DipeSpacing
+import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.InkColorScheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.PaperColorScheme
@@ -141,10 +142,12 @@ fun SettingsScreen(
                     } else null,
                   label = {
                     Text(
-                      when (language) {
-                        AppLanguage.PORTUGUESE_BR -> stringResource(R.string.settings_lang_pt_br)
-                        AppLanguage.ENGLISH -> stringResource(R.string.settings_lang_en)
-                      }
+                      text =
+                        when (language) {
+                          AppLanguage.PORTUGUESE_BR -> stringResource(R.string.settings_lang_pt_br)
+                          AppLanguage.ENGLISH -> stringResource(R.string.settings_lang_en)
+                        },
+                      style = DipeTheme.typography.uiLabel,
                     )
                   },
                   modifier = Modifier.testTag("settings_language_${language.name.lowercase()}"),
@@ -246,7 +249,7 @@ fun SettingsScreen(
                     ) {
                       Text(
                         text = stringResource(titleRes),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                         color =
                           if (selected) MaterialTheme.colorScheme.secondary
                           else MaterialTheme.colorScheme.onSurface,
@@ -312,7 +315,7 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.md)) {
               Text(
                 text = stringResource(R.string.settings_default_library_view),
-                style = MaterialTheme.typography.titleSmall,
+                style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.onSurface,
               )
               FlowRow(
@@ -329,12 +332,14 @@ fun SettingsScreen(
                     border = null,
                     label = {
                       Text(
-                        when (mode) {
-                          LibraryViewMode.GRID -> stringResource(R.string.library_view_grid)
-                          LibraryViewMode.LIST -> stringResource(R.string.library_view_list)
-                          LibraryViewMode.SHELF -> stringResource(R.string.library_view_shelf)
-                          LibraryViewMode.GALLERY -> stringResource(R.string.library_view_gallery)
-                        }
+                        text =
+                          when (mode) {
+                            LibraryViewMode.GRID -> stringResource(R.string.library_view_grid)
+                            LibraryViewMode.LIST -> stringResource(R.string.library_view_list)
+                            LibraryViewMode.SHELF -> stringResource(R.string.library_view_shelf)
+                            LibraryViewMode.GALLERY -> stringResource(R.string.library_view_gallery)
+                          },
+                        style = DipeTheme.typography.uiLabel,
                       )
                     },
                     modifier = Modifier.testTag("settings_default_view_${mode.name.lowercase()}"),
@@ -360,12 +365,12 @@ fun SettingsScreen(
                 ) {
                   Text(
                     text = stringResource(R.string.settings_reduce_motion),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                   Text(
                     text = stringResource(R.string.settings_reduce_motion_desc),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
@@ -397,7 +402,7 @@ fun SettingsScreen(
               )
               Text(
                 text = stringResource(R.string.settings_about_privacy),
-                style = MaterialTheme.typography.bodySmall,
+                style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
@@ -426,12 +431,12 @@ fun SettingsScreen(
                 ) {
                   Text(
                     text = stringResource(R.string.settings_dev_typography_lab_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                   )
                   Text(
                     text = stringResource(R.string.settings_dev_typography_lab_desc),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DipeTheme.typography.uiBodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
@@ -547,7 +552,7 @@ private fun ThemeSwatchCard(
 
       Text(
         text = label,
-        style = MaterialTheme.typography.titleSmall,
+        style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
         color =
           if (selected) MaterialTheme.colorScheme.secondary
           else MaterialTheme.colorScheme.onSurface,
