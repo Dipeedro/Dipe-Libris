@@ -284,13 +284,13 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
       else -> Color(0xFFF1E6DF)
     }
 
-  val filterPillSelectedContainer = Color(0xFFB8A38C)
-  val filterPillSelectedContent =
-    if (wcagContrastRatio(scheme.onPrimary, filterPillSelectedContainer) >= 4.5f) {
-      scheme.onPrimary
-    } else {
-      scheme.onBackground
+  val filterPillSelectedContainer =
+    when {
+      isInkDark -> Color(0xFF7C6653)
+      isSepia -> Color(0xFFA38A70)
+      else -> Color(0xFFB8A38C)
     }
+  val filterPillSelectedContent = Color(0xFFFAF8F3)
 
   return DipeSemanticColors(
     canvas = scheme.background,

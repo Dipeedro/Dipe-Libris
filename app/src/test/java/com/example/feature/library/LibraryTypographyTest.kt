@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,6 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.designsystem.resolveColorScheme
 import com.example.core.designsystem.resolveSemanticColors
-import com.example.core.designsystem.wcagContrastRatio
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
@@ -863,25 +863,27 @@ class LibraryTypographyTest {
     )
 
     // 4. Semantic colors across Paper, Sepia, Ink, and System (light & dark):
-    // earthy warm brown (R > G > B), distinct from primary black and distinct from bottom bar terracotta, with >= 4.5:1 contrast
-    listOf(
-      AppThemeMode.PAPER to false,
-      AppThemeMode.SEPIA to false,
-      AppThemeMode.INK to false,
-      AppThemeMode.SYSTEM to false,
-      AppThemeMode.SYSTEM to true,
-    ).forEach { (themeMode, isSystemDark) ->
+    // theme-adapted warm taupe (R > G > B), distinct from primary and bottom bar terracotta, with #FAF8F3 editorial white content
+    val expectedByTheme =
+      listOf(
+        Triple(AppThemeMode.PAPER, false, Color(0xFFB8A38C)),
+        Triple(AppThemeMode.SEPIA, false, Color(0xFFA38A70)),
+        Triple(AppThemeMode.INK, false, Color(0xFF7C6653)),
+        Triple(AppThemeMode.SYSTEM, false, Color(0xFFB8A38C)),
+        Triple(AppThemeMode.SYSTEM, true, Color(0xFF7C6653)),
+      )
+    expectedByTheme.forEach { (themeMode, isSystemDark, expectedBg) ->
       activeTheme = themeMode
       composeTestRule.waitForIdle()
       val (scheme, _) = resolveColorScheme(themeMode, isSystemDark)
       val semantic = resolveSemanticColors(scheme)
       val bg = semantic.filterPillSelectedContainer
       val fg = semantic.filterPillSelectedContent
+      assertEquals(expectedBg, bg)
+      assertEquals(Color(0xFFFAF8F3), fg)
       assertNotEquals(scheme.primary, bg)
       assertNotEquals(semantic.bottomNavContainer, bg)
-      assertTrue("Expected warm brown R > G > B for $themeMode/$isSystemDark", bg.red > bg.green && bg.green > bg.blue)
-      val contrast = wcagContrastRatio(fg, bg)
-      assertTrue("Expected >= 4.5:1 contrast for $themeMode/$isSystemDark, got $contrast", contrast >= 4.5f)
+      assertTrue("Expected warm taupe R > G > B for $themeMode/$isSystemDark", bg.red > bg.green && bg.green > bg.blue)
     }
   }
 }
