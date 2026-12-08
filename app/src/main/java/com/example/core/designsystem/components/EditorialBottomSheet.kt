@@ -71,6 +71,8 @@ import androidx.core.view.WindowCompat
 import com.example.core.designsystem.DipeElevation
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.TopSquircleShape
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -97,9 +99,14 @@ fun EditorialModalBottomSheet(
   content: @Composable ColumnScope.(requestDismiss: () -> Unit) -> Unit,
 ) {
   val reduceMotion = DipeTheme.motion.reduceMotion
+  val sensory = rememberSensoryDispatcher()
   val density = LocalDensity.current
   val scope = rememberCoroutineScope()
   val isLightSheetBackground = containerColor.luminance() > 0.5f
+
+  LaunchedEffect(Unit) {
+    sensory(SensoryEvent.SheetOpened)
+  }
 
   val initialEnterOffsetPx =
     remember(reduceMotion, density) {

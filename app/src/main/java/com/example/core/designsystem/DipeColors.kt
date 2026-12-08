@@ -306,7 +306,7 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
     filterPillSelectedContainer = filterPillSelectedContainer,
     filterPillSelectedContent = filterPillSelectedContent,
     filterPillContainer = scheme.surfaceContainerLowest,
-    filterPillContent = scheme.onSurfaceVariant,
+    filterPillContent = Color(0xFFB8A38C),
     readingProgress = scheme.secondary,
     readingProgressTrack = scheme.surfaceContainerHigh,
     navBarContainer = navBarContainer,

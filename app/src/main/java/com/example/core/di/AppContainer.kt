@@ -28,6 +28,11 @@ import com.example.core.data.repository.RoomLibraryRepository
 import com.example.core.data.repository.RoomReadingJourneyRepository
 import com.example.core.data.repository.RoomStatisticsRepository
 import com.example.core.data.repository.StatisticsRepository
+import com.example.core.sensory.AndroidHapticPerformer
+import com.example.core.sensory.AndroidSensoryFeedbackController
+import com.example.core.sensory.NoOpSensoryFeedbackController
+import com.example.core.sensory.SensoryFeedbackController
+import com.example.core.sensory.SoundPoolAudioEngine
 
 interface AppContainer {
   val preferencesRepository: PreferencesRepository
@@ -43,6 +48,7 @@ interface AppContainer {
   val searchActivityCoordinator: SearchActivityCoordinator? get() = null
   val coverUpgradeCoordinator: CoverUpgradeCoordinator? get() = null
   val coverIntelligenceEngine: CoverIntelligenceEngine? get() = null
+  val sensoryFeedbackController: SensoryFeedbackController get() = NoOpSensoryFeedbackController
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -63,6 +69,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
   override val preferencesRepository: PreferencesRepository by lazy {
     DataStorePreferencesRepository(appContext)
+  }
+
+  override val sensoryFeedbackController: SensoryFeedbackController by lazy {
+    AndroidSensoryFeedbackController(
+      preferencesRepository = preferencesRepository,
+      soundEngine = SoundPoolAudioEngine(appContext),
+      hapticPerformer = AndroidHapticPerformer(appContext),
+    )
   }
 
   override val coverStorageManager: CoverStorageManager by lazy {

@@ -333,6 +333,10 @@
     <string name="settings_default_library_view">Visualização padrão da biblioteca</string>
     <string name="settings_reduce_motion">Reduzir movimento</string>
     <string name="settings_reduce_motion_desc">Minimiza transições entre telas.</string>
+    <string name="settings_sound_effects">Efeitos sonoros</string>
+    <string name="settings_sound_effects_desc">Cliques táteis e notas orgânicas discretas nas ações.</string>
+    <string name="settings_haptic_feedback">Feedback háptico</string>
+    <string name="settings_haptic_feedback_desc">Vibrações sutis nas interações principais.</string>
     <string name="settings_section_app_info">Aplicativo</string>
     <string name="settings_about_version">Versão %1$s</string>
     <string name="settings_about_privacy">Armazenamento offline no dispositivo.</string>

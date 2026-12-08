@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 
 /**
  * Shared filter pill for Library filter controls. Keeps uniform icon-to-label spacing,
@@ -45,6 +47,7 @@ internal fun LibraryFilterPill(
   leadingIconTestTag: String? = null,
   labelTestTag: String? = null,
 ) {
+  val sensory = rememberSensoryDispatcher()
   val containerColor = if (selected) selectedContainerColor else unselectedContainerColor
   val contentColor = if (selected) selectedContentColor else unselectedContentColor
   val startPadding = if (leadingIcon != null) 12.dp else 16.dp
@@ -57,7 +60,10 @@ internal fun LibraryFilterPill(
         .clip(CircleShape)
         .selectable(
           selected = selected,
-          onClick = onClick,
+          onClick = {
+            sensory(SensoryEvent.FilterChipToggled)
+            onClick()
+          },
           role = Role.Checkbox,
         ),
     contentAlignment = Alignment.Center,

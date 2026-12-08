@@ -20,12 +20,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.example.core.model.AppThemeMode
 import com.example.core.model.TypographyPreset
+import com.example.core.sensory.LocalSensoryFeedback
+import com.example.core.sensory.NoOpSensoryFeedbackController
+import com.example.core.sensory.SensoryFeedbackController
 
 @Composable
 fun DipeLibrisTheme(
   themeMode: AppThemeMode = AppThemeMode.PAPER,
   typographyPreset: TypographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
   userReduceMotion: Boolean = false,
+  sensoryFeedbackController: SensoryFeedbackController = NoOpSensoryFeedbackController,
   content: @Composable () -> Unit,
 ) {
   val isSystemDark = isSystemInDarkTheme()
@@ -85,6 +89,7 @@ fun DipeLibrisTheme(
     LocalDipeMotion provides motionConfig,
     LocalDipeBrandTokens provides brandTokens,
     LocalDipeCoverTokens provides DefaultCoverTokens,
+    LocalSensoryFeedback provides sensoryFeedbackController,
   ) {
     MaterialTheme(
       colorScheme = colorScheme,
@@ -107,6 +112,9 @@ object DipeTheme {
 
   val motion: DipeMotionConfig
     @Composable get() = LocalDipeMotion.current
+
+  val sensory: SensoryFeedbackController
+    @Composable get() = LocalSensoryFeedback.current
 }
 
 /**

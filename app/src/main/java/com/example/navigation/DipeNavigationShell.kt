@@ -98,6 +98,8 @@ import com.example.core.designsystem.EndSquircleShape
 import com.example.core.designsystem.TopSquircleShape
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.di.AppContainer
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
 import com.example.feature.dev.TypographyLabScreen
 import com.example.feature.diary.DiaryScreen
@@ -132,6 +134,7 @@ fun DipeNavigationShell(
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDestination = navBackStackEntry?.destination
   val motion = DipeTheme.motion
+  val sensory = rememberSensoryDispatcher()
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
@@ -204,9 +207,22 @@ fun DipeNavigationShell(
       TopLevelDestination.entries.any { top -> dest.hasRoute(top.route::class) }
     } ?: true
 
+  val openBookWithSensory: (Long) -> Unit =
+    remember(navController, sensory) {
+      { workId ->
+        sensory(SensoryEvent.BookOpened)
+        navController.navigate(BookDetailRoute(workId))
+      }
+    }
+
   val navigateToTopLevel: (TopLevelDestination) -> Unit =
-    remember(navController) {
+    remember(navController, sensory) {
       { destination ->
+        val alreadyOnTab =
+          navController.currentDestination?.hasRoute(destination.route::class) == true
+        if (!alreadyOnTab) {
+          sensory(SensoryEvent.NavTabSelected)
+        }
         navController.navigate(destination.route) {
           popUpTo(navController.graph.findStartDestination().id) { saveState = true }
           launchSingleTop = true
@@ -317,7 +333,7 @@ fun DipeNavigationShell(
               HomeScreen(
                 uiState = homeState,
                 widthClass = widthClass,
-                onOpenBook = { workId -> navController.navigate(BookDetailRoute(workId)) },
+                onOpenBook = openBookWithSensory,
                 onChooseFromLibrary = { navigateToTopLevel(TopLevelDestination.LIBRARY) },
                 onCatalogBook = { navController.navigate(BookSearchRoute()) },
                 onUpdateProgressByPage = { book, page, note ->
@@ -360,8 +376,11 @@ fun DipeNavigationShell(
                 onSortOrderChange = libraryViewModel::setSortOrder,
                 onViewModeChange = libraryViewModel::setViewMode,
                 onOpenAddBook = { navController.navigate(BookSearchRoute()) },
-                onOpenBook = { workId -> navController.navigate(BookDetailRoute(workId)) },
-                onToggleFavorite = libraryViewModel::toggleFavorite,
+                onOpenBook = openBookWithSensory,
+                onToggleFavorite = { book ->
+                  sensory(SensoryEvent.FavoriteToggled(isFavorite = !book.isFavorite))
+                  libraryViewModel.toggleFavorite(book)
+                },
                 onUpdateBookStatus = libraryViewModel::updateStatus,
                 onDeleteBook = { workId -> libraryViewModel.deleteBook(workId) },
               )
@@ -416,7 +435,7 @@ fun DipeNavigationShell(
                     navController.navigate(BookReviewRoute(mode = "imported"))
                   }
                 },
-                onOpenExistingBook = { workId -> navController.navigate(BookDetailRoute(workId)) },
+                onOpenExistingBook = openBookWithSensory,
                 onDismissDuplicate = searchViewModel::dismissDuplicatePrompt,
                 onDuplicateAddCopy = { candidate, editionId, workId ->
                   searchViewModel.proceedAddCopyToExistingEdition(
@@ -456,6 +475,7 @@ fun DipeNavigationShell(
               IsbnScannerScreen(
                 widthClass = widthClass,
                 onIsbnDetected = { detectedIsbn ->
+                  sensory(SensoryEvent.IsbnDetected)
                   container.bibliographicDraftStore.setScannedIsbn(detectedIsbn)
                   navController.popBackStack()
                 },
@@ -488,6 +508,7 @@ fun DipeNavigationShell(
                 viewModel = reviewViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onSavedWork = { savedWorkId ->
+                  sensory(SensoryEvent.BookAdded)
                   navController.navigate(BookDetailRoute(savedWorkId)) {
                     popUpTo(LibraryRoute) { inclusive = false }
                     launchSingleTop = true
@@ -530,6 +551,7 @@ fun DipeNavigationShell(
                   onDismiss = { showNewDiarySheet = false },
                   onSave = { content ->
                     diaryViewModel.addEntry(content = content) {
+                      sensory(SensoryEvent.NoteSaved)
                       showNewDiarySheet = false
                     }
                   },
@@ -552,7 +574,7 @@ fun DipeNavigationShell(
                 widthClass = widthClass,
                 onEditIdentity = { showEditProfileSheet = true },
                 onOpenSettings = { navController.navigate(SettingsRoute) },
-                onOpenBook = { workId -> navController.navigate(BookDetailRoute(workId)) },
+                onOpenBook = openBookWithSensory,
               )
             }
 
@@ -570,6 +592,8 @@ fun DipeNavigationShell(
                 onSelectTypography = settingsViewModel::setTypographyPreset,
                 onSelectDefaultLibraryView = settingsViewModel::setDefaultLibraryViewMode,
                 onToggleReduceMotion = settingsViewModel::setReduceMotion,
+                onToggleSoundEffects = settingsViewModel::setSoundEffectsEnabled,
+                onToggleHapticFeedback = settingsViewModel::setHapticFeedbackEnabled,
                 onNavigateBack = { navController.popBackStack() },
                 onOpenTypographyLab =
                   if (BuildConfig.DEBUG) {
@@ -618,7 +642,10 @@ fun DipeNavigationShell(
               BookDetailScreen(
                 uiState = bookDetailState,
                 widthClass = widthClass,
-                onToggleFavorite = bookDetailViewModel::toggleFavorite,
+                onToggleFavorite = { currentFavorite ->
+                  sensory(SensoryEvent.FavoriteToggled(isFavorite = !currentFavorite))
+                  bookDetailViewModel.toggleFavorite(currentFavorite)
+                },
                 onUpdateStatus = bookDetailViewModel::updateStatus,
                 onOpenDiary = { navController.navigate(BookDiaryRoute(route.workId)) },
                 onConfirmDelete = {
@@ -694,8 +721,12 @@ fun DipeNavigationShell(
                 },
                 onPauseJourney = bookDetailViewModel::pauseJourney,
                 onResumeJourney = bookDetailViewModel::resumeJourney,
-                onCompleteJourney = bookDetailViewModel::completeJourney,
+                onCompleteJourney = { sessionId ->
+                  sensory(SensoryEvent.ReadingCompleted)
+                  bookDetailViewModel.completeJourney(sessionId)
+                },
                 onCompleteJourneyWithUndo = { sessionId, note ->
+                  sensory(SensoryEvent.ReadingCompleted)
                   val loadedTitle =
                     (bookDetailState as? com.example.feature.library.BookDetailUiState.Loaded)
                       ?.detail

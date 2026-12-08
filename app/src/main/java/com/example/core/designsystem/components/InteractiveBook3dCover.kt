@@ -46,13 +46,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -71,6 +69,8 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeCoverTokens
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
@@ -103,7 +103,7 @@ fun InteractiveBook3dCover(
   val reduceMotion = motion.reduceMotion
   val density = LocalDensity.current
   val coverTokens = LocalDipeCoverTokens.current
-  val hapticFeedback = LocalHapticFeedback.current
+  val sensory = rememberSensoryDispatcher()
   val viewConfiguration = LocalViewConfiguration.current
   val windowInfo = LocalWindowInfo.current
   val key = editionKey ?: title
@@ -113,7 +113,8 @@ fun InteractiveBook3dCover(
   var isPressed by remember(key) { mutableStateOf(false) }
   var isHoldingFlip by remember(key) { mutableStateOf(false) }
   var accessibilityInspected by remember(key) { mutableStateOf(false) }
-  var hasFiredHapticForCurrentFlip by remember(key) { mutableStateOf(false) }
+  var hasFiredForwardSensory by remember(key) { mutableStateOf(false) }
+  var hasCrossedFlipMidpoint by remember(key) { mutableStateOf(false) }
   var measuredCoverSize by remember(key) { mutableStateOf(IntSize.Zero) }
   val flipProgress = remember(key) { Animatable(0f) }
 
@@ -122,7 +123,8 @@ fun InteractiveBook3dCover(
       isPressed = false
       isHoldingFlip = false
       accessibilityInspected = false
-      hasFiredHapticForCurrentFlip = false
+      hasFiredForwardSensory = false
+      hasCrossedFlipMidpoint = false
     }
   }
 
@@ -134,6 +136,24 @@ fun InteractiveBook3dCover(
   }
 
   val targetFlipped = isHoldingFlip || accessibilityInspected
+  val currentTargetFlipped by rememberUpdatedState(targetFlipped)
+  LaunchedEffect(key) {
+    snapshotFlow { flipProgress.value }.collect { progress ->
+      if (progress >= 0.45f) {
+        hasCrossedFlipMidpoint = true
+      }
+      if (currentTargetFlipped && !hasFiredForwardSensory && progress >= 0.90f) {
+        hasFiredForwardSensory = true
+        sensory(SensoryEvent.CoverFlippedForward)
+      }
+      if (!currentTargetFlipped && hasCrossedFlipMidpoint && progress <= 0.12f) {
+        hasCrossedFlipMidpoint = false
+        hasFiredForwardSensory = false
+        sensory(SensoryEvent.CoverReturned)
+      }
+    }
+  }
+
   LaunchedEffect(targetFlipped, reduceMotion, key) {
     if (targetFlipped) {
       flipProgress.animateTo(
@@ -145,12 +165,8 @@ fun InteractiveBook3dCover(
             easing = Book3dDefaults.FlipRevealEasing,
           ),
       )
-      if (isHoldingFlip && !hasFiredHapticForCurrentFlip && flipProgress.value >= 0.96f) {
-        hasFiredHapticForCurrentFlip = true
-        runCatching { hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress) }
-      }
     } else {
-      hasFiredHapticForCurrentFlip = false
+      hasFiredForwardSensory = false
       if (flipProgress.value > 0f) {
         val returnMs =
           if (reduceMotion) {

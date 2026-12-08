@@ -44,6 +44,8 @@ import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,6 +86,7 @@ fun BookDetailScreen(
 ) {
   val language = LocalAppLanguage.current
   val resources = LocalContext.current.resources
+  val sensory = rememberSensoryDispatcher()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
   val scope = rememberCoroutineScope()
   val modalState = rememberBookDetailModalState()
@@ -163,6 +166,7 @@ fun BookDetailScreen(
       LaunchedEffect(pagerState.settledPage, editions) {
         val settledEdition = editions.getOrNull(pagerState.settledPage)?.edition
         if (settledEdition != null && settledEdition.id != uiState.focusedEditionId) {
+          sensory(SensoryEvent.EditionPaged)
           actions.onSelectEdition(settledEdition.id)
         }
       }
@@ -174,6 +178,9 @@ fun BookDetailScreen(
       }
 
       val scrollToEdition: (Long) -> Unit = { targetEditionId ->
+        if (targetEditionId != uiState.focusedEditionId) {
+          sensory(SensoryEvent.EditionPaged)
+        }
         actions.onSelectEdition(targetEditionId)
         val targetIdx = editions.indexOfFirst { it.edition.id == targetEditionId }
         if (targetIdx >= 0) {

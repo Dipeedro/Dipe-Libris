@@ -125,6 +125,8 @@ import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.ReadingProgressMath
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -150,8 +152,13 @@ fun QuickProgressSheet(
 ) {
   val language = LocalAppLanguage.current
   val reduceMotion = DipeTheme.motion.reduceMotion
+  val sensory = rememberSensoryDispatcher()
   val density = LocalDensity.current
   val scope = rememberCoroutineScope()
+
+  LaunchedEffect(Unit) {
+    sensory(SensoryEvent.SheetOpened)
+  }
 
   val needsTotalPagesInput = (totalPages == null || totalPages <= 0) && onSavePageWithTotal != null
   var totalPagesInput by remember(bookTitle, totalPages) { mutableStateOf("") }
@@ -214,12 +221,16 @@ fun QuickProgressSheet(
 
   val applyDelta: (Int) -> Unit = { delta ->
     errorText = null
-    currentPage =
+    val nextPage =
       if (effectiveTotalPages != null && effectiveTotalPages > 0) {
         (currentPage + delta).coerceIn(0, effectiveTotalPages)
       } else {
         (currentPage + delta).coerceAtLeast(0)
       }
+    if (nextPage != currentPage) {
+      currentPage = nextPage
+      sensory(SensoryEvent.ProgressStepped)
+    }
   }
 
   val roundedPercent = livePreview.progressPercent.roundToInt().coerceIn(0, 100)
@@ -778,13 +789,26 @@ fun QuickProgressSheet(
                         ((trimmedTotalInput.isNotEmpty() && parsedEnteredTotal == null) ||
                           (requireTotalPagesIfMissing && trimmedTotalInput.isEmpty()))
                     when {
-                      hasInvalidEnteredTotal -> errorText = invalidTotalPagesMsg
-                      currentPage < 0 -> errorText = invalidNegativeMsg
-                      effectiveTotalPages != null && currentPage > effectiveTotalPages ->
+                      hasInvalidEnteredTotal -> {
+                        errorText = invalidTotalPagesMsg
+                        sensory(SensoryEvent.ValidationRejected)
+                      }
+                      currentPage < 0 -> {
+                        errorText = invalidNegativeMsg
+                        sensory(SensoryEvent.ValidationRejected)
+                      }
+                      effectiveTotalPages != null && currentPage > effectiveTotalPages -> {
                         errorText = invalidExceedsMsg
-                      onSavePageWithTotal != null ->
+                        sensory(SensoryEvent.ValidationRejected)
+                      }
+                      onSavePageWithTotal != null -> {
+                        sensory(SensoryEvent.ProgressSaved)
                         onSavePageWithTotal(currentPage, cleanNote, parsedEnteredTotal)
-                      else -> onSavePage(currentPage, cleanNote)
+                      }
+                      else -> {
+                        sensory(SensoryEvent.ProgressSaved)
+                        onSavePage(currentPage, cleanNote)
+                      }
                     }
                   },
                   shape = CircleShape,
@@ -839,6 +863,7 @@ fun QuickProgressSheet(
         Button(
           onClick = {
             showCompleteConfirmation = false
+            sensory(SensoryEvent.ReadingCompleted)
             onMarkFinished(noteText.trim().takeIf { it.isNotEmpty() })
           },
           shape = CircleShape,

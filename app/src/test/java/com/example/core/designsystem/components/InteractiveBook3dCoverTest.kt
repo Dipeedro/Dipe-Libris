@@ -11,9 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -28,10 +25,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import android.view.View
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.SensoryFeedbackController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,21 +82,32 @@ class InteractiveBook3dCoverTest {
   @Test
   fun holdFlipsToVersoFiresHapticOnceAndReturnsOnReleaseWithoutSelection() {
     var clickCount = 0
-    val hapticCalls = mutableListOf<HapticFeedbackType>()
-    val recordingHaptic =
-      object : HapticFeedback {
-        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-          hapticCalls.add(hapticFeedbackType)
+    val sensoryCalls = mutableListOf<SensoryEvent>()
+    val recordingSensory =
+      object : SensoryFeedbackController {
+        override fun preload() = Unit
+
+        override fun attachHostView(view: View) = Unit
+
+        override fun detachHostView(view: View) = Unit
+
+        override fun dispatch(event: SensoryEvent, anchorView: View?) {
+          sensoryCalls.add(event)
         }
+
+        override fun release() = Unit
       }
     val progressSamples = mutableListOf<Float>()
 
     composeTestRule.setContent {
       CompositionLocalProvider(
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
-        LocalHapticFeedback provides recordingHaptic,
       ) {
-        DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = false) {
+        DipeLibrisTheme(
+          themeMode = AppThemeMode.PAPER,
+          userReduceMotion = false,
+          sensoryFeedbackController = recordingSensory,
+        ) {
           Box(modifier = Modifier.width(120.dp)) {
             InteractiveBook3dCover(
               title = "Dom Casmurro",
@@ -117,6 +128,7 @@ class InteractiveBook3dCoverTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_hold_tile_back_face").assertDoesNotExist()
+    assertTrue("No sensory event should fire on initial idle mount", sensoryCalls.isEmpty())
 
     composeTestRule.onNodeWithTag("book_hold_tile").performTouchInput { down(center) }
     composeTestRule.mainClock.advanceTimeBy(700)
@@ -137,7 +149,7 @@ class InteractiveBook3dCoverTest {
         useUnmergedTree = true,
       )
       .assertIsDisplayed()
-    assertEquals(listOf(HapticFeedbackType.LongPress), hapticCalls)
+    assertEquals(listOf(SensoryEvent.CoverFlippedForward), sensoryCalls)
     assertTrue("Expected flip progress updates toward 1f", progressSamples.any { it >= 0.96f })
 
     composeTestRule.onNodeWithTag("book_hold_tile").performTouchInput { up() }
@@ -145,6 +157,7 @@ class InteractiveBook3dCoverTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("book_hold_tile_back_face").assertDoesNotExist()
+    assertEquals(listOf(SensoryEvent.CoverFlippedForward, SensoryEvent.CoverReturned), sensoryCalls)
     assertEquals(0, clickCount)
   }
 

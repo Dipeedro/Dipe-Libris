@@ -28,6 +28,7 @@ class DipeLibrisApplication : Application(), ImageLoaderFactory {
   override fun onCreate() {
     super.onCreate()
     container = DefaultAppContainer(this)
+    container.sensoryFeedbackController.preload()
     cleanupScope.launch {
       runCatching {
         val legacyCache = File(cacheDir, "cover_image_cache")

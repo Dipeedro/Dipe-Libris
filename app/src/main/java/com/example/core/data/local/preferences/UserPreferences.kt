@@ -13,6 +13,8 @@ data class UserPreferences(
   val typographyPreset: TypographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
   val defaultLibraryViewMode: LibraryViewMode = LibraryViewMode.GRID,
   val reduceMotion: Boolean = false,
+  val soundEffectsEnabled: Boolean = true,
+  val hapticFeedbackEnabled: Boolean = true,
   val readerName: String = "",
   val readerBio: String = "",
 )

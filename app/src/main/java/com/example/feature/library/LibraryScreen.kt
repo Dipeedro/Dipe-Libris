@@ -141,6 +141,8 @@ import com.example.core.model.CatalogBook
 import com.example.core.model.LibrarySortOrder
 import com.example.core.model.LibraryViewMode
 import com.example.core.model.ReadingStatus
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -188,6 +190,7 @@ fun LibraryScreen(
   val language = LocalAppLanguage.current
   val density = LocalDensity.current
   val reduceMotion = DipeTheme.motion.reduceMotion
+  val sensory = rememberSensoryDispatcher()
   val configuration = LocalConfiguration.current
   val gridState = rememberLazyGridState()
   val listState = rememberLazyListState()
@@ -467,6 +470,7 @@ fun LibraryScreen(
 
   val handleCycleViewMode: () -> Unit = {
     val nextMode = nextViewMode(uiState.viewMode)
+    sensory(SensoryEvent.FilterChipToggled)
     onViewModeChange(nextMode)
     modePillMode = nextMode
     modePillTrigger++

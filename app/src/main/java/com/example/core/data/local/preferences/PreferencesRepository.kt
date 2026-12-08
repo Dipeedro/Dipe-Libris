@@ -32,6 +32,10 @@ interface PreferencesRepository {
 
   suspend fun setReduceMotion(reduceMotion: Boolean)
 
+  suspend fun setSoundEffectsEnabled(enabled: Boolean) {}
+
+  suspend fun setHapticFeedbackEnabled(enabled: Boolean) {}
+
   suspend fun setReaderIdentity(name: String, bio: String)
 }
 
@@ -43,6 +47,8 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
     val TYPOGRAPHY_PRESET = stringPreferencesKey("typography_preset")
     val DEFAULT_LIBRARY_VIEW = stringPreferencesKey("default_library_view")
     val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+    val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
+    val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
     val READER_NAME = stringPreferencesKey("reader_name")
     val READER_BIO = stringPreferencesKey("reader_bio")
   }
@@ -63,6 +69,8 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
           typographyPreset = TypographyPreset.fromName(prefs[Keys.TYPOGRAPHY_PRESET]),
           defaultLibraryViewMode = LibraryViewMode.fromName(prefs[Keys.DEFAULT_LIBRARY_VIEW]),
           reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+          soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true,
+          hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
           readerName = prefs[Keys.READER_NAME] ?: "",
           readerBio = prefs[Keys.READER_BIO] ?: "",
         )
@@ -86,6 +94,14 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
 
   override suspend fun setReduceMotion(reduceMotion: Boolean) {
     context.dataStore.edit { it[Keys.REDUCE_MOTION] = reduceMotion }
+  }
+
+  override suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
+  }
+
+  override suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
+    context.dataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
   }
 
   override suspend fun setReaderIdentity(name: String, bio: String) {

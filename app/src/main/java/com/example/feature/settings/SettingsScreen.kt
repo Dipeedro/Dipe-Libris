@@ -62,6 +62,8 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
 import com.example.core.model.TypographyPreset
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,9 +77,12 @@ fun SettingsScreen(
   onToggleReduceMotion: (Boolean) -> Unit,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
+  onToggleSoundEffects: (Boolean) -> Unit = {},
+  onToggleHapticFeedback: (Boolean) -> Unit = {},
   onOpenTypographyLab: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
+  val sensory = rememberSensoryDispatcher()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
 
   val chipColors =
@@ -126,7 +131,10 @@ fun SettingsScreen(
                 val selected = preferences.language == language
                 FilterChip(
                   selected = selected,
-                  onClick = { onSelectLanguage(language) },
+                  onClick = {
+                    if (!selected) sensory(SensoryEvent.FilterChipToggled)
+                    onSelectLanguage(language)
+                  },
                   shape = CircleShape,
                   colors = chipColors,
                   border = null,
@@ -175,7 +183,10 @@ fun SettingsScreen(
                       mode = mode,
                       label = themeModeLabel(mode),
                       selected = preferences.themeMode == mode,
-                      onClick = { onSelectTheme(mode) },
+                      onClick = {
+                        if (preferences.themeMode != mode) sensory(SensoryEvent.FilterChipToggled)
+                        onSelectTheme(mode)
+                      },
                       modifier =
                         Modifier.weight(1f)
                           .testTag("settings_theme_${mode.name.lowercase()}"),
@@ -194,7 +205,10 @@ fun SettingsScreen(
                   mode = mode,
                   label = themeModeLabel(mode),
                   selected = preferences.themeMode == mode,
-                  onClick = { onSelectTheme(mode) },
+                  onClick = {
+                    if (preferences.themeMode != mode) sensory(SensoryEvent.FilterChipToggled)
+                    onSelectTheme(mode)
+                  },
                   modifier =
                     Modifier.weight(1f)
                       .testTag("settings_theme_${mode.name.lowercase()}"),
@@ -222,7 +236,10 @@ fun SettingsScreen(
                     R.string.settings_typo_modern to R.string.settings_typo_modern_desc
                 }
               Surface(
-                onClick = { onSelectTypography(preset) },
+                onClick = {
+                  if (!selected) sensory(SensoryEvent.FilterChipToggled)
+                  onSelectTypography(preset)
+                },
                 shape = MaterialTheme.shapes.large,
                 color =
                   if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
@@ -326,7 +343,10 @@ fun SettingsScreen(
                   val selected = preferences.defaultLibraryViewMode == mode
                   FilterChip(
                     selected = selected,
-                    onClick = { onSelectDefaultLibraryView(mode) },
+                    onClick = {
+                      if (!selected) sensory(SensoryEvent.FilterChipToggled)
+                      onSelectDefaultLibraryView(mode)
+                    },
                     shape = CircleShape,
                     colors = chipColors,
                     border = null,
@@ -353,7 +373,10 @@ fun SettingsScreen(
                 modifier =
                   Modifier.fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
-                    .clickable { onToggleReduceMotion(!preferences.reduceMotion) }
+                    .clickable {
+                      sensory(SensoryEvent.FilterChipToggled)
+                      onToggleReduceMotion(!preferences.reduceMotion)
+                    }
                     .padding(vertical = DipeSpacing.xs)
                     .testTag("settings_reduce_motion_row"),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -376,8 +399,75 @@ fun SettingsScreen(
                 }
                 Switch(
                   checked = preferences.reduceMotion,
-                  onCheckedChange = onToggleReduceMotion,
+                  onCheckedChange = { enabled ->
+                    sensory(SensoryEvent.FilterChipToggled)
+                    onToggleReduceMotion(enabled)
+                  },
                   modifier = Modifier.testTag("settings_reduce_motion_switch"),
+                )
+              }
+
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable { onToggleSoundEffects(!preferences.soundEffectsEnabled) }
+                    .padding(vertical = DipeSpacing.xs)
+                    .testTag("settings_sound_effects_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                ) {
+                  Text(
+                    text = stringResource(R.string.settings_sound_effects),
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = stringResource(R.string.settings_sound_effects_desc),
+                    style = DipeTheme.typography.uiBodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Switch(
+                  checked = preferences.soundEffectsEnabled,
+                  onCheckedChange = onToggleSoundEffects,
+                  modifier = Modifier.testTag("settings_sound_effects_switch"),
+                )
+              }
+
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable { onToggleHapticFeedback(!preferences.hapticFeedbackEnabled) }
+                    .padding(vertical = DipeSpacing.xs)
+                    .testTag("settings_haptic_feedback_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                ) {
+                  Text(
+                    text = stringResource(R.string.settings_haptic_feedback),
+                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = stringResource(R.string.settings_haptic_feedback_desc),
+                    style = DipeTheme.typography.uiBodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Switch(
+                  checked = preferences.hapticFeedbackEnabled,
+                  onCheckedChange = onToggleHapticFeedback,
+                  modifier = Modifier.testTag("settings_haptic_feedback_switch"),
                 )
               }
             }

@@ -881,6 +881,7 @@ class LibraryTypographyTest {
       val fg = semantic.filterPillSelectedContent
       assertEquals(expectedBg, bg)
       assertEquals(Color(0xFFFAF8F3), fg)
+      assertEquals(Color(0xFFB8A38C), semantic.filterPillContent)
       assertNotEquals(scheme.primary, bg)
       assertNotEquals(semantic.bottomNavContainer, bg)
       assertTrue("Expected warm taupe R > G > B for $themeMode/$isSystemDark", bg.red > bg.green && bg.green > bg.blue)

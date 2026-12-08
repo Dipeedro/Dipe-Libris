@@ -43,4 +43,12 @@ class SettingsViewModel(
   fun setReduceMotion(reduceMotion: Boolean) {
     viewModelScope.launch { preferencesRepository.setReduceMotion(reduceMotion) }
   }
+
+  fun setSoundEffectsEnabled(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setSoundEffectsEnabled(enabled) }
+  }
+
+  fun setHapticFeedbackEnabled(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setHapticFeedbackEnabled(enabled) }
+  }
 }

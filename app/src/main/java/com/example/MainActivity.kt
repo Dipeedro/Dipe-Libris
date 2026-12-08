@@ -11,12 +11,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,6 +86,12 @@ class MainActivity : ComponentActivity() {
           val localizedConfig =
             remember(localizedContext) { localizedContext.resources.configuration }
 
+          val hostView = LocalView.current
+          DisposableEffect(hostView, container) {
+            container.sensoryFeedbackController.attachHostView(hostView)
+            onDispose { container.sensoryFeedbackController.detachHostView(hostView) }
+          }
+
           SideEffect { LocaleManager.applyDefaultLocale(prefs.language) }
 
           CompositionLocalProvider(
@@ -98,6 +106,7 @@ class MainActivity : ComponentActivity() {
               themeMode = prefs.themeMode,
               typographyPreset = prefs.typographyPreset,
               userReduceMotion = prefs.reduceMotion,
+              sensoryFeedbackController = container.sensoryFeedbackController,
             ) {
               DipeNavigationShell(container = container)
             }
