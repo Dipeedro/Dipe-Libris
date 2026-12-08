@@ -1,15 +1,26 @@
 package com.example.feature.home
 
 import android.content.Context
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -20,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -532,5 +544,145 @@ class HomeTypographyTest {
     assertEquals(1L, savedBookId)
     assertEquals(154, savedPage)
     composeTestRule.onNodeWithTag("quick_progress_sheet").assertDoesNotExist()
+  }
+
+  private class SpyIndicationNodeFactory : IndicationNodeFactory {
+    var createCount = 0
+    var drawCount = 0
+
+    override fun create(interactionSource: InteractionSource): DelegatableNode {
+      createCount += 1
+      return object : Modifier.Node(), DrawModifierNode {
+        override fun ContentDrawScope.draw() {
+          drawCount += 1
+          drawContent()
+        }
+      }
+    }
+
+    override fun equals(other: Any?): Boolean = this === other
+
+    override fun hashCode(): Int = System.identityHashCode(this)
+  }
+
+  @Test
+  fun homeFeaturedBookAndProgressAreasHaveNoPressVisualIndicationWhilePreservingClicks() {
+    val spyIndication = SpyIndicationNodeFactory()
+    val book = sampleReadingBooks(knownTotalPages = true).first()
+    var openedBookId: Long? = null
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+          CompositionLocalProvider(LocalIndication provides spyIndication) {
+            HomeScreen(
+              uiState =
+                HomeUiState(
+                  currentlyReading = listOf(book),
+                  snapshot = ArchiveSnapshot(readingCount = 1),
+                  isLoading = false,
+                ),
+              widthClass = WindowWidthClass.COMPACT,
+              onOpenBook = { openedBookId = it },
+            )
+          }
+        }
+      }
+    }
+
+    composeTestRule
+      .onNodeWithTag("home_featured_book_area")
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    composeTestRule
+      .onNodeWithTag("home_featured_progress_trigger")
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+
+    // Press and hold featured book area -> zero indication created or drawn; releasing opens detail
+    composeTestRule.onNodeWithTag("home_featured_book_area").performTouchInput {
+      down(center)
+      advanceEventTime(500L)
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(0, spyIndication.createCount)
+    assertEquals(0, spyIndication.drawCount)
+
+    composeTestRule.onNodeWithTag("home_featured_book_area").performTouchInput { up() }
+    composeTestRule.waitForIdle()
+    assertEquals(1L, openedBookId)
+
+    // Press and hold progress bar trigger -> zero indication created or drawn; releasing opens sheet
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performTouchInput {
+      down(center)
+      advanceEventTime(500L)
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(0, spyIndication.createCount)
+    assertEquals(0, spyIndication.drawCount)
+
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performTouchInput { up() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w1280dp-h800dp-land-xhdpi")
+  fun homeLandscapeBookCoverDetailsAndProgressHaveNoPressVisualIndication() {
+    val spyIndication = SpyIndicationNodeFactory()
+    val book = sampleReadingBooks(knownTotalPages = true).first()
+    var openedBookCount = 0
+
+    composeTestRule.setContent {
+      val localized = remember { ptContext() }
+      CompositionLocalProvider(
+        LocalContext provides localized,
+        LocalConfiguration provides localized.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+          CompositionLocalProvider(LocalIndication provides spyIndication) {
+            HomeScreen(
+              uiState =
+                HomeUiState(
+                  currentlyReading = listOf(book),
+                  snapshot = ArchiveSnapshot(readingCount = 1),
+                  isLoading = false,
+                ),
+              widthClass = WindowWidthClass.EXPANDED,
+              onOpenBook = { openedBookCount += 1 },
+            )
+          }
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("home_featured_book_area").performTouchInput {
+      down(center)
+      advanceEventTime(500L)
+      up()
+    }
+    composeTestRule.onNodeWithTag("home_featured_details_area").performTouchInput {
+      down(center)
+      advanceEventTime(500L)
+      up()
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(2, openedBookCount)
+    assertEquals(0, spyIndication.createCount)
+    assertEquals(0, spyIndication.drawCount)
+
+    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performTouchInput {
+      down(center)
+      advanceEventTime(500L)
+      up()
+    }
+    composeTestRule.waitForIdle()
+    assertEquals(0, spyIndication.createCount)
+    assertEquals(0, spyIndication.drawCount)
+    composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
   }
 }

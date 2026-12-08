@@ -92,6 +92,7 @@
     <string name="library_view_shelf">Shelf</string>
     <string name="library_view_gallery">Gallery</string>
     <string name="library_filter_all">All</string>
+    <string name="library_filter_favorite">Favorite</string>
     <string name="library_sort_recent">Recently added</string>
     <string name="library_sort_title">Title (A–Z)</string>
     <string name="library_sort_author">Author (A–Z)</string>

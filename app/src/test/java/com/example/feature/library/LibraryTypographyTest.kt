@@ -7,12 +7,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -35,6 +41,9 @@ import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LoraFontFamily
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.displayFontFamilyFor
+import com.example.core.designsystem.resolveColorScheme
+import com.example.core.designsystem.resolveSemanticColors
+import com.example.core.designsystem.wcagContrastRatio
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
@@ -48,8 +57,10 @@ import com.example.core.model.LibraryViewMode
 import com.example.core.model.ReadingStatus
 import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -165,7 +176,7 @@ class LibraryTypographyTest {
             onSearchChange = { searchQuery = it },
             onStatusFilterChange = {
               statusFilter = it
-              books = if (it == ReadingStatus.PAUSED) emptyList() else listOf(sampleBook())
+              books = if (it == ReadingStatus.FINISHED) emptyList() else listOf(sampleBook())
             },
             onGenreFilterChange = { genreFilter = it },
             onSortOrderChange = {},
@@ -277,7 +288,7 @@ class LibraryTypographyTest {
 
     // Verify filtered empty state under LITERARY_PRESS
     searchQuery = ""
-    composeTestRule.onNodeWithTag("library_filter_paused").performClick()
+    composeTestRule.onNodeWithTag("library_filter_finished").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_filtered_empty_stage").assertIsDisplayed()
     val filteredTitle = context.getString(R.string.library_empty_filtered_new_title)
@@ -539,6 +550,13 @@ class LibraryTypographyTest {
         composeTestRule.onNodeWithText(showLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
       )
     }
+
+    val pillBounds = composeTestRule.onNodeWithTag("library_genre_filter_fantasy").fetchSemanticsNode().boundsInRoot
+    val labelBounds = composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    val leftPadding = labelBounds.left - pillBounds.left
+    val rightPadding = pillBounds.right - labelBounds.right
+    assertTrue("Expected balanced horizontal padding on iconless pill", abs(leftPadding - rightPadding) <= 2f)
+    assertTrue("Expected vertical centering on iconless pill", abs(pillBounds.center.y - labelBounds.center.y) <= 2f)
   }
 
   @Test
@@ -738,6 +756,132 @@ class LibraryTypographyTest {
         composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout()
       assertEquals(InterFontFamily, chipLayout.layoutInput.style.fontFamily)
       assertFalse(chipLayout.didOverflowHeight)
+    }
+  }
+
+  @Test
+  fun libraryFilterPillsHaveWarmBrownSemanticColorsConsistentIconSpacingAndFavoriteOption() {
+    val readingFav =
+      sampleBook(id = 1L, title = "Dom Casmurro", author = "Machado de Assis")
+        .let { it.copy(work = it.work.copy(status = ReadingStatus.READING, isFavorite = true)) }
+    val finishedNonFav =
+      sampleBook(id = 2L, title = "Iracema", author = "José de Alencar")
+        .let { it.copy(work = it.work.copy(status = ReadingStatus.FINISHED, isFavorite = false)) }
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var statusFilter by mutableStateOf<ReadingStatus?>(null)
+    var favoriteOnly by mutableStateOf(false)
+    val allBooks = listOf(readingFav, finishedNonFav)
+
+    composeTestRule.setContent {
+      PtLocalizedScope {
+        DipeLibrisTheme(themeMode = activeTheme, userReduceMotion = true) {
+          val filtered =
+            allBooks.filter { book ->
+              (statusFilter == null || book.status == statusFilter) && (!favoriteOnly || book.isFavorite)
+            }
+          LibraryScreen(
+            uiState =
+              LibraryUiState(
+                books = filtered,
+                totalCatalogCount = allBooks.size,
+                readingCount = 1,
+                statusFilter = statusFilter,
+                favoriteOnly = favoriteOnly,
+                viewMode = LibraryViewMode.GRID,
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onSearchChange = {},
+            onStatusFilterChange = { statusFilter = it },
+            onFavoriteFilterChange = { favoriteOnly = it },
+            onSortOrderChange = {},
+            onViewModeChange = {},
+            onOpenAddBook = {},
+            onOpenBook = {},
+          )
+        }
+      }
+    }
+
+    val context = ptContext()
+    // 1. Paused and Abandoned filter pills are removed
+    composeTestRule.onNodeWithTag("library_filter_paused").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("library_filter_abandoned").assertDoesNotExist()
+    composeTestRule.onNodeWithText(context.getString(R.string.status_paused)).assertDoesNotExist()
+    composeTestRule.onNodeWithText(context.getString(R.string.status_abandoned)).assertDoesNotExist()
+
+    // 2. Consistent icon-to-label horizontal gap and vertical alignment across all pills
+    val rowMatcher =
+      SemanticsMatcher("LibraryFilterScrollRow") {
+        androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange in it.config
+      } and hasScrollToNodeAction() and hasAnyDescendant(hasTestTag("library_filter_all"))
+
+    val keys = listOf("all", "unread", "reading", "finished", "favorite")
+    val gapsPx = mutableListOf<Float>()
+    keys.forEach { key ->
+      composeTestRule.onNode(rowMatcher).performScrollToNode(hasTestTag("library_filter_$key"))
+      composeTestRule.waitForIdle()
+      val iconBounds =
+        composeTestRule
+          .onNodeWithTag("library_filter_icon_$key", useUnmergedTree = true)
+          .fetchSemanticsNode()
+          .boundsInRoot
+      val labelBounds =
+        composeTestRule
+          .onNodeWithTag("library_filter_label_$key", useUnmergedTree = true)
+          .fetchSemanticsNode()
+          .boundsInRoot
+      val gap = labelBounds.left - iconBounds.right
+      assertTrue("Expected positive horizontal gap for $key, got $gap", gap > 0f)
+      gapsPx.add(gap)
+      val verticalDiff = abs(iconBounds.center.y - labelBounds.center.y)
+      assertTrue(
+        "Expected vertical alignment within 4px for $key, got $verticalDiff",
+        verticalDiff <= 4f,
+      )
+    }
+    val maxGap = gapsPx.max()
+    val minGap = gapsPx.min()
+    assertTrue("Expected invariant icon-text gap across pills, gaps=$gapsPx", (maxGap - minGap) <= 2f)
+
+    // 3. Selecting Favorito preserves gap & filters books strictly by isFavorite
+    composeTestRule.onNodeWithTag("library_filter_favorite").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("library_filter_favorite").assertIsSelected()
+    composeTestRule.onNodeWithTag("library_filter_all").assertIsNotSelected()
+    composeTestRule.onNodeWithTag("library_grid_book_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("library_grid_book_2").assertDoesNotExist()
+
+    val selectedFavIconBounds =
+      composeTestRule.onNodeWithTag("library_filter_icon_favorite", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    val selectedFavLabelBounds =
+      composeTestRule.onNodeWithTag("library_filter_label_favorite", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    val selectedGap = selectedFavLabelBounds.left - selectedFavIconBounds.right
+    assertTrue(
+      "Expected icon-text gap unchanged when selected: $selectedGap vs $minGap",
+      abs(selectedGap - minGap) <= 2f,
+    )
+
+    // 4. Semantic colors across Paper, Sepia, Ink, and System (light & dark):
+    // earthy warm brown (R > G > B), distinct from primary black and distinct from bottom bar terracotta, with >= 4.5:1 contrast
+    listOf(
+      AppThemeMode.PAPER to false,
+      AppThemeMode.SEPIA to false,
+      AppThemeMode.INK to false,
+      AppThemeMode.SYSTEM to false,
+      AppThemeMode.SYSTEM to true,
+    ).forEach { (themeMode, isSystemDark) ->
+      activeTheme = themeMode
+      composeTestRule.waitForIdle()
+      val (scheme, _) = resolveColorScheme(themeMode, isSystemDark)
+      val semantic = resolveSemanticColors(scheme)
+      val bg = semantic.filterPillSelectedContainer
+      val fg = semantic.filterPillSelectedContent
+      assertNotEquals(scheme.primary, bg)
+      assertNotEquals(semantic.bottomNavContainer, bg)
+      assertTrue("Expected warm brown R > G > B for $themeMode/$isSystemDark", bg.red > bg.green && bg.green > bg.blue)
+      val contrast = wcagContrastRatio(fg, bg)
+      assertTrue("Expected >= 4.5:1 contrast for $themeMode/$isSystemDark, got $contrast", contrast >= 4.5f)
     }
   }
 }

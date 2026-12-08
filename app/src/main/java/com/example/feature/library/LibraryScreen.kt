@@ -49,16 +49,15 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -69,8 +68,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -186,6 +183,7 @@ fun LibraryScreen(
   onGenreFilterChange: (Long?) -> Unit = {},
   onUpdateBookStatus: (Long, ReadingStatus) -> Unit = { _, _ -> },
   onDeleteBook: (Long) -> Unit = {},
+  onFavoriteFilterChange: (Boolean) -> Unit = {},
 ) {
   val language = LocalAppLanguage.current
   val density = LocalDensity.current
@@ -420,7 +418,12 @@ fun LibraryScreen(
     remember(uiState.readingCount, uiState.books, uiState.totalCatalogCount) {
       if (uiState.readingCount > 0) {
         uiState.readingCount
-      } else if (uiState.statusFilter == null && uiState.genreFilter == null && uiState.searchQuery.isBlank()) {
+      } else if (
+        uiState.statusFilter == null &&
+          !uiState.favoriteOnly &&
+          uiState.genreFilter == null &&
+          uiState.searchQuery.isBlank()
+      ) {
         uiState.books.count { it.status == ReadingStatus.READING }
       } else {
         0
@@ -472,6 +475,7 @@ fun LibraryScreen(
   val handleClearAllFilters: () -> Unit = {
     onSearchChange("")
     onStatusFilterChange(null)
+    onFavoriteFilterChange(false)
     onGenreFilterChange(null)
   }
 
@@ -494,6 +498,7 @@ fun LibraryScreen(
               horizontalPadding = horizontalPadding,
               searchQuery = uiState.searchQuery,
               statusFilter = uiState.statusFilter,
+              favoriteOnly = uiState.favoriteOnly,
               activeGenreName = activeGenre?.localizedName(language),
               viewMode = uiState.viewMode,
               hasActiveSheetBadge = hasActiveSheetBadge,
@@ -501,6 +506,7 @@ fun LibraryScreen(
               collapseFraction = collapseFraction,
               onSearchChange = onSearchChange,
               onStatusFilterChange = onStatusFilterChange,
+              onFavoriteFilterChange = onFavoriteFilterChange,
               onClearGenreFilter = { onGenreFilterChange(null) },
               onCycleViewMode = handleCycleViewMode,
               onOpenFiltersSheet = { showFiltersSheet = true },
@@ -513,6 +519,7 @@ fun LibraryScreen(
               subtitle = subtitle,
               searchQuery = uiState.searchQuery,
               statusFilter = uiState.statusFilter,
+              favoriteOnly = uiState.favoriteOnly,
               activeGenreName = activeGenre?.localizedName(language),
               viewMode = uiState.viewMode,
               hasActiveSheetBadge = hasActiveSheetBadge,
@@ -520,6 +527,7 @@ fun LibraryScreen(
               collapseFraction = collapseFraction,
               onSearchChange = onSearchChange,
               onStatusFilterChange = onStatusFilterChange,
+              onFavoriteFilterChange = onFavoriteFilterChange,
               onClearGenreFilter = { onGenreFilterChange(null) },
               onCycleViewMode = handleCycleViewMode,
               onOpenFiltersSheet = { showFiltersSheet = true },
@@ -913,6 +921,7 @@ private fun LibraryPortraitHeader(
   subtitle: String,
   searchQuery: String,
   statusFilter: ReadingStatus?,
+  favoriteOnly: Boolean,
   activeGenreName: String?,
   viewMode: LibraryViewMode,
   hasActiveSheetBadge: Boolean,
@@ -920,6 +929,7 @@ private fun LibraryPortraitHeader(
   collapseFraction: Float,
   onSearchChange: (String) -> Unit,
   onStatusFilterChange: (ReadingStatus?) -> Unit,
+  onFavoriteFilterChange: (Boolean) -> Unit,
   onClearGenreFilter: () -> Unit,
   onCycleViewMode: () -> Unit,
   onOpenFiltersSheet: () -> Unit,
@@ -1071,8 +1081,10 @@ private fun LibraryPortraitHeader(
         LibraryStatusChipsRow(
           horizontalPadding = horizontalPadding,
           statusFilter = statusFilter,
+          favoriteOnly = favoriteOnly,
           activeGenreName = activeGenreName,
           onStatusFilterChange = onStatusFilterChange,
+          onFavoriteFilterChange = onFavoriteFilterChange,
           onClearGenreFilter = onClearGenreFilter,
         )
       }
@@ -1086,6 +1098,7 @@ private fun LibraryLandscapeHeader(
   horizontalPadding: Dp,
   searchQuery: String,
   statusFilter: ReadingStatus?,
+  favoriteOnly: Boolean,
   activeGenreName: String?,
   viewMode: LibraryViewMode,
   hasActiveSheetBadge: Boolean,
@@ -1093,6 +1106,7 @@ private fun LibraryLandscapeHeader(
   collapseFraction: Float,
   onSearchChange: (String) -> Unit,
   onStatusFilterChange: (ReadingStatus?) -> Unit,
+  onFavoriteFilterChange: (Boolean) -> Unit,
   onClearGenreFilter: () -> Unit,
   onCycleViewMode: () -> Unit,
   onOpenFiltersSheet: () -> Unit,
@@ -1175,8 +1189,10 @@ private fun LibraryLandscapeHeader(
           horizontalPadding = horizontalPadding,
           trailingExtraPadding = DipeSpacing.md,
           statusFilter = statusFilter,
+          favoriteOnly = favoriteOnly,
           activeGenreName = activeGenreName,
           onStatusFilterChange = onStatusFilterChange,
+          onFavoriteFilterChange = onFavoriteFilterChange,
           onClearGenreFilter = onClearGenreFilter,
         )
       }
@@ -1185,35 +1201,34 @@ private fun LibraryLandscapeHeader(
   }
 }
 
+private val LibraryStatusFilterOptions =
+  listOf(
+    ReadingStatus.UNREAD,
+    ReadingStatus.READING,
+    ReadingStatus.FINISHED,
+  )
+
 private fun readingStatusFilterIcon(status: ReadingStatus): ImageVector =
   when (status) {
     ReadingStatus.UNREAD -> Icons.Outlined.BookmarkBorder
     ReadingStatus.READING -> Icons.AutoMirrored.Outlined.MenuBook
-    ReadingStatus.PAUSED -> Icons.Outlined.PauseCircle
     ReadingStatus.FINISHED -> Icons.Outlined.CheckCircle
-    ReadingStatus.ABANDONED -> Icons.Outlined.Cancel
+    ReadingStatus.PAUSED, ReadingStatus.ABANDONED -> Icons.Outlined.BookmarkBorder
   }
 
 @Composable
 private fun LibraryStatusChipsRow(
   horizontalPadding: Dp,
   statusFilter: ReadingStatus?,
+  favoriteOnly: Boolean,
   activeGenreName: String?,
   onStatusFilterChange: (ReadingStatus?) -> Unit,
+  onFavoriteFilterChange: (Boolean) -> Unit,
   onClearGenreFilter: () -> Unit,
   trailingExtraPadding: Dp = 0.dp,
 ) {
   val reduceMotion = DipeTheme.motion.reduceMotion
   val fadeBackgroundColor = MaterialTheme.colorScheme.background
-  val chipColors =
-    FilterChipDefaults.filterChipColors(
-      selectedContainerColor = MaterialTheme.colorScheme.primary,
-      selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-      selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-      labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-      iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 
   val statusRowState = rememberLazyListState()
   LaunchedEffect(activeGenreName) {
@@ -1243,87 +1258,67 @@ private fun LibraryStatusChipsRow(
     ) {
       if (activeGenreName != null) {
         item(key = "active_genre_chip", contentType = "genre_active") {
-          FilterChip(
+          LibraryFilterPill(
+            label = activeGenreName,
             selected = true,
             onClick = onClearGenreFilter,
-            label = {
-              Text(
-                text = activeGenreName,
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            },
-            trailingIcon = {
-              Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.library_filters_clear),
-                modifier = Modifier.size(14.dp),
-              )
-            },
-            shape = CircleShape,
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.secondary,
-                selectedTrailingIconColor = MaterialTheme.colorScheme.secondary,
-              ),
-            border = null,
+            trailingIcon = Icons.Outlined.Close,
+            trailingIconContentDescription = stringResource(R.string.library_filters_clear),
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedContentColor = MaterialTheme.colorScheme.secondary,
+            labelTestTag = "library_active_genre_label",
             modifier = Modifier.testTag("library_active_genre_chip"),
           )
         }
       }
 
       item(key = "filter_all", contentType = "status_filter") {
-        FilterChip(
-          selected = statusFilter == null,
-          onClick = { onStatusFilterChange(null) },
-          leadingIcon = {
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.LibraryBooks,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
-            )
+        LibraryFilterPill(
+          label = stringResource(R.string.library_filter_all),
+          selected = statusFilter == null && !favoriteOnly,
+          onClick = {
+            onFavoriteFilterChange(false)
+            onStatusFilterChange(null)
           },
-          label = {
-            Text(
-              text = stringResource(R.string.library_filter_all),
-              style = DipeTheme.typography.uiLabel,
-              maxLines = 1,
-              softWrap = false,
-            )
-          },
-          shape = CircleShape,
-          colors = chipColors,
-          border = null,
+          leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
+          leadingIconTestTag = "library_filter_icon_all",
+          labelTestTag = "library_filter_label_all",
           modifier = Modifier.testTag("library_filter_all"),
         )
       }
 
-      items(ReadingStatus.entries, key = { it.name }, contentType = { "status_filter" }) { status ->
-        val selected = statusFilter == status
-        FilterChip(
+      items(LibraryStatusFilterOptions, key = { it.name }, contentType = { "status_filter" }) { status ->
+        val selected = !favoriteOnly && statusFilter == status
+        val key = status.name.lowercase()
+        LibraryFilterPill(
+          label = readingStatusLabel(status),
           selected = selected,
-          onClick = { onStatusFilterChange(if (selected) null else status) },
-          leadingIcon = {
-            Icon(
-              imageVector = readingStatusFilterIcon(status),
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
-            )
+          onClick = {
+            onFavoriteFilterChange(false)
+            onStatusFilterChange(if (selected) null else status)
           },
-          label = {
-            Text(
-              text = readingStatusLabel(status),
-              style = DipeTheme.typography.uiLabel,
-              maxLines = 1,
-              softWrap = false,
-            )
+          leadingIcon = readingStatusFilterIcon(status),
+          leadingIconTestTag = "library_filter_icon_$key",
+          labelTestTag = "library_filter_label_$key",
+          modifier = Modifier.testTag("library_filter_$key"),
+        )
+      }
+
+      item(key = "filter_favorite", contentType = "status_filter") {
+        LibraryFilterPill(
+          label = stringResource(R.string.library_filter_favorite),
+          selected = favoriteOnly,
+          onClick = {
+            val next = !favoriteOnly
+            onFavoriteFilterChange(next)
+            if (next) {
+              onStatusFilterChange(null)
+            }
           },
-          shape = CircleShape,
-          colors = chipColors,
-          border = null,
-          modifier = Modifier.testTag("library_filter_${status.name.lowercase()}"),
+          leadingIcon = Icons.Outlined.FavoriteBorder,
+          leadingIconTestTag = "library_filter_icon_favorite",
+          labelTestTag = "library_filter_label_favorite",
+          modifier = Modifier.testTag("library_filter_favorite"),
         )
       }
     }

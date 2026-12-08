@@ -200,4 +200,41 @@ class LibraryViewModelAndSettingsTest {
     assertEquals(BookDetailUiState.NotFound, notFound)
     missingCollector.cancel()
   }
+
+  @Test
+  fun favoriteFilterShowsOnlyFavoriteBooksUsingExistingFavoriteField() = runTest {
+    val favReadingId =
+      libraryRepo.addBook("Dom Casmurro", "Machado de Assis", 256, 1899, null, ReadingStatus.READING)
+    libraryRepo.addBook("Memórias Póstumas", "Machado de Assis", 240, 1881, null, ReadingStatus.READING)
+    val favFinishedId =
+      libraryRepo.addBook("Grande Sertão: Veredas", "Guimarães Rosa", 600, 1956, null, ReadingStatus.FINISHED)
+
+    libraryRepo.toggleFavorite(favReadingId, currentFavorite = false)
+    libraryRepo.toggleFavorite(favFinishedId, currentFavorite = false)
+
+    val viewModel = LibraryViewModel(libraryRepo, fakePrefs)
+    val collector = backgroundScope.launch(testDispatcher) { viewModel.uiState.collect {} }
+
+    val initial = viewModel.uiState.first { it.books.size == 3 }
+    assertEquals(false, initial.favoriteOnly)
+
+    viewModel.setFavoriteFilter(true)
+    val onlyFavorites = viewModel.uiState.first { it.favoriteOnly && it.books.size == 2 }
+    assertEquals(setOf(favReadingId, favFinishedId), onlyFavorites.books.map { it.id }.toSet())
+    assertTrue(onlyFavorites.books.all { it.isFavorite })
+    assertEquals(null, onlyFavorites.statusFilter)
+
+    // Switching to a status filter clears favoriteOnly cleanly
+    viewModel.setStatusFilter(ReadingStatus.READING)
+    val readingOnly =
+      viewModel.uiState.first { !it.favoriteOnly && it.statusFilter == ReadingStatus.READING && it.books.size == 2 }
+    assertEquals(setOf("Dom Casmurro", "Memórias Póstumas"), readingOnly.books.map { it.title }.toSet())
+
+    // Returning to Todos shows all 3 books
+    viewModel.setStatusFilter(null)
+    val all = viewModel.uiState.first { it.statusFilter == null && !it.favoriteOnly && it.books.size == 3 }
+    assertEquals(3, all.books.size)
+
+    collector.cancel()
+  }
 }

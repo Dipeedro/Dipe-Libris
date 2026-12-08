@@ -225,6 +225,10 @@ data class DipeSemanticColors(
   val inkActionContent: Color,
   val selectedContainer: Color,
   val selectedContent: Color,
+  val filterPillSelectedContainer: Color,
+  val filterPillSelectedContent: Color,
+  val filterPillContainer: Color,
+  val filterPillContent: Color,
   val readingProgress: Color,
   val readingProgressTrack: Color,
   val navBarContainer: Color,
@@ -280,6 +284,14 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
       else -> Color(0xFFF1E6DF)
     }
 
+  val filterPillSelectedContainer = Color(0xFFB8A38C)
+  val filterPillSelectedContent =
+    if (wcagContrastRatio(scheme.onPrimary, filterPillSelectedContainer) >= 4.5f) {
+      scheme.onPrimary
+    } else {
+      scheme.onBackground
+    }
+
   return DipeSemanticColors(
     canvas = scheme.background,
     homeCanvas = scheme.background,
@@ -291,6 +303,10 @@ fun resolveSemanticColors(scheme: ColorScheme): DipeSemanticColors {
     inkActionContent = scheme.onPrimary,
     selectedContainer = scheme.primary,
     selectedContent = scheme.onPrimary,
+    filterPillSelectedContainer = filterPillSelectedContainer,
+    filterPillSelectedContent = filterPillSelectedContent,
+    filterPillContainer = scheme.surfaceContainerLowest,
+    filterPillContent = scheme.onSurfaceVariant,
     readingProgress = scheme.secondary,
     readingProgressTrack = scheme.surfaceContainerHigh,
     navBarContainer = navBarContainer,

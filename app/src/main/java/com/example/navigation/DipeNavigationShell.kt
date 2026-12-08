@@ -355,6 +355,7 @@ fun DipeNavigationShell(
                 widthClass = widthClass,
                 onSearchChange = libraryViewModel::setSearchQuery,
                 onStatusFilterChange = libraryViewModel::setStatusFilter,
+                onFavoriteFilterChange = libraryViewModel::setFavoriteFilter,
                 onGenreFilterChange = libraryViewModel::setGenreFilter,
                 onSortOrderChange = libraryViewModel::setSortOrder,
                 onViewModeChange = libraryViewModel::setViewMode,

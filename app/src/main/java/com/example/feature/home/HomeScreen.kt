@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -420,6 +421,8 @@ private fun FeaturedReadingShowcase(
         modifier =
           Modifier.clip(RoundedCornerShape(16.dp))
             .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
               role = Role.Button,
               onClickLabel = openBookActionLabel,
               onClick = onClick,
@@ -492,6 +495,8 @@ private fun FeaturedReadingShowcase(
           Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
               role = Role.Button,
               onClickLabel = openBookActionLabel,
               onClick = onClick,
@@ -565,6 +570,8 @@ private fun FeaturedBookIdentityBlock(
     if (onOpenBook != null) {
       Modifier.clip(RoundedCornerShape(12.dp))
         .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
           role = Role.Button,
           onClickLabel = openBookActionLabel,
           onClick = onOpenBook,
@@ -702,6 +709,8 @@ private fun FeaturedBookProgressBlock(
           .clip(RoundedCornerShape(10.dp))
           .defaultMinSize(minHeight = 48.dp)
           .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
             role = Role.Button,
             onClickLabel = updateProgressActionLabel,
             onClick = onUpdateProgress,
@@ -755,6 +764,8 @@ private fun FeaturedBookProgressBlock(
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
               role = Role.Button,
               onClickLabel = updateProgressActionLabel,
               onClick = onUpdateProgress,

@@ -41,6 +41,7 @@ data class LibraryUiState(
   val readingCount: Int = 0,
   val searchQuery: String = "",
   val statusFilter: ReadingStatus? = null,
+  val favoriteOnly: Boolean = false,
   val genreFilter: Long? = null,
   val availableGenres: List<Genre> = emptyList(),
   val sortOrder: LibrarySortOrder = LibrarySortOrder.RECENTLY_ADDED,
@@ -77,6 +78,7 @@ class LibraryViewModel(
 
   private val searchQuery = MutableStateFlow("")
   private val statusFilter = MutableStateFlow<ReadingStatus?>(null)
+  private val favoriteOnly = MutableStateFlow(false)
   private val genreFilter = MutableStateFlow<Long?>(null)
   private val sortOrder = MutableStateFlow(LibrarySortOrder.RECENTLY_ADDED)
   private val activeViewModeOverride = MutableStateFlow<ViewModeOverride?>(null)
@@ -102,6 +104,7 @@ class LibraryViewModel(
   private data class FilterSortPrefsTuple(
     val query: String,
     val status: ReadingStatus?,
+    val favoriteOnly: Boolean,
     val genreId: Long?,
     val sort: LibrarySortOrder,
     val langAndMode: Pair<AppLanguage, LibraryViewMode>,
@@ -110,7 +113,7 @@ class LibraryViewModel(
   private val filterSortPrefsFlow =
     combine(
       searchQuery,
-      statusFilter,
+      combine(statusFilter, favoriteOnly) { st, fav -> st to fav },
       genreFilter,
       sortOrder,
       combine(preferencesRepository.preferences, activeViewModeOverride) { prefs, override ->
@@ -124,7 +127,16 @@ class LibraryViewModel(
           prefs.language to effectiveViewMode
         }
         .distinctUntilChanged(),
-    ) { q, st, gen, sort, lm -> FilterSortPrefsTuple(q, st, gen, sort, lm) }
+    ) { q, stFav, gen, sort, lm ->
+      FilterSortPrefsTuple(
+        query = q,
+        status = stFav.first,
+        favoriteOnly = stFav.second,
+        genreId = gen,
+        sort = sort,
+        langAndMode = lm,
+      )
+    }
 
   val uiState: StateFlow<LibraryUiState> =
     combine(
@@ -137,6 +149,7 @@ class LibraryViewModel(
         val viewMode = fsp.langAndMode.second
         val query = fsp.query
         val filter = fsp.status
+        val favOnly = fsp.favoriteOnly
         val selectedGenreId = fsp.genreId
         val sort = fsp.sort
 
@@ -146,6 +159,7 @@ class LibraryViewModel(
         val filtered =
           allBooks.filter { book ->
             val matchesStatus = filter == null || book.status == filter
+            val matchesFavorite = !favOnly || book.isFavorite
             val matchesGenre = selectedGenreId == null || book.work.primaryGenreId == selectedGenreId
             val matchesQuery =
               if (normalizedQuery.isEmpty() && cleanedIsbnQuery.isEmpty()) {
@@ -174,7 +188,7 @@ class LibraryViewModel(
                 (normalizedQuery.isNotEmpty() && haystack.contains(normalizedQuery)) ||
                   (cleanedIsbnQuery.length >= 4 && isbnText.contains(cleanedIsbnQuery))
               }
-            matchesStatus && matchesGenre && matchesQuery
+            matchesStatus && matchesFavorite && matchesGenre && matchesQuery
           }
 
         val sorted =
@@ -235,6 +249,7 @@ class LibraryViewModel(
           readingCount = allBooks.count { it.status == ReadingStatus.READING },
           searchQuery = query,
           statusFilter = filter,
+          favoriteOnly = favOnly,
           genreFilter = selectedGenreId,
           availableGenres = displayGenres,
           sortOrder = sort,
@@ -256,6 +271,14 @@ class LibraryViewModel(
 
   fun setStatusFilter(status: ReadingStatus?) {
     statusFilter.value = status
+    favoriteOnly.value = false
+  }
+
+  fun setFavoriteFilter(enabled: Boolean) {
+    favoriteOnly.value = enabled
+    if (enabled) {
+      statusFilter.value = null
+    }
   }
 
   fun setGenreFilter(genreId: Long?) {

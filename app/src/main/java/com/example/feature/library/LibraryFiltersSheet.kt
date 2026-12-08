@@ -10,15 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -26,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,18 +50,7 @@ internal fun LibraryFiltersSheet(
   onDismiss: () -> Unit,
 ) {
   val language = LocalAppLanguage.current
-  val selectedIconTint =
-    if (MaterialTheme.colorScheme.primary.luminance() < 0.45f) Color.White
-    else MaterialTheme.colorScheme.onPrimary
-
-  val chipColors =
-    FilterChipDefaults.filterChipColors(
-      selectedContainerColor = MaterialTheme.colorScheme.primary,
-      selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-      selectedLeadingIconColor = selectedIconTint,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-      labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+  val sheetChipUnselectedContainer = MaterialTheme.colorScheme.surfaceContainerLow
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -151,34 +135,20 @@ internal fun LibraryFiltersSheet(
           horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
           verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
         ) {
-          FilterChip(
+          LibraryFilterPill(
+            label = stringResource(R.string.library_filters_all_genres),
             selected = genreFilter == null,
             onClick = { onGenreFilterChange(null) },
-            label = {
-              Text(
-                text = stringResource(R.string.library_filters_all_genres),
-                style = DipeTheme.typography.uiLabel,
-              )
-            },
-            shape = CircleShape,
-            colors = chipColors,
-            border = null,
+            unselectedContainerColor = sheetChipUnselectedContainer,
             modifier = Modifier.testTag("library_genre_filter_all"),
           )
           availableGenres.forEach { genre ->
             val selected = genreFilter == genre.id
-            FilterChip(
+            LibraryFilterPill(
+              label = genre.localizedName(language),
               selected = selected,
               onClick = { onGenreFilterChange(if (selected) null else genre.id) },
-              label = {
-                Text(
-                  text = genre.localizedName(language),
-                  style = DipeTheme.typography.uiLabel,
-                )
-              },
-              shape = CircleShape,
-              colors = chipColors,
-              border = null,
+              unselectedContainerColor = sheetChipUnselectedContainer,
               modifier = Modifier.testTag("library_genre_filter_${genre.slug}"),
             )
           }
@@ -202,31 +172,12 @@ internal fun LibraryFiltersSheet(
               LibrarySortOrder.PAGES_DESC -> stringResource(R.string.library_sort_pages)
               LibrarySortOrder.YEAR_DESC -> stringResource(R.string.library_sort_year)
             }
-          FilterChip(
+          LibraryFilterPill(
+            label = label,
             selected = selected,
             onClick = { onSortOrderChange(order) },
-            leadingIcon =
-              if (selected) {
-                {
-                  Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = selectedIconTint,
-                    modifier = Modifier.size(16.dp),
-                  )
-                }
-              } else {
-                null
-              },
-            label = {
-              Text(
-                text = label,
-                style = DipeTheme.typography.uiLabel,
-              )
-            },
-            shape = CircleShape,
-            colors = chipColors,
-            border = null,
+            leadingIcon = if (selected) Icons.Outlined.Check else null,
+            unselectedContainerColor = sheetChipUnselectedContainer,
             modifier = Modifier.testTag("library_sort_option_${order.name.lowercase()}"),
           )
         }

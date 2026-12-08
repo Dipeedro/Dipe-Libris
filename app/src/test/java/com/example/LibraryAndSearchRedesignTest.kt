@@ -291,7 +291,7 @@ class LibraryAndSearchRedesignTest {
             uiState =
               LibraryUiState(
                 books =
-                  if (statusFilter == ReadingStatus.ABANDONED) emptyList() else listOf(book),
+                  if (statusFilter == ReadingStatus.FINISHED) emptyList() else listOf(book),
                 totalCatalogCount = 1,
                 readingCount = 1,
                 availableGenres = listOf(fantasy),
@@ -356,15 +356,21 @@ class LibraryAndSearchRedesignTest {
       .performClick()
     assertEquals(null, genreFilter)
 
-    // Filtered empty state shows "Nada por aqui" + "Ver todos" clearing filters
+    // Paused & Abandoned filters removed; Favorite & Finished work cleanly including empty state
+    composeTestRule.onNodeWithTag("library_filter_paused").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("library_filter_abandoned").assertDoesNotExist()
+    val statusRowMatcher =
+      SemanticsMatcher("HorizontalScrollableStatusRow") {
+        SemanticsProperties.HorizontalScrollAxisRange in it.config
+      } and hasScrollToNodeAction() and hasAnyDescendant(hasTestTag("library_filter_all"))
     composeTestRule
-      .onNode(
-        SemanticsMatcher("HorizontalScrollableStatusRow") {
-          SemanticsProperties.HorizontalScrollAxisRange in it.config
-        } and hasScrollToNodeAction() and hasAnyDescendant(hasTestTag("library_filter_all")),
-      )
-      .performScrollToNode(hasTestTag("library_filter_abandoned"))
-    composeTestRule.onNodeWithTag("library_filter_abandoned").assertIsDisplayed().performClick()
+      .onNode(statusRowMatcher)
+      .performScrollToNode(hasTestTag("library_filter_favorite"))
+    composeTestRule.onNodeWithTag("library_filter_favorite").assertIsDisplayed()
+    composeTestRule
+      .onNode(statusRowMatcher)
+      .performScrollToNode(hasTestTag("library_filter_finished"))
+    composeTestRule.onNodeWithTag("library_filter_finished").assertIsDisplayed().performClick()
     composeTestRule.onNodeWithTag("library_filtered_empty_stage").assertIsDisplayed()
     composeTestRule.onNodeWithTag("library_empty_show_all_button").assertIsDisplayed().performClick()
     assertEquals(null, statusFilter)

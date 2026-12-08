@@ -75,6 +75,7 @@
     <string name="library_view_shelf">Estante</string>
     <string name="library_view_gallery">Galeria</string>
     <string name="library_filter_all">Todos</string>
+    <string name="library_filter_favorite">Favorito</string>
     <string name="library_sort_recent">Mais recentes</string>
     <string name="library_sort_title">Título (A–Z)</string>
     <string name="library_sort_author">Autor (A–Z)</string>
