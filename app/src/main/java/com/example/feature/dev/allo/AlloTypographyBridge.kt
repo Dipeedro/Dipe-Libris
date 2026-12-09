@@ -173,18 +173,18 @@ fun buildExperimentalAlloTypographyBundle(
       uiLabelMedium = classicExt.uiLabelMedium.copy(fontFamily = alloUiFamily),
       metricRowValue = classicExt.metricRowValue.copy(fontFamily = alloUiFamily),
       bookAuthor = classicExt.bookAuthor.copy(fontFamily = alloUiFamily, fontStyle = FontStyle.Normal),
-      // All Libron and JetBrains Mono extensions stay untouched:
+      // Keep JetBrains Mono isolated in Dev Lab comparison bundles:
       editorialMasthead = classicExt.editorialMasthead,
       bookCardTitle = classicExt.bookCardTitle,
       bookListTitle = classicExt.bookListTitle,
-      monoMetadata = classicExt.monoMetadata,
-      monoMetadataCompact = classicExt.monoMetadataCompact,
+      monoMetadata = classicExt.monoMetadata.copy(fontFamily = JetBrainsMonoFontFamily),
+      monoMetadataCompact = classicExt.monoMetadataCompact.copy(fontFamily = JetBrainsMonoFontFamily),
       progressHeroNumber = classicExt.progressHeroNumber,
       metricHeroNumber = classicExt.metricHeroNumber,
-      editorialKicker = classicExt.editorialKicker,
+      editorialKicker = classicExt.editorialKicker.copy(fontFamily = JetBrainsMonoFontFamily),
       bookCoverTitle = classicExt.bookCoverTitle,
       bookCoverMonogram = classicExt.bookCoverMonogram,
-      bookCoverAuthor = classicExt.bookCoverAuthor,
+      bookCoverAuthor = classicExt.bookCoverAuthor.copy(fontFamily = JetBrainsMonoFontFamily),
       bookSpineTitle = classicExt.bookSpineTitle,
       editorial = classicExt.editorial,
     )
@@ -206,6 +206,7 @@ fun buildLegacyInterComparisonBundle(): Pair<Typography, DipeTypographyExtension
       bodySmall = prodMat.bodySmall.copy(fontFamily = InterFontFamily),
       labelLarge = prodMat.labelLarge.copy(fontFamily = InterFontFamily),
       labelMedium = prodMat.labelMedium.copy(fontFamily = InterFontFamily),
+      labelSmall = prodMat.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
     )
   val legacyExt =
     prodExt.copy(
@@ -219,6 +220,10 @@ fun buildLegacyInterComparisonBundle(): Pair<Typography, DipeTypographyExtension
       uiLabelMedium = prodExt.uiLabelMedium.copy(fontFamily = InterFontFamily),
       metricRowValue = prodExt.metricRowValue.copy(fontFamily = InterFontFamily),
       bookAuthor = prodExt.bookAuthor.copy(fontFamily = LibronFontFamily, fontStyle = FontStyle.Italic),
+      monoMetadata = prodExt.monoMetadata.copy(fontFamily = JetBrainsMonoFontFamily),
+      monoMetadataCompact = prodExt.monoMetadataCompact.copy(fontFamily = JetBrainsMonoFontFamily),
+      editorialKicker = prodExt.editorialKicker.copy(fontFamily = JetBrainsMonoFontFamily),
+      bookCoverAuthor = prodExt.bookCoverAuthor.copy(fontFamily = JetBrainsMonoFontFamily),
     )
   return legacyMat to legacyExt
 }

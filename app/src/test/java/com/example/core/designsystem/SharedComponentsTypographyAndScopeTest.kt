@@ -191,9 +191,9 @@ class SharedComponentsTypographyAndScopeTest {
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_Masthead").resolvedTextStyle().fontFamily)
     assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_Subtitle").resolvedTextStyle().fontFamily)
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_TopBar").resolvedTextStyle().fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_SECTION").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_SECTION").resolvedTextStyle().fontFamily)
     assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_Action").resolvedTextStyle().fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_LABEL").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_LABEL").resolvedTextStyle().fontFamily)
 
     val stripValueStyle = composeTestRule.onNodeWithText("CE_320").resolvedTextStyle()
     assertEquals(AlloFontFamily, stripValueStyle.fontFamily)
@@ -234,12 +234,12 @@ class SharedComponentsTypographyAndScopeTest {
     }
 
     val badgeStyle = composeTestRule.onNodeWithText("EN").resolvedTextStyle()
-    assertEquals(JetBrainsMonoFontFamily, badgeStyle.fontFamily)
+    assertEquals(AlloFontFamily, badgeStyle.fontFamily)
     assertEquals(11.sp, badgeStyle.fontSize)
     assertEquals(15.sp, badgeStyle.lineHeight)
 
     val defaultMicroStyle = composeTestRule.onNodeWithText("2 edições").resolvedTextStyle()
-    assertEquals(JetBrainsMonoFontFamily, defaultMicroStyle.fontFamily)
+    assertEquals(AlloFontFamily, defaultMicroStyle.fontFamily)
     assertEquals(11.sp, defaultMicroStyle.fontSize)
     assertEquals(15.sp, defaultMicroStyle.lineHeight)
 
@@ -247,7 +247,7 @@ class SharedComponentsTypographyAndScopeTest {
     assertEquals(AlloFontFamily, overriddenMicroStyle.fontFamily)
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("O Cortiço").resolvedTextStyle().fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("ALUÍSIO AZEVEDO").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("ALUÍSIO AZEVEDO").resolvedTextStyle().fontFamily)
   }
 
   @Test
@@ -476,7 +476,7 @@ class SharedComponentsTypographyAndScopeTest {
 
       composeTestRule.onNodeWithText("Editora 34").assertIsDisplayed()
       val yearStyle = composeTestRule.onNodeWithText("2021").resolvedTextStyle()
-      assertEquals(JetBrainsMonoFontFamily, yearStyle.fontFamily)
+      assertEquals(AlloFontFamily, yearStyle.fontFamily)
       assertEquals("tnum", yearStyle.fontFeatureSettings)
     }
   }
@@ -680,11 +680,11 @@ class SharedComponentsTypographyAndScopeTest {
     val geometricStyle = composeTestRule.onNodeWithText("Editora Perspectiva").resolvedTextStyle()
     assertEquals(AlloFontFamily, geometricStyle.fontFamily)
     assertEquals(FontWeight.Medium, geometricStyle.fontWeight)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("2023").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("2023").resolvedTextStyle().fontFamily)
 
     val minimalStyle = composeTestRule.onNodeWithText("Cosac Naify").resolvedTextStyle()
     assertEquals(LoraFontFamily, minimalStyle.fontFamily)
     assertEquals(FontWeight.Normal, minimalStyle.fontWeight)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("2014").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("2014").resolvedTextStyle().fontFamily)
   }
 }

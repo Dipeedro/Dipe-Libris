@@ -203,7 +203,7 @@ class AlloFontIntegrationTest {
     assertEquals(AlloFontFamily, mat.bodyLarge.fontFamily)
     assertEquals(AlloFontFamily, mat.bodyMedium.fontFamily)
     assertEquals(AlloFontFamily, mat.labelLarge.fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, mat.labelSmall.fontFamily)
+    assertEquals(AlloFontFamily, mat.labelSmall.fontFamily)
 
     assertEquals(AlloFontFamily, ext.uiBody.fontFamily)
     assertEquals(AlloFontFamily, ext.navBarLabel.fontFamily)

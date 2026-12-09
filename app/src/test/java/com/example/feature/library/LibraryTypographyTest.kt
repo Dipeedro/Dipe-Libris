@@ -245,23 +245,23 @@ class LibraryTypographyTest {
 
     val statusMetaLayout =
       composeTestRule.onNodeWithText("$readingChipLabel · 50%", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, statusMetaLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, statusMetaLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", statusMetaLayout.layoutInput.style.fontFeatureSettings)
 
     val editionsText = context.resources.getQuantityString(R.plurals.editions_short_count, 2, 2)
     val editionsMetaLayout =
       composeTestRule.onNodeWithText(editionsText, useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, editionsMetaLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, editionsMetaLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", editionsMetaLayout.layoutInput.style.fontFeatureSettings)
 
     val pendingBadgeLayout =
       composeTestRule.onNodeWithText("+3", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, pendingBadgeLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, pendingBadgeLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", pendingBadgeLayout.layoutInput.style.fontFeatureSettings)
 
     val langBadgeLayout =
       composeTestRule.onNodeWithText("EN", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, langBadgeLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, langBadgeLayout.layoutInput.style.fontFamily)
 
     composeTestRule.onNodeWithTag("library_search_input").performTextInput("Guimarães")
     composeTestRule.waitForIdle()
@@ -372,7 +372,7 @@ class LibraryTypographyTest {
 
     val pagesLayout =
       composeTestRule.onNodeWithText("624 p.", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, pagesLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, pagesLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", pagesLayout.layoutInput.style.fontFeatureSettings)
 
     composeTestRule.onNodeWithTag("library_list_more_1").performClick()
@@ -426,14 +426,14 @@ class LibraryTypographyTest {
 
     val galleryPctLayout =
       composeTestRule.onNodeWithText("50%", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, galleryPctLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, galleryPctLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", galleryPctLayout.layoutInput.style.fontFeatureSettings)
 
     val stripLabelLayout =
       composeTestRule
         .onNodeWithText(context.getString(R.string.book_detail_pages_label).uppercase(), useUnmergedTree = true)
         .resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, stripLabelLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, stripLabelLayout.layoutInput.style.fontFamily)
 
     val stripValueLayout =
       composeTestRule.onNodeWithText("624", useUnmergedTree = true).resolvedTextLayout()
@@ -486,11 +486,11 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      JetBrainsMonoFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(genreSection).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      JetBrainsMonoFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(sortSection).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(

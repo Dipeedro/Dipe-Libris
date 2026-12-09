@@ -324,7 +324,7 @@ class GlobalLibronTypographyTest {
     assertEquals("tnum", heroPctStyle.fontFeatureSettings)
 
     val rowPctStyle = pctStyles.first { it.fontSize == 12.5.sp }
-    assertEquals(JetBrainsMonoFontFamily, rowPctStyle.fontFamily)
+    assertEquals(AlloFontFamily, rowPctStyle.fontFamily)
     assertEquals("tnum", rowPctStyle.fontFeatureSettings)
 
     assertEquals(
@@ -414,7 +414,7 @@ class GlobalLibronTypographyTest {
     val generalSection = context.getString(R.string.settings_section_general).uppercase()
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText(settingsTitle).resolvedStyle().fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText(themeSection).resolvedStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText(themeSection).resolvedStyle().fontFamily)
     composeTestRule.onNodeWithText(generalSection).performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("Tipografia", substring = true, ignoreCase = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("Imprensa Literária", substring = true, ignoreCase = true).assertDoesNotExist()
@@ -534,7 +534,7 @@ class GlobalLibronTypographyTest {
       assertEquals(FontWeight.Normal, publisherStyle.fontWeight)
 
       val yearStyle = composeTestRule.onNodeWithText("2022").resolvedStyle()
-      assertEquals(JetBrainsMonoFontFamily, yearStyle.fontFamily)
+      assertEquals(AlloFontFamily, yearStyle.fontFamily)
     }
   }
 
@@ -683,9 +683,9 @@ class GlobalLibronTypographyTest {
     assertEquals(AlloFontFamily, queryInputStyle.fontFamily)
     assertNotEquals(LoraFontFamily, queryInputStyle.fontFamily)
 
-    // 1. "OBRAS E EDIÇÕES" editorial kicker header -> JetBrains Mono, never Lora
+    // 1. "OBRAS E EDIÇÕES" editorial kicker header -> Allo, never Lora
     val worksHeaderStyle = composeTestRule.onNodeWithText(worksSectionHeader, useUnmergedTree = true).resolvedStyle()
-    assertEquals(JetBrainsMonoFontFamily, worksHeaderStyle.fontFamily)
+    assertEquals(AlloFontFamily, worksHeaderStyle.fontFamily)
     assertNotEquals(LoraFontFamily, worksHeaderStyle.fontFamily)
 
     // 2. Results count summary ("1 obra") -> Allo

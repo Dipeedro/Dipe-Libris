@@ -162,7 +162,7 @@ class LibronTypographyIntegrationTest {
     assertEquals(AlloFontFamily, materialTypography.labelLarge.fontFamily)
     assertEquals(AlloFontFamily, materialTypography.labelMedium.fontFamily)
 
-    assertEquals(JetBrainsMonoFontFamily, materialTypography.labelSmall.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.labelSmall.fontFamily)
     assertEquals("tnum", materialTypography.labelSmall.fontFeatureSettings)
   }
 
@@ -286,12 +286,12 @@ class LibronTypographyIntegrationTest {
     val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
     val (_, ext) = buildClassicEditorialTypographyBundle()
 
-    assertEquals(JetBrainsMonoFontFamily, ext.monoMetadata.fontFamily)
+    assertEquals(AlloFontFamily, ext.monoMetadata.fontFamily)
     assertEquals(12.5.sp, ext.monoMetadata.fontSize)
     assertEquals(17.sp, ext.monoMetadata.lineHeight)
     assertEquals("tnum", ext.monoMetadata.fontFeatureSettings)
 
-    assertEquals(JetBrainsMonoFontFamily, ext.monoMetadataCompact.fontFamily)
+    assertEquals(AlloFontFamily, ext.monoMetadataCompact.fontFamily)
     assertEquals(FontWeight.Normal, ext.monoMetadataCompact.fontWeight)
     assertTrue(ext.monoMetadataCompact.lineHeight.isSpecified)
     assertTrue(ext.monoMetadataCompact.lineHeight > ext.monoMetadataCompact.fontSize)

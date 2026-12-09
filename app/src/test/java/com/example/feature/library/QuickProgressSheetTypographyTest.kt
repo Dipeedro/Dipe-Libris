@@ -109,7 +109,7 @@ class QuickProgressSheetTypographyTest {
     assertFalse(bookTitleLayout.didOverflowHeight)
 
     assertEquals(
-      JetBrainsMonoFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(unknownHint).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 

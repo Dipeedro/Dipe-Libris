@@ -47,6 +47,7 @@ private fun buildEditorialFontFamily(@FontRes resId: Int): FontFamily =
 val LoraFontFamily = buildEditorialFontFamily(R.font.lora)
 // Inter stays registered solely for Dev Lab A/B comparison baselines (TypographyLab & AlloTypographyLab).
 val InterFontFamily = buildEditorialFontFamily(R.font.inter)
+// JetBrains Mono stays registered solely for DEBUG Dev Lab comparisons (TypographyLab & AlloTypographyLab).
 val JetBrainsMonoFontFamily = buildEditorialFontFamily(R.font.jetbrains_mono)
 
 /**
@@ -252,7 +253,7 @@ val LocalDipeTypography =
 
 /**
  * Single permanent Classic Editorial typographic identity of Dipe Libris:
- * Libron (editorial display & prose) + Allo Config B (functional UI & authors) + JetBrains Mono (tabular metadata).
+ * Libron (editorial display & prose) + Allo Config B (functional UI, authors, numbers & metadata).
  */
 fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExtensions> {
   val displayFamily = LibronFontFamily
@@ -366,7 +367,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       labelSmall =
         TextStyle(
-          fontFamily = JetBrainsMonoFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
           fontSize = 10.sp,
           lineHeight = 14.sp,
@@ -377,7 +378,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
 
   val editorialKicker =
     TextStyle(
-      fontFamily = JetBrainsMonoFontFamily,
+      fontFamily = bodyFamily,
       fontWeight = FontWeight.Medium,
       fontSize = 10.5.sp,
       lineHeight = 14.sp,
@@ -488,7 +489,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       monoMetadata =
         TextStyle(
-          fontFamily = JetBrainsMonoFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
           fontSize = 12.5.sp,
           lineHeight = 17.sp,
@@ -497,7 +498,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       monoMetadataCompact =
         TextStyle(
-          fontFamily = JetBrainsMonoFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
           fontSize = 11.sp,
           lineHeight = 15.sp,

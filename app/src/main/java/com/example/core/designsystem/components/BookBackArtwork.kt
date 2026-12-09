@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.LoraFontFamily
@@ -532,7 +531,7 @@ internal fun BookBackCoverSurface(
                 text = yearValue.toString(),
                 style =
                   TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = typography.bodyFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = if (isMinimalText) 9.5.sp else 10.sp,
                     lineHeight = 12.sp,
@@ -551,7 +550,7 @@ internal fun BookBackCoverSurface(
                 text = pagesText,
                 style =
                   TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = typography.bodyFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = if (isMinimalText) 9.sp else 9.5.sp,
                     lineHeight = 11.5.sp,
@@ -589,7 +588,7 @@ internal fun BookBackCoverSurface(
                 text = pagesText,
                 style =
                   TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = typography.bodyFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 9.5.sp,
                     lineHeight = 12.sp,
@@ -605,7 +604,7 @@ internal fun BookBackCoverSurface(
               text = pagesText,
               style =
                 TextStyle(
-                  fontFamily = JetBrainsMonoFontFamily,
+                  fontFamily = typography.bodyFontFamily,
                   fontWeight = FontWeight.Medium,
                   fontSize = 10.5.sp,
                   lineHeight = 13.sp,

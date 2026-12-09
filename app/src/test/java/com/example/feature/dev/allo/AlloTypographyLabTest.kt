@@ -478,7 +478,7 @@ class AlloTypographyLabTest {
     assertEquals(AlloFontFamily, prodExt.bodyFontFamily)
     assertEquals(LibronFontFamily, prodMat.displayLarge.fontFamily)
     assertEquals(AlloFontFamily, prodMat.bodyLarge.fontFamily)
-    assertEquals(JetBrainsMonoFontFamily, prodMat.labelSmall.fontFamily)
+    assertEquals(AlloFontFamily, prodMat.labelSmall.fontFamily)
 
     var opened = false
     val localized = ptContext()

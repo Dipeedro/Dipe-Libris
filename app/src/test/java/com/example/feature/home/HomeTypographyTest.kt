@@ -197,12 +197,12 @@ class HomeTypographyTest {
 
     val metadataLayout =
       composeTestRule.onNodeWithText("2021 · Edição comentada", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, metadataLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, metadataLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", metadataLayout.layoutInput.style.fontFeatureSettings)
 
     val progressLayout =
       composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, progressLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
 
     composeTestRule.onNodeWithText(alsoReadingHeader).assertDoesNotExist()
@@ -391,7 +391,7 @@ class HomeTypographyTest {
 
       val progressLayout =
         composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
+      assertEquals(AlloFontFamily, progressLayout.layoutInput.style.fontFamily)
       assertFalse(progressLayout.didOverflowHeight)
     }
 
