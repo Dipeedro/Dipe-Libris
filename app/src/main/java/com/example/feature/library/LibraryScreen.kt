@@ -111,7 +111,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1607,8 +1606,6 @@ private fun LibraryGridCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val language = LocalAppLanguage.current
-  val statusColor = readingStatusAccentColor(book.status)
   val showActiveProgress =
     (book.status == ReadingStatus.READING || book.status == ReadingStatus.PAUSED) &&
       book.activeProgressPercent != null
@@ -1642,27 +1639,6 @@ private fun LibraryGridCard(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
-      Text(
-        text = book.author,
-        style = DipeTheme.typography.bookAuthor,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        minLines = 1,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Spacer(modifier = Modifier.height(DipeSpacing.xxs))
-
-      val statusText =
-        if (showActiveProgress) {
-          "${readingStatusLabel(book.status)} · ${LocaleManager.formatPercent(book.activeProgressPercent!!, language)}"
-        } else {
-          readingStatusLabel(book.status)
-        }
-      LibraryGridStatusAndLanguageRow(
-        statusText = statusText,
-        statusColor = statusColor,
-        languageTag = book.primaryEdition?.language,
-      )
 
       if (book.editionCount > 1 || book.pendingSuggestionsCount > 0) {
         Row(
@@ -1683,98 +1659,6 @@ private fun LibraryGridCard(
             )
           }
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun LibraryGridStatusAndLanguageRow(
-  statusText: String,
-  statusColor: androidx.compose.ui.graphics.Color,
-  languageTag: String?,
-) {
-  val density = LocalDensity.current
-  val appLanguage = LocalAppLanguage.current
-  val showBadge =
-    remember(languageTag, appLanguage) {
-      shouldShowMinimalLanguageBadge(
-        languageTag = languageTag,
-        appLanguage = appLanguage,
-        hideIfMatchesAppLanguage = true,
-      )
-    }
-  val gapPx = remember(density) { with(density) { 6.dp.roundToPx() } }
-
-  SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
-    val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-    val unboundedConstraints = Constraints(minWidth = 0, maxWidth = Constraints.Infinity)
-
-    val statusUnbounded =
-      subcompose("status_full") {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(statusColor))
-          Text(
-            text = statusText,
-            style = DipeTheme.typography.monoMetadata.copy(fontSize = 11.5.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-          )
-        }
-      }.first().measure(unboundedConstraints)
-
-    val badgePlaceable =
-      if (showBadge) {
-        subcompose("badge") {
-          MinimalLanguageBadge(
-            languageTag = languageTag,
-            hideIfMatchesAppLanguage = true,
-          )
-        }.firstOrNull()?.measure(looseConstraints)
-      } else {
-        null
-      }
-
-    val fitsWithBadge =
-      badgePlaceable != null &&
-        statusUnbounded.width + gapPx + badgePlaceable.width <= constraints.maxWidth
-
-    if (fitsWithBadge) {
-      val rowHeight = maxOf(statusUnbounded.height, badgePlaceable!!.height)
-      layout(constraints.maxWidth, rowHeight) {
-        statusUnbounded.placeRelative(0, (rowHeight - statusUnbounded.height) / 2)
-        badgePlaceable.placeRelative(
-          x = constraints.maxWidth - badgePlaceable.width,
-          y = (rowHeight - badgePlaceable.height) / 2,
-        )
-      }
-    } else if (!showBadge && statusUnbounded.width <= constraints.maxWidth) {
-      layout(constraints.maxWidth, statusUnbounded.height) {
-        statusUnbounded.placeRelative(0, 0)
-      }
-    } else {
-      val wrappedStatus =
-        subcompose("status_wrapped") {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(statusColor))
-            Text(
-              text = statusText,
-              style = DipeTheme.typography.monoMetadata.copy(fontSize = 11.5.sp),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 2,
-            )
-          }
-        }.first().measure(looseConstraints)
-
-      layout(constraints.maxWidth, wrappedStatus.height) {
-        wrappedStatus.placeRelative(0, 0)
       }
     }
   }

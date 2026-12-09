@@ -236,17 +236,9 @@ class LibraryTypographyTest {
       assertFalse(layout.didOverflowHeight)
     }
 
-    val gridAuthorLayout =
-      composeTestRule.onNodeWithText("João Guimarães Rosa", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(AlloFontFamily, gridAuthorLayout.layoutInput.style.fontFamily)
-    assertEquals(FontStyle.Normal, gridAuthorLayout.layoutInput.style.fontStyle)
-    assertEquals(13.5.sp, gridAuthorLayout.layoutInput.style.fontSize)
-    assertFalse(gridAuthorLayout.didOverflowHeight)
-
-    val statusMetaLayout =
-      composeTestRule.onNodeWithText("$readingChipLabel · 50%", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(AlloFontFamily, statusMetaLayout.layoutInput.style.fontFamily)
-    assertEquals("tnum", statusMetaLayout.layoutInput.style.fontFeatureSettings)
+    composeTestRule.onNodeWithText("João Guimarães Rosa", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("$readingChipLabel · 50%", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertDoesNotExist()
 
     val editionsText = context.resources.getQuantityString(R.plurals.editions_short_count, 2, 2)
     val editionsMetaLayout =
@@ -258,10 +250,6 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText("+3", useUnmergedTree = true).resolvedTextLayout()
     assertEquals(AlloFontFamily, pendingBadgeLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", pendingBadgeLayout.layoutInput.style.fontFeatureSettings)
-
-    val langBadgeLayout =
-      composeTestRule.onNodeWithText("EN", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(AlloFontFamily, langBadgeLayout.layoutInput.style.fontFamily)
 
     composeTestRule.onNodeWithTag("library_search_input").performTextInput("Guimarães")
     composeTestRule.waitForIdle()
@@ -375,6 +363,11 @@ class LibraryTypographyTest {
     assertEquals(AlloFontFamily, pagesLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", pagesLayout.layoutInput.style.fontFeatureSettings)
 
+    composeTestRule
+      .onNodeWithText("${context.getString(R.string.status_reading)} · 50%", useUnmergedTree = true)
+      .assertIsDisplayed()
+    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertIsDisplayed()
+
     composeTestRule.onNodeWithTag("library_list_more_1").performClick()
     composeTestRule.waitForIdle()
     assertEquals(
@@ -423,6 +416,15 @@ class LibraryTypographyTest {
     assertEquals(FontStyle.Normal, galleryAuthorLayout.layoutInput.style.fontStyle)
     assertEquals(13.5.sp, galleryAuthorLayout.layoutInput.style.fontSize)
     assertFalse(galleryAuthorLayout.didOverflowHeight)
+
+    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule
+      .onNode(
+        hasText(context.getString(R.string.status_reading)) and
+          hasAnyAncestor(hasTestTag("library_gallery_book_1")),
+        useUnmergedTree = true,
+      )
+      .assertIsDisplayed()
 
     val galleryPctLayout =
       composeTestRule.onNodeWithText("50%", useUnmergedTree = true).resolvedTextLayout()
@@ -678,11 +680,19 @@ class LibraryTypographyTest {
       assertEquals(LibronFontFamily, headerLayout.layoutInput.style.fontFamily)
       assertFalse(headerLayout.didOverflowHeight)
 
-      val authorLayout =
-        composeTestRule.onNodeWithText("Euclides da Cunha", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(AlloFontFamily, authorLayout.layoutInput.style.fontFamily)
-      assertEquals(FontStyle.Normal, authorLayout.layoutInput.style.fontStyle)
-      assertFalse(authorLayout.didOverflowHeight)
+      val gridTitleNodes =
+        composeTestRule.onAllNodes(
+          hasText("Os Sertões") and hasAnyAncestor(hasTestTag("library_grid_book_1")),
+          useUnmergedTree = true,
+        )
+      val gridTitleCount = gridTitleNodes.fetchSemanticsNodes().size
+      assertTrue(gridTitleCount >= 1)
+      for (idx in 0 until gridTitleCount) {
+        val gridTitleLayout = gridTitleNodes[idx].resolvedTextLayout()
+        assertEquals(LibronFontFamily, gridTitleLayout.layoutInput.style.fontFamily)
+        assertFalse(gridTitleLayout.didOverflowHeight)
+      }
+      composeTestRule.onNodeWithText("Euclides da Cunha", useUnmergedTree = true).assertDoesNotExist()
 
       val chipLayout =
         composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout()
