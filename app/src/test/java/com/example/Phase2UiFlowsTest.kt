@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.moveBy
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -555,21 +556,20 @@ class Phase2UiFlowsTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("quick_progress_sheet").assertDoesNotExist()
 
-    // Multi-book state displays secondary horizontal reading strip
+    // Multi-book state shows only the single featured book (no secondary "Also reading" strip)
     uiState =
       HomeUiState(
         currentlyReading = listOf(bookOne, bookTwo),
         snapshot = ArchiveSnapshot(readingCount = 2),
       )
     composeTestRule.waitForIdle()
-    composeTestRule
-      .onNodeWithTag("home_lazy_column")
-      .performScrollToNode(hasTestTag("home_reading_book_2"))
-    composeTestRule.onNodeWithTag("home_reading_book_2").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_reading_book_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("home_reading_book_2").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Também em leitura", ignoreCase = true).assertDoesNotExist()
   }
 
   @Test
-  fun bottomNavigationUsesConsistentReadingLabelInEnglishAndPortuguese() {
+  fun bottomNavigationIsIconOnlyWhilePreservingReadingContentDescriptionsInEnglishAndPortuguese() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val container = com.example.core.di.DefaultAppContainer(context)
     var language by mutableStateOf(AppLanguage.PORTUGUESE_BR)
@@ -589,16 +589,26 @@ class Phase2UiFlowsTest {
 
     composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
     composeTestRule.onNodeWithText("Início").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Biblioteca").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Estatísticas").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Perfil").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Leitura").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Biblioteca").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Estatísticas").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Perfil").assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription("Leitura").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Biblioteca").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Estatísticas").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Perfil").assertIsDisplayed()
 
     language = AppLanguage.ENGLISH
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Home").assertDoesNotExist()
-    composeTestRule.onNodeWithText("Library").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Statistics").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Profile").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Reading").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Library").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Statistics").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Profile").assertDoesNotExist()
+    composeTestRule.onNodeWithContentDescription("Reading").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Library").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Statistics").assertIsDisplayed()
+    composeTestRule.onNodeWithContentDescription("Profile").assertIsDisplayed()
   }
 
   @Test

@@ -176,6 +176,7 @@ fun DipeNavigationShell(
             libraryRepository = it.libraryRepository,
             statisticsRepository = it.statisticsRepository,
             readingJourneyRepository = it.readingJourneyRepository,
+            preferencesRepository = it.preferencesRepository,
           )
         }
     )
@@ -761,6 +762,22 @@ fun DipeNavigationShell(
                 },
                 onAcceptSuggestion = bookDetailViewModel::acceptMetadataSuggestion,
                 onRejectSuggestion = bookDetailViewModel::rejectMetadataSuggestion,
+                onToggleFeaturedOnHome = { featured ->
+                  sensory(SensoryEvent.FilterChipToggled)
+                  bookDetailViewModel.setFeaturedOnHome(featured)
+                  val message =
+                    context.getString(
+                      if (featured) R.string.book_detail_featured_added_snackbar
+                      else R.string.book_detail_featured_removed_snackbar,
+                    )
+                  scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                      message = message,
+                      duration = SnackbarDuration.Short,
+                    )
+                  }
+                },
               )
             }
           }
@@ -810,10 +827,10 @@ private fun EditorialBottomNavBar(
           .padding(
             start = DipeSpacing.md,
             end = DipeSpacing.md,
-            top = DipeSpacing.md,
+            top = DipeSpacing.compact,
             bottom = DipeSpacing.compact,
           )
-          .heightIn(min = 58.dp)
+          .heightIn(min = 52.dp)
           .selectableGroup(),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -829,17 +846,11 @@ private fun EditorialBottomNavBar(
         val iconColor =
           if (selected) DipeTheme.colors.bottomNavContent
           else DipeTheme.colors.bottomNavContentMuted
-        val labelColor =
-          if (selected) DipeTheme.colors.bottomNavContent
-          else DipeTheme.colors.bottomNavContentMuted
-        val labelStyle =
-          if (selected) DipeTheme.typography.navBarLabelActive
-          else DipeTheme.typography.navBarLabel
 
         Column(
           modifier =
             Modifier.weight(1f)
-              .defaultMinSize(minWidth = 48.dp, minHeight = 58.dp)
+              .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
               .clip(MaterialTheme.shapes.medium)
               .selectable(
                 selected = selected,
@@ -871,16 +882,7 @@ private fun EditorialBottomNavBar(
             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
             contentDescription = label,
             tint = iconColor,
-            modifier = Modifier.size(22.dp),
-          )
-          Text(
-            text = label,
-            style = labelStyle,
-            color = labelColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            modifier = Modifier.size(24.dp),
           )
         }
       }

@@ -73,6 +73,68 @@ val LibronFontFamily =
   )
 
 /**
+ * Allo variable font family (v1.2.4, SIL OFL-1.1, https://github.com/joshpuckett/allo).
+ *
+ * Axes supported by AlloVariable.ttf:
+ * - `wght`: 100..900 (default 400)
+ * - `opsz`: 9..32 (default 14)
+ * - `ROND`: 0..100 (default 50)
+ *
+ * Registered for library availability and future experimentation; not applied to active presets
+ * or tokens yet. On API 24–25 (< Build.VERSION_CODES.O), Android does not evaluate OpenType
+ * variable axes so the font renders using its built-in default master (wght=400, opsz=14, ROND=50).
+ */
+@OptIn(ExperimentalTextApi::class)
+fun buildAlloFontFamily(
+  opticalSize: Float = 14f,
+  roundness: Float = 50f,
+): FontFamily {
+  val clampedOpsz = opticalSize.coerceIn(9f, 32f)
+  val clampedRond = roundness.coerceIn(0f, 100f)
+  val weights =
+    listOf(
+      FontWeight.Thin to 100,
+      FontWeight.ExtraLight to 200,
+      FontWeight.Light to 300,
+      FontWeight.Normal to 400,
+      FontWeight.Medium to 500,
+      FontWeight.SemiBold to 600,
+      FontWeight.Bold to 700,
+      FontWeight.ExtraBold to 800,
+      FontWeight.Black to 900,
+    )
+  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    FontFamily(
+      weights.map { (fontWeight, wghtValue) ->
+        Font(
+          resId = R.font.allo_variable,
+          weight = fontWeight,
+          style = FontStyle.Normal,
+          variationSettings =
+            FontVariation.Settings(
+              FontVariation.weight(wghtValue),
+              FontVariation.opticalSizing(clampedOpsz.sp),
+              FontVariation.Setting("ROND", clampedRond),
+            ),
+        )
+      }
+    )
+  } else {
+    FontFamily(
+      weights.map { (fontWeight, _) ->
+        Font(
+          resId = R.font.allo_variable,
+          weight = fontWeight,
+          style = FontStyle.Normal,
+        )
+      }
+    )
+  }
+}
+
+val AlloFontFamily: FontFamily = buildAlloFontFamily()
+
+/**
  * Isolated editorial reading styles powered by Libron for the Book Detail and literary prose
  * surfaces, tuned for Portuguese diacritics and sustained reading cadence.
  *

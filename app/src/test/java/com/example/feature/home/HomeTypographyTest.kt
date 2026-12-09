@@ -221,33 +221,10 @@ class HomeTypographyTest {
       assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
       assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
 
-      // Secondary reading section & CurrentlyReadingPlate
-      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_2"))
-      assertEquals(
-        JetBrainsMonoFontFamily,
-        composeTestRule.onNodeWithText(alsoReadingHeader).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-
-      val plateTitleNodes = composeTestRule.onAllNodesWithText("A Hora da Estrela", useUnmergedTree = true)
-      val plateTitleLayouts =
-        plateTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
-          plateTitleNodes[idx].resolvedTextLayout()
-        }
-      val plateTitleLayout = plateTitleLayouts.first { it.layoutInput.style.fontSize == 16.sp }
-      assertEquals(expectedDisplay, plateTitleLayout.layoutInput.style.fontFamily)
-      assertEquals(21.sp, plateTitleLayout.layoutInput.style.lineHeight)
-      assertFalse(plateTitleLayout.didOverflowHeight)
-
-      val plateAuthorLayout =
-        composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, plateAuthorLayout.layoutInput.style.fontFamily)
-      assertEquals(13.5.sp, plateAuthorLayout.layoutInput.style.fontSize)
-      assertFalse(plateAuthorLayout.didOverflowHeight)
-
-      val platePctLayout =
-        composeTestRule.onNodeWithText("42%", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, platePctLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", platePctLayout.layoutInput.style.fontFeatureSettings)
+      // Secondary reading section & CurrentlyReadingPlate must not exist on Home
+      composeTestRule.onNodeWithText(alsoReadingHeader).assertDoesNotExist()
+      composeTestRule.onNodeWithTag("home_reading_book_2").assertDoesNotExist()
+      composeTestRule.onNodeWithText("A Hora da Estrela").assertDoesNotExist()
     }
   }
 

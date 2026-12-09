@@ -47,6 +47,7 @@ internal data class BookDetailActions(
   val onAcceptSuggestion: (Long) -> Unit,
   val onRejectSuggestion: (Long) -> Unit,
   val onUpdateWorkDetails: (Work) -> Unit,
+  val onToggleFeaturedOnHome: (Boolean) -> Unit = {},
 )
 
 @Stable

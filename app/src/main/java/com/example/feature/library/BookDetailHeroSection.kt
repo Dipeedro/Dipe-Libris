@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,6 +67,7 @@ internal fun BookDetailHeroSection(
   language: AppLanguage,
   horizontalPadding: Dp,
   isCheckingUpdates: Boolean,
+  isFeaturedOnHome: Boolean = false,
   onNavigateBack: () -> Unit,
   onOpenWorkEdit: () -> Unit,
   onToggleFavorite: (Boolean) -> Unit,
@@ -74,6 +77,7 @@ internal fun BookDetailHeroSection(
   onOpenComparison: () -> Unit,
   onRequestDeleteEdition: (Edition) -> Unit,
   onCheckMetadataUpdates: () -> Unit,
+  onToggleFeaturedOnHome: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -406,6 +410,47 @@ internal fun BookDetailHeroSection(
             if (isCheckingUpdates) "…"
             else stringResource(R.string.detail_check_updates),
           style = DipeTheme.typography.uiLabel,
+        )
+      }
+
+      TextButton(
+        onClick = { onToggleFeaturedOnHome(!isFeaturedOnHome) },
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_feature_home_button"),
+      ) {
+        Icon(
+          imageVector =
+            if (isFeaturedOnHome) Icons.Filled.Home
+            else Icons.Outlined.Home,
+          contentDescription = null,
+          tint =
+            if (isFeaturedOnHome) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text =
+            stringResource(
+              if (isFeaturedOnHome) R.string.book_detail_remove_home_feature
+              else R.string.book_detail_feature_on_home,
+            ),
+          style = DipeTheme.typography.uiLabel,
+          color =
+            if (isFeaturedOnHome) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary,
+        )
+      }
+      if (isFeaturedOnHome) {
+        Text(
+          text = stringResource(R.string.book_detail_featured_on_home_hint),
+          style = DipeTheme.typography.uiBodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier =
+            Modifier.padding(horizontal = horizontalPadding)
+              .testTag("book_detail_feature_home_hint"),
         )
       }
     }

@@ -83,6 +83,7 @@ fun BookDetailScreen(
   onAcceptSuggestion: (Long) -> Unit = {},
   onRejectSuggestion: (Long) -> Unit = {},
   onUpdateWorkDetails: (Work) -> Unit = {},
+  onToggleFeaturedOnHome: (Boolean) -> Unit = {},
 ) {
   val language = LocalAppLanguage.current
   val resources = LocalContext.current.resources
@@ -121,6 +122,7 @@ fun BookDetailScreen(
       onAcceptSuggestion = onAcceptSuggestion,
       onRejectSuggestion = onRejectSuggestion,
       onUpdateWorkDetails = onUpdateWorkDetails,
+      onToggleFeaturedOnHome = onToggleFeaturedOnHome,
     )
 
   when (uiState) {
@@ -216,6 +218,7 @@ fun BookDetailScreen(
                 language = language,
                 horizontalPadding = horizontalPadding,
                 isCheckingUpdates = uiState.isCheckingUpdates,
+                isFeaturedOnHome = uiState.isFeaturedOnHome,
                 onNavigateBack = actions.onNavigateBack,
                 onOpenWorkEdit = { modalState.showWorkEditSheet = true },
                 onToggleFavorite = actions.onToggleFavorite,
@@ -225,6 +228,7 @@ fun BookDetailScreen(
                 onOpenComparison = { modalState.showComparisonSheet = true },
                 onRequestDeleteEdition = { edition -> modalState.editionPendingDelete = edition },
                 onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
+                onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
               )
             }
 

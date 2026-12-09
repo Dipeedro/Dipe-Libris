@@ -168,6 +168,11 @@
     <string name="book_detail_unspecified">—</string>
     <string name="book_detail_edit_work">Editar obra</string>
     <string name="book_detail_original_title">Título original: %1$s</string>
+    <string name="book_detail_feature_on_home">Destacar na página inicial</string>
+    <string name="book_detail_remove_home_feature">Remover destaque da página inicial</string>
+    <string name="book_detail_featured_on_home_hint">Em destaque na página inicial · remover volta ao modo automático</string>
+    <string name="book_detail_featured_added_snackbar">Livro destacado na página inicial.</string>
+    <string name="book_detail_featured_removed_snackbar">Destaque removido. Modo automático ativo.</string>
 
     <!-- Editions Carousel & Comparison -->
     <string name="book_detail_editions_pager_indicator">Edição %1$d de %2$d</string>

@@ -169,6 +169,11 @@
     <string name="book_detail_unspecified">—</string>
     <string name="book_detail_edit_work">Edit work</string>
     <string name="book_detail_original_title">Original title: %1$s</string>
+    <string name="book_detail_feature_on_home">Feature on home</string>
+    <string name="book_detail_remove_home_feature">Remove home feature</string>
+    <string name="book_detail_featured_on_home_hint">Featured on home · remove to return to automatic</string>
+    <string name="book_detail_featured_added_snackbar">Featured on home.</string>
+    <string name="book_detail_featured_removed_snackbar">Home feature removed. Automatic mode active.</string>
 
     <!-- Editions Carousel & Comparison -->
     <string name="book_detail_editions_pager_indicator">Edition %1$d of %2$d</string>

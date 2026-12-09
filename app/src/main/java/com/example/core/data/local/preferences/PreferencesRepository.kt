@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AppLanguage
@@ -37,6 +38,8 @@ interface PreferencesRepository {
   suspend fun setHapticFeedbackEnabled(enabled: Boolean) {}
 
   suspend fun setReaderIdentity(name: String, bio: String)
+
+  suspend fun setFeaturedBookId(workId: Long?) {}
 }
 
 class DataStorePreferencesRepository(private val context: Context) : PreferencesRepository {
@@ -51,6 +54,7 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
     val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
     val READER_NAME = stringPreferencesKey("reader_name")
     val READER_BIO = stringPreferencesKey("reader_bio")
+    val HOME_FEATURED_BOOK_ID = longPreferencesKey("home_featured_book_id")
   }
 
   override val preferences: Flow<UserPreferences> =
@@ -73,6 +77,7 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
           hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
           readerName = prefs[Keys.READER_NAME] ?: "",
           readerBio = prefs[Keys.READER_BIO] ?: "",
+          featuredBookId = prefs[Keys.HOME_FEATURED_BOOK_ID],
         )
       }
 
@@ -108,6 +113,16 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
     context.dataStore.edit {
       it[Keys.READER_NAME] = name.trim()
       it[Keys.READER_BIO] = bio.trim()
+    }
+  }
+
+  override suspend fun setFeaturedBookId(workId: Long?) {
+    context.dataStore.edit { prefs ->
+      if (workId == null) {
+        prefs.remove(Keys.HOME_FEATURED_BOOK_ID)
+      } else {
+        prefs[Keys.HOME_FEATURED_BOOK_ID] = workId
+      }
     }
   }
 }

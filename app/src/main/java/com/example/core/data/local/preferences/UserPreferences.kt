@@ -17,4 +17,5 @@ data class UserPreferences(
   val hapticFeedbackEnabled: Boolean = true,
   val readerName: String = "",
   val readerBio: String = "",
+  val featuredBookId: Long? = null,
 )

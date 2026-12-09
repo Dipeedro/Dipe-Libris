@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.data.local.media.CoverStorageManager
 import com.example.core.data.local.preferences.PreferencesRepository
+import com.example.core.data.local.preferences.UserPreferences
 import com.example.core.data.repository.DiaryRepository
 import com.example.core.data.repository.JourneyCompletionSnapshot
 import com.example.core.data.repository.LibraryRepository
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ sealed interface BookDetailUiState {
     val focusedEditionId: Long? = null,
     val isDeleting: Boolean = false,
     val isCheckingUpdates: Boolean = false,
+    val isFeaturedOnHome: Boolean = false,
   ) : BookDetailUiState {
     constructor(
       book: CatalogBook,
@@ -116,29 +119,33 @@ class BookDetailViewModel(
 
   val uiState: StateFlow<BookDetailUiState> =
     combine(
-        libraryRepository.observeBookDetail(workId),
-        diaryRepository.observeEntriesForWork(workId),
-        focusedEditionId,
-        isDeleting,
-        isCheckingUpdates,
-      ) { detail, notes, requestedEditionId, deleting, checkingUpdates ->
-        if (detail == null) {
-          BookDetailUiState.NotFound
-        } else {
-          val resolvedEditionId =
-            requestedEditionId?.takeIf { id -> detail.editions.any { it.edition.id == id } }
-              ?: detail.activeJourney?.edition?.id
-              ?: detail.editions.firstOrNull { it.edition.isPrimary }?.edition?.id
-              ?: detail.editions.firstOrNull()?.edition?.id
+        combine(
+          libraryRepository.observeBookDetail(workId),
+          diaryRepository.observeEntriesForWork(workId),
+          focusedEditionId,
+          isDeleting,
+          isCheckingUpdates,
+        ) { detail, notes, requestedEditionId, deleting, checkingUpdates ->
+          detail?.let {
+            val resolvedEditionId =
+              requestedEditionId?.takeIf { id -> detail.editions.any { it.edition.id == id } }
+                ?: detail.activeJourney?.edition?.id
+                ?: detail.editions.firstOrNull { it.edition.isPrimary }?.edition?.id
+                ?: detail.editions.firstOrNull()?.edition?.id
 
-          BookDetailUiState.Loaded(
-            detail = detail,
-            diaryNotes = notes,
-            focusedEditionId = resolvedEditionId,
-            isDeleting = deleting,
-            isCheckingUpdates = checkingUpdates,
-          )
-        }
+            BookDetailUiState.Loaded(
+              detail = detail,
+              diaryNotes = notes,
+              focusedEditionId = resolvedEditionId,
+              isDeleting = deleting,
+              isCheckingUpdates = checkingUpdates,
+            )
+          }
+        },
+        preferencesRepository?.preferences ?: flowOf(UserPreferences()),
+      ) { baseState, prefs ->
+        baseState?.copy(isFeaturedOnHome = prefs.featuredBookId == workId)
+          ?: BookDetailUiState.NotFound
       }
       .flowOn(Dispatchers.Default)
       .stateIn(
@@ -153,6 +160,13 @@ class BookDetailViewModel(
 
   fun toggleFavorite(currentFavorite: Boolean) {
     viewModelScope.launch { libraryRepository.toggleFavorite(workId, currentFavorite) }
+  }
+
+  fun setFeaturedOnHome(featured: Boolean) {
+    val prefsRepo = preferencesRepository ?: return
+    viewModelScope.launch {
+      prefsRepo.setFeaturedBookId(if (featured) workId else null)
+    }
   }
 
   fun updateStatus(status: ReadingStatus) {
@@ -413,6 +427,10 @@ class BookDetailViewModel(
     isDeleting.value = true
     viewModelScope.launch {
       try {
+        val prefsRepo = preferencesRepository
+        if (prefsRepo != null && prefsRepo.preferences.first().featuredBookId == workId) {
+          prefsRepo.setFeaturedBookId(null)
+        }
         libraryRepository.deleteBook(workId)
         onDeleted()
       } finally {

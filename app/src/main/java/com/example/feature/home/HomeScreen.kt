@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,7 +71,6 @@ import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.DipeEditorialIllustration
 import com.example.core.designsystem.components.EditorialIllustration
 import com.example.core.designsystem.components.EditorialProgressBar
-import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
@@ -102,11 +99,7 @@ fun HomeScreen(
   val language = LocalAppLanguage.current
   val listState = rememberLazyListState()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
-  val featuredReading = uiState.currentlyReading.firstOrNull()
-  val secondaryReading =
-    remember(uiState.currentlyReading) {
-      if (uiState.currentlyReading.size > 1) uiState.currentlyReading.drop(1) else emptyList()
-    }
+  val featuredReading = uiState.featuredBook ?: uiState.currentlyReading.firstOrNull()
   var progressSheetBook by remember { mutableStateOf<CatalogBook?>(null) }
   var progressSheetFocusTotal by remember { mutableStateOf(false) }
 
@@ -117,7 +110,7 @@ fun HomeScreen(
 
   val reduceMotion = DipeTheme.motion.reduceMotion
   val featuredBookId = featuredReading?.id
-  val hasAnyReadingBooks = featuredReading != null || secondaryReading.isNotEmpty()
+  val hasAnyReadingBooks = featuredReading != null
   val coverCascadeProgress =
     remember(featuredBookId, hasAnyReadingBooks, reduceMotion) {
       Animatable(if (reduceMotion || !hasAnyReadingBooks) 1f else 0f)
@@ -194,7 +187,7 @@ fun HomeScreen(
   val screenCoverProgressProvider: () -> Float = { coverCascadeProgress.value }
   val homeShadowProgressProvider: () -> Float = { homeShadowProgress.value }
 
-  val centerPrimaryStage = secondaryReading.isEmpty()
+  val centerPrimaryStage = true
   val configuration = LocalConfiguration.current
 
   BoxWithConstraints(
@@ -280,33 +273,6 @@ fun HomeScreen(
                 progressSheetBook = featuredReading
               },
             )
-          }
-        }
-      }
-
-      if (secondaryReading.isNotEmpty()) {
-        item(key = "home_secondary_reading", contentType = "secondary_reading") {
-          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
-            EditorialSectionHeader(title = stringResource(R.string.home_section_also_reading))
-            LazyRow(
-              contentPadding = PaddingValues(DipeSpacing.md),
-              horizontalArrangement = Arrangement.spacedBy(DipeSpacing.md),
-            ) {
-              items(
-                items = secondaryReading,
-                key = { it.id },
-                contentType = { "reading_plate" },
-              ) { book ->
-                val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
-                CurrentlyReadingPlate(
-                  book = book,
-                  language = language,
-                  entranceProgress = screenCoverProgressProvider,
-                  shadowProgress = homeShadowProgressProvider,
-                  onClick = onBookClick,
-                )
-              }
-            }
           }
         }
       }
@@ -799,65 +765,6 @@ private fun FeaturedBookProgressBlock(
           text = stringResource(R.string.journey_define_total_action),
           style = DipeTheme.typography.uiLabel.copy(textDecoration = TextDecoration.Underline),
           color = MaterialTheme.colorScheme.secondary,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun CurrentlyReadingPlate(
-  book: CatalogBook,
-  language: AppLanguage,
-  entranceProgress: () -> Float,
-  shadowProgress: () -> Float,
-  onClick: () -> Unit,
-) {
-  Column(
-    modifier =
-      Modifier.width(120.dp)
-        .clickable(onClick = onClick)
-        .testTag("home_reading_book_${book.id}"),
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-  ) {
-    BookCoverArtwork(
-      title = book.title,
-      author = book.author,
-      isFavorite = book.isFavorite,
-      coverUri = book.coverUri,
-      elevated = true,
-      shadowElevation = 12.dp,
-      entranceKey = "home_plate_${book.id}",
-      entranceProgress = entranceProgress,
-      applyEntranceScale = false,
-      shadowProgress = shadowProgress,
-      widthHintDp = 120.dp,
-      modifier = Modifier.fillMaxWidth(),
-    )
-    book.activeProgressPercent?.let { pct ->
-      EditorialProgressBar(progressPercent = pct, height = 2.dp)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
-      Text(
-        text = book.title,
-        style = DipeTheme.typography.bookCardTitle,
-        color = MaterialTheme.colorScheme.onBackground,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-        text = book.author,
-        style = DipeTheme.typography.bookAuthor,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      book.activeProgressPercent?.let { pct ->
-        Text(
-          text = LocaleManager.formatPercent(pct, language),
-          style = DipeTheme.typography.monoMetadata,
-          color = MaterialTheme.colorScheme.secondary,
-          maxLines = 1,
         )
       }
     }

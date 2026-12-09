@@ -152,6 +152,15 @@ class DipeNavigationShellAdaptiveTest {
     }
     composeTestRule.onNodeWithTag("nav_tab_home").assertIsDisplayed()
     composeTestRule.onNodeWithTag("dipe_navigation_rail").assertDoesNotExist()
+    // Bottom bar is icon-only: no visible label texts, >= 48dp touch targets
+    listOf("Leitura", "Biblioteca", "Estatísticas", "Perfil").forEach { label ->
+      composeTestRule.onNodeWithText(label).assertDoesNotExist()
+    }
+    listOf("nav_tab_home", "nav_tab_library", "nav_tab_statistics", "nav_tab_profile").forEach { tag ->
+      val bounds = composeTestRule.onNodeWithTag(tag).getBoundsInRoot()
+      assertTrue("$tag width must be >= 48.dp", (bounds.right - bounds.left).value >= 48f)
+      assertTrue("$tag height must be >= 48.dp", (bounds.bottom - bounds.top).value >= 48f)
+    }
   }
 
   @Test
@@ -388,6 +397,9 @@ class DipeNavigationShellAdaptiveTest {
     composeTestRule.onNodeWithTag("nav_rail_home").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_tab_home").assertDoesNotExist()
     assertAllFourRailDestinationsVisibleWithoutClipping(rootHeightDp = 800f)
+    listOf("Biblioteca", "Estatísticas", "Perfil").forEach { railLabel ->
+      composeTestRule.onNodeWithText(railLabel).assertIsDisplayed()
+    }
 
     val railBounds = composeTestRule.onNodeWithTag("dipe_navigation_rail").getBoundsInRoot()
     assertEquals(
@@ -871,15 +883,28 @@ class DipeNavigationShellAdaptiveTest {
     }
 
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("home_lazy_column")).fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodes(hasTestTag("home_empty_stage")).fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule.waitForIdle()
 
-    val titleBounds =
-      composeTestRule.onNode(hasText("Leitura") and !hasClickAction()).getBoundsInRoot()
+    val homeStageBounds = composeTestRule.onNodeWithTag("home_empty_stage").getBoundsInRoot()
     assertTrue(
-      "Tablet landscape title Leitura (${titleBounds.top}) must have generous editorial breathing room (>= 36.dp)",
-      titleBounds.top.value >= 36f,
+      "Tablet landscape Home stage (${homeStageBounds.top}) must have generous top breathing room (>= 36.dp)",
+      homeStageBounds.top.value >= 36f,
+    )
+
+    composeTestRule.onNodeWithTag("nav_rail_library").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule
+        .onAllNodes(hasText("Biblioteca") and !hasClickAction())
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+    }
+    val libraryTitleBounds =
+      composeTestRule.onNode(hasText("Biblioteca") and !hasClickAction()).getBoundsInRoot()
+    assertTrue(
+      "Tablet landscape title Biblioteca (${libraryTitleBounds.top}) must have generous editorial breathing room (>= 36.dp)",
+      libraryTitleBounds.top.value >= 36f,
     )
   }
 
