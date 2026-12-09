@@ -603,26 +603,76 @@ class SharedComponentsTypographyAndScopeTest {
     val renderPalette = resolveBackArtworkRenderPalette(analysis, isDarkTheme = false)
 
     val geometricSeed =
-      (1..400).first { idx ->
+      (1..1000).first { idx ->
         BookCoverAnalyzer.resolveCompositionSpec(analysis, "seed-$idx").typographyStyle ==
           BackTypographyStyle.GEOMETRIC_SANS
       }
 
+    // Also prepare a low-contrast atmospheric/monochrome analysis guaranteed to trigger MINIMAL_QUIET if two-tone doesn't.
+    val twoToneMinimalIdx =
+      (1..1000).firstOrNull { idx ->
+        BookCoverAnalyzer.resolveCompositionSpec(analysis, "seed-$idx").typographyStyle ==
+          BackTypographyStyle.MINIMAL_QUIET
+      }
+    val minimalAnalysis =
+      if (twoToneMinimalIdx != null) {
+        analysis
+      } else {
+        val quietBmp = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888).apply {
+          for (y in 0 until height) {
+            for (x in 0 until width) {
+              setPixel(x, y, AndroidColor.rgb(232, 226, 214))
+            }
+          }
+        }
+        BookCoverAnalyzer.analyzeSoftwareBitmap(quietBmp)!!.also { quietBmp.recycle() }
+      }
+    val minimalPalette = resolveBackArtworkRenderPalette(minimalAnalysis, isDarkTheme = false)
+    val minimalSeedKey =
+      if (twoToneMinimalIdx != null) {
+        "seed-$twoToneMinimalIdx"
+      } else {
+        val idx =
+          (1..1000).first { candidate ->
+            BookCoverAnalyzer.resolveCompositionSpec(minimalAnalysis, "quiet-$candidate").typographyStyle ==
+              BackTypographyStyle.MINIMAL_QUIET
+          }
+        "quiet-$idx"
+      }
+    assertEquals(
+      BackTypographyStyle.MINIMAL_QUIET,
+      BookCoverAnalyzer.resolveCompositionSpec(minimalAnalysis, minimalSeedKey).typographyStyle,
+    )
+
     composeTestRule.setContent {
       PtLocalizedScope {
         DipeLibrisTheme {
-          BookBackCoverSurface(
-            analysis = analysis,
-            renderPalette = renderPalette,
-            publisherText = "Editora Perspectiva",
-            yearValue = 2023,
-            pagesText = "240 p.",
-            flipProgressProvider = { 1f },
-            reduceMotion = true,
-            shape = RoundedCornerShape(6.dp),
-            editionSeedKey = "seed-$geometricSeed",
-            modifier = Modifier.size(width = 160.dp, height = 240.dp),
-          )
+          Column {
+            BookBackCoverSurface(
+              analysis = analysis,
+              renderPalette = renderPalette,
+              publisherText = "Editora Perspectiva",
+              yearValue = 2023,
+              pagesText = "240 p.",
+              flipProgressProvider = { 1f },
+              reduceMotion = true,
+              shape = RoundedCornerShape(6.dp),
+              editionSeedKey = "seed-$geometricSeed",
+              modifier = Modifier.size(width = 160.dp, height = 240.dp),
+            )
+            BookBackCoverSurface(
+              analysis = minimalAnalysis,
+              renderPalette = minimalPalette,
+              publisherText = "Cosac Naify",
+              yearValue = 2014,
+              pagesText = "192 p.",
+              flipProgressProvider = { 1f },
+              reduceMotion = true,
+              shape = RoundedCornerShape(6.dp),
+              editionSeedKey = minimalSeedKey,
+              modifier = Modifier.size(width = 160.dp, height = 240.dp),
+            )
+          }
         }
       }
     }
@@ -630,5 +680,11 @@ class SharedComponentsTypographyAndScopeTest {
     val geometricStyle = composeTestRule.onNodeWithText("Editora Perspectiva").resolvedTextStyle()
     assertEquals(AlloFontFamily, geometricStyle.fontFamily)
     assertEquals(FontWeight.Medium, geometricStyle.fontWeight)
+    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("2023").resolvedTextStyle().fontFamily)
+
+    val minimalStyle = composeTestRule.onNodeWithText("Cosac Naify").resolvedTextStyle()
+    assertEquals(LoraFontFamily, minimalStyle.fontFamily)
+    assertEquals(FontWeight.Normal, minimalStyle.fontWeight)
+    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("2014").resolvedTextStyle().fontFamily)
   }
 }

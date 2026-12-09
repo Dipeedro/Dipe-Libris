@@ -20,8 +20,12 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -36,6 +40,7 @@ import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
+import com.example.core.designsystem.LoraFontFamily
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookBackCoverSurface
 import com.example.core.designsystem.components.BookCoverAnalyzer
@@ -49,17 +54,28 @@ import com.example.core.model.BookCopy
 import com.example.core.model.BookDetailAggregate
 import com.example.core.model.CandidateContributor
 import com.example.core.model.CatalogBook
+import com.example.core.model.ContributorRole
 import com.example.core.model.DiaryEntry
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
+import com.example.core.model.Genre
+import com.example.core.model.HybridSearchResponse
+import com.example.core.model.LanguageTier
+import com.example.core.model.MatchTier
+import com.example.core.model.MetadataSource
+import com.example.core.model.ProviderOutcomeState
+import com.example.core.model.CoverCandidate
 import com.example.core.model.ReadingStatus
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
+import com.example.core.model.SourceQueryStatus
 import com.example.core.model.Work
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryUiState
 import com.example.feature.library.BookDetailScreen
 import com.example.feature.library.BookDetailUiState
+import com.example.feature.library.BookSearchScreen
+import com.example.feature.library.BookSearchUiState
 import com.example.feature.library.SearchLocalMatchCard
 import com.example.feature.library.SearchWorkHeaderItem
 import com.example.feature.profile.EditProfileSheet
@@ -69,6 +85,7 @@ import com.example.feature.settings.SettingsScreen
 import com.example.feature.statistics.StatisticsScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -519,5 +536,241 @@ class GlobalLibronTypographyTest {
       val yearStyle = composeTestRule.onNodeWithText("2022").resolvedStyle()
       assertEquals(JetBrainsMonoFontFamily, yearStyle.fontFamily)
     }
+  }
+
+  @Test
+  fun searchWorksAndEditionsSectionUsesOfficialTypographyWithoutLora() {
+    val sharedCover =
+      CoverCandidate(
+        imageUrl = "https://covers.example.com/hora-rocco.jpg",
+        source = MetadataSource.GOOGLE_BOOKS,
+      )
+    val primaryGroup =
+      SearchWorkGroup(
+        groupId = "work_obras_1",
+        canonicalTitle = "A Hora da Estrela",
+        primaryAuthors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+        suggestedGenreSlug = "ficcao",
+        editions =
+          listOf(
+            SearchEditionCandidate(
+              candidateId = "ed_1",
+              workTitle = "A Hora da Estrela",
+              contributors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+              publisher = "Rocco",
+              publicationYear = 1977,
+              totalPages = 88,
+              language = "pt",
+              canonicalLanguageTag = "pt-br",
+              languageTierRank = LanguageTier.PT_BR.rank,
+              coverCandidates = listOf(sharedCover),
+              sources = listOf(MetadataSource.GOOGLE_BOOKS),
+            ),
+            SearchEditionCandidate(
+              candidateId = "ed_2",
+              workTitle = "A Hora da Estrela",
+              contributors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+              publisher = "José Olympio",
+              publicationYear = 1984,
+              totalPages = 96,
+              language = "pt",
+              canonicalLanguageTag = "pt-br",
+              languageTierRank = LanguageTier.PT_BR.rank,
+              coverCandidates = listOf(sharedCover),
+              sources = listOf(MetadataSource.OPEN_LIBRARY),
+            ),
+            SearchEditionCandidate(
+              candidateId = "ed_3",
+              workTitle = "A Hora da Estrela",
+              contributors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+              publisher = "Rocco Bolso",
+              publicationYear = 2012,
+              totalPages = 88,
+              language = "pt",
+              canonicalLanguageTag = "pt-br",
+              languageTierRank = LanguageTier.PT_BR.rank,
+              coverCandidates = emptyList(),
+              sources = listOf(MetadataSource.GOOGLE_BOOKS),
+            ),
+          ),
+        sources = listOf(MetadataSource.GOOGLE_BOOKS, MetadataSource.OPEN_LIBRARY),
+        primaryLanguageTierRank = LanguageTier.PT_BR.rank,
+        matchTierName = MatchTier.EXACT_WORK.name,
+      )
+    val secondaryGroup =
+      SearchWorkGroup(
+        groupId = "work_obras_sec",
+        canonicalTitle = "The Hour of the Star",
+        primaryAuthors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+        editions =
+          listOf(
+            SearchEditionCandidate(
+              candidateId = "ed_sec_1",
+              workTitle = "The Hour of the Star",
+              contributors = listOf(CandidateContributor("Clarice Lispector", ContributorRole.AUTHOR)),
+              publisher = "New Directions",
+              publicationYear = 2011,
+              totalPages = 96,
+              language = "en",
+              canonicalLanguageTag = "en",
+              languageTierRank = LanguageTier.EN.rank,
+              sources = listOf(MetadataSource.OPEN_LIBRARY),
+            ),
+          ),
+        sources = listOf(MetadataSource.OPEN_LIBRARY),
+        primaryLanguageTierRank = LanguageTier.EN.rank,
+        matchTierName = MatchTier.EXACT_WORK.name,
+      )
+
+    composeTestRule.setContent {
+      PtLocalizedScope {
+        DipeLibrisTheme(userReduceMotion = true) {
+          BookSearchScreen(
+            uiState =
+              BookSearchUiState(
+                query = "A Hora da Estrela",
+                hasSearched = true,
+                expandedGroupIds = setOf("work_obras_1"),
+                selectedEditionId = "ed_1",
+                genresBySlug = mapOf("ficcao" to Genre(1L, "ficcao", "Ficção", "Fiction")),
+                response =
+                  HybridSearchResponse(
+                    query = "A Hora da Estrela",
+                    isIsbnQuery = false,
+                    isFromCache = false,
+                    isOffline = false,
+                    workGroups = listOf(primaryGroup),
+                    secondaryWorkGroups = listOf(secondaryGroup),
+                    sourceStatuses =
+                      listOf(
+                        SourceQueryStatus(MetadataSource.GOOGLE_BOOKS, ProviderOutcomeState.SUCCESS, 2),
+                        SourceQueryStatus(MetadataSource.OPEN_LIBRARY, ProviderOutcomeState.SUCCESS, 2),
+                      ),
+                  ),
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onQueryChange = {},
+            onSubmitSearch = {},
+            onExpandSecondarySources = {},
+            onOpenScanner = {},
+            onManualCatalog = {},
+            onToggleGroupExpanded = {},
+            onLoadMoreEditions = {},
+            onToggleEditionSelection = {},
+            onSelectEdition = {},
+            onOpenExistingBook = {},
+            onDismissDuplicate = {},
+            onDuplicateAddCopy = { _, _, _ -> },
+            onDuplicateAddEdition = { _, _ -> },
+            onDuplicateSaveSeparately = {},
+            onNavigateBack = {},
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val context = ptContext()
+    val worksSectionHeader = context.getString(R.string.search_results_works_section).uppercase()
+    val worksCountSummary = context.resources.getQuantityString(R.plurals.search_results_count_summary, 1, 1)
+    val confirmActionLabel = context.getString(R.string.search_edition_select_action)
+    val sharedHeaderLabel = context.getString(R.string.search_slot_shared_editions_label, 2)
+    val secondaryDrawerTitle = context.getString(R.string.search_secondary_languages_section_title)
+
+    // 0. Search input field -> Allo, never Lora
+    val queryInputStyle =
+      composeTestRule.onNodeWithTag("search_query_input", useUnmergedTree = true).resolvedStyle()
+    assertEquals(AlloFontFamily, queryInputStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, queryInputStyle.fontFamily)
+
+    // 1. "OBRAS E EDIÇÕES" editorial kicker header -> JetBrains Mono, never Lora
+    val worksHeaderStyle = composeTestRule.onNodeWithText(worksSectionHeader, useUnmergedTree = true).resolvedStyle()
+    assertEquals(JetBrainsMonoFontFamily, worksHeaderStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, worksHeaderStyle.fontFamily)
+
+    // 2. Results count summary ("1 obra") -> Allo
+    val countStyle = composeTestRule.onNodeWithText(worksCountSummary, useUnmergedTree = true).resolvedStyle()
+    assertEquals(AlloFontFamily, countStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, countStyle.fontFamily)
+
+    // 3. Work card title -> Libron Normal
+    val titleStyle =
+      composeTestRule
+        .onNode(
+          hasAnyAncestor(hasTestTag("search_work_card_0")) and hasText("A Hora da Estrela"),
+          useUnmergedTree = true,
+        )
+        .resolvedStyle()
+    assertEquals(LibronFontFamily, titleStyle.fontFamily)
+    assertEquals(FontWeight.Normal, titleStyle.fontWeight)
+    assertNotEquals(LoraFontFamily, titleStyle.fontFamily)
+
+    // 4. Author name -> Allo Normal, non-italic
+    val authorStyle =
+      composeTestRule
+        .onNode(
+          hasAnyAncestor(hasTestTag("search_work_card_0")) and hasText("Clarice Lispector"),
+          useUnmergedTree = true,
+        )
+        .resolvedStyle()
+    assertEquals(AlloFontFamily, authorStyle.fontFamily)
+    assertEquals(FontWeight.Normal, authorStyle.fontWeight)
+    assertEquals(FontStyle.Normal, authorStyle.fontStyle)
+    assertNotEquals(LoraFontFamily, authorStyle.fontFamily)
+
+    // 5. Year & genre metadata line -> Allo
+    val yearMetaStyle =
+      composeTestRule
+        .onNode(
+          hasAnyAncestor(hasTestTag("search_work_card_0")) and hasText("1977", substring = true),
+          useUnmergedTree = true,
+        )
+        .resolvedStyle()
+    assertEquals(AlloFontFamily, yearMetaStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, yearMetaStyle.fontFamily)
+
+    // 6. Expanded gallery shared editions label, pills, and confirm button -> Allo
+    composeTestRule.onNodeWithTag("search_slot_shared_editions_header_0", useUnmergedTree = true).performScrollTo()
+    composeTestRule.onNodeWithText(sharedHeaderLabel, useUnmergedTree = true).assertExists()
+    val sharedHeaderStyle =
+      composeTestRule.onNodeWithTag("search_slot_shared_editions_header_0", useUnmergedTree = true).resolvedStyle()
+    assertEquals(AlloFontFamily, sharedHeaderStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, sharedHeaderStyle.fontFamily)
+
+    composeTestRule.onNodeWithTag("search_slot_edition_option_0_0").performScrollTo()
+    val variantPillStyle =
+      composeTestRule.onNodeWithTag("search_slot_edition_option_0_0").resolvedStyle()
+    assertEquals(AlloFontFamily, variantPillStyle.fontFamily)
+    assertEquals(FontWeight.Medium, variantPillStyle.fontWeight)
+    assertNotEquals(LoraFontFamily, variantPillStyle.fontFamily)
+
+    composeTestRule.onNodeWithTag("search_confirm_edition_button").performScrollTo()
+    composeTestRule.onNodeWithText(confirmActionLabel, useUnmergedTree = true).assertExists()
+    val confirmButtonTextStyle =
+      composeTestRule.onNodeWithTag("search_confirm_edition_button").resolvedStyle()
+    assertEquals(AlloFontFamily, confirmButtonTextStyle.fontFamily)
+    assertEquals(FontWeight.Medium, confirmButtonTextStyle.fontWeight)
+    assertNotEquals(LoraFontFamily, confirmButtonTextStyle.fontFamily)
+
+    // 7. Contextual drawer ("Obras em outros idiomas") -> Allo
+    composeTestRule.onNodeWithTag("search_secondary_languages_toggle", useUnmergedTree = true).performScrollTo()
+    val secondaryTitleStyle =
+      composeTestRule.onNodeWithText(secondaryDrawerTitle, useUnmergedTree = true).resolvedStyle()
+    assertEquals(AlloFontFamily, secondaryTitleStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, secondaryTitleStyle.fontFamily)
+
+    // 8. Bottom source status bar details -> Allo
+    composeTestRule.onNodeWithTag("search_sources_status_toggle", useUnmergedTree = true).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("search_sources_status_details", useUnmergedTree = true).performScrollTo()
+    val sourcesBarStyle =
+      composeTestRule
+        .onNode(
+          hasAnyAncestor(hasTestTag("search_sources_status_details")) and hasText("Google", substring = true),
+          useUnmergedTree = true,
+        )
+        .resolvedStyle()
+    assertEquals(AlloFontFamily, sourcesBarStyle.fontFamily)
+    assertNotEquals(LoraFontFamily, sourcesBarStyle.fontFamily)
   }
 }
