@@ -69,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.CompactEditorialSearchPill
 import com.example.core.designsystem.components.DipeEditorialIllustration
@@ -285,7 +284,7 @@ fun BookSearchScreen(
 
   val secondaryButtonTextStyle =
     TextStyle(
-      fontFamily = InterFontFamily,
+      fontFamily = DipeTheme.typography.bodyFontFamily,
       fontWeight = FontWeight.Medium,
       fontSize = 13.5.sp,
       lineHeight = 18.sp,
@@ -418,7 +417,7 @@ fun BookSearchScreen(
               text = stringResource(R.string.search_partial_failure_warning),
               style =
                 TextStyle(
-                  fontFamily = InterFontFamily,
+                  fontFamily = DipeTheme.typography.bodyFontFamily,
                   fontWeight = FontWeight.Normal,
                   fontSize = 12.5.sp,
                   lineHeight = 17.sp,
@@ -616,7 +615,7 @@ fun BookSearchScreen(
                       text = stringResource(R.string.search_secondary_languages_only_notice),
                       style =
                         TextStyle(
-                          fontFamily = InterFontFamily,
+                          fontFamily = DipeTheme.typography.bodyFontFamily,
                           fontWeight = FontWeight.Normal,
                           fontSize = 12.5.sp,
                           lineHeight = 17.sp,
@@ -705,7 +704,7 @@ fun BookSearchScreen(
                       text = stringResource(R.string.search_derivative_only_notice),
                       style =
                         TextStyle(
-                          fontFamily = InterFontFamily,
+                          fontFamily = DipeTheme.typography.bodyFontFamily,
                           fontWeight = FontWeight.Normal,
                           fontSize = 12.5.sp,
                           lineHeight = 17.sp,
@@ -820,7 +819,7 @@ fun BookSearchScreen(
                     text = stringResource(R.string.search_action_expand_sources),
                     style =
                       TextStyle(
-                        fontFamily = InterFontFamily,
+                        fontFamily = DipeTheme.typography.bodyFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
@@ -846,7 +845,7 @@ fun BookSearchScreen(
                   text = stringResource(R.string.search_manual_footer_hint),
                   style =
                     TextStyle(
-                      fontFamily = InterFontFamily,
+                      fontFamily = DipeTheme.typography.bodyFontFamily,
                       fontWeight = FontWeight.Normal,
                       fontSize = 13.sp,
                       lineHeight = 18.sp,

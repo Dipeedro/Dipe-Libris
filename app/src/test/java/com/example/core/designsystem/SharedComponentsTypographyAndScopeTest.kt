@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
+import com.example.core.designsystem.components.BackTypographyStyle
 import com.example.core.designsystem.components.BookBackCoverSurface
 import com.example.core.designsystem.components.BookCoverAnalyzer
 import com.example.core.designsystem.components.BookCoverArtwork
@@ -188,20 +189,20 @@ class SharedComponentsTypographyAndScopeTest {
     }
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_Masthead").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_Subtitle").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_Subtitle").resolvedTextStyle().fontFamily)
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_TopBar").resolvedTextStyle().fontFamily)
     assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_SECTION").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_Action").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_Action").resolvedTextStyle().fontFamily)
     assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_LABEL").resolvedTextStyle().fontFamily)
 
     val stripValueStyle = composeTestRule.onNodeWithText("CE_320").resolvedTextStyle()
-    assertEquals(InterFontFamily, stripValueStyle.fontFamily)
+    assertEquals(AlloFontFamily, stripValueStyle.fontFamily)
     assertEquals("tnum", stripValueStyle.fontFeatureSettings)
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_EmptyTitle").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_EmptyBody").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_EmptyAction").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_SearchPlaceholder").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_EmptyBody").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_EmptyAction").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("CE_SearchPlaceholder").resolvedTextStyle().fontFamily)
   }
 
   @Test
@@ -243,7 +244,7 @@ class SharedComponentsTypographyAndScopeTest {
     assertEquals(15.sp, defaultMicroStyle.lineHeight)
 
     val overriddenMicroStyle = composeTestRule.onNodeWithText("Override Inter").resolvedTextStyle()
-    assertEquals(InterFontFamily, overriddenMicroStyle.fontFamily)
+    assertEquals(AlloFontFamily, overriddenMicroStyle.fontFamily)
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("O Cortiço").resolvedTextStyle().fontFamily)
     assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("ALUÍSIO AZEVEDO").resolvedTextStyle().fontFamily)
@@ -297,19 +298,19 @@ class SharedComponentsTypographyAndScopeTest {
     }
 
     composeTestRule.waitForIdle()
-    assertEquals(InterFontFamily, sheetUiFamily)
+    assertEquals(AlloFontFamily, sheetUiFamily)
     assertEquals(LibronFontFamily, sheetBookFamily)
     assertEquals(LibronFontFamily, sheetEditorialFamily)
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("Conteúdo da folha").resolvedTextStyle().fontFamily)
 
     assertEquals(LibronFontFamily, dialogDisplayFamily)
-    assertEquals(InterFontFamily, dialogUiFamily)
+    assertEquals(AlloFontFamily, dialogUiFamily)
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("Diálogo editorial").resolvedTextStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("Mensagem funcional").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("Mensagem funcional").resolvedTextStyle().fontFamily)
 
     assertEquals(LibronFontFamily, menuDisplayFamily)
-    assertEquals(InterFontFamily, menuUiFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("Ação do menu").resolvedTextStyle().fontFamily)
+    assertEquals(AlloFontFamily, menuUiFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("Ação do menu").resolvedTextStyle().fontFamily)
   }
 
   @Test
@@ -468,9 +469,9 @@ class SharedComponentsTypographyAndScopeTest {
       activeTheme = themeMode
       composeTestRule.waitForIdle()
 
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_ACT").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BODY").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BTN").resolvedTextStyle().fontFamily)
+      assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_ACT").resolvedTextStyle().fontFamily)
+      assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BODY").resolvedTextStyle().fontFamily)
+      assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BTN").resolvedTextStyle().fontFamily)
       assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_TITLE").resolvedTextStyle().fontFamily)
 
       composeTestRule.onNodeWithText("Editora 34").assertIsDisplayed()
@@ -514,23 +515,23 @@ class SharedComponentsTypographyAndScopeTest {
     composeTestRule.waitForIdle()
 
     val messageStyle = composeTestRule.onNodeWithText("Progresso salvo").resolvedTextStyle()
-    assertEquals(InterFontFamily, messageStyle.fontFamily)
+    assertEquals(AlloFontFamily, messageStyle.fontFamily)
     assertEquals(FontWeight.Normal, messageStyle.fontWeight)
     assertEquals(14.sp, messageStyle.fontSize)
     assertEquals(21.sp, messageStyle.lineHeight)
 
     val actionStyle = composeTestRule.onNodeWithText("Desfazer").resolvedTextStyle()
-    assertEquals(InterFontFamily, actionStyle.fontFamily)
+    assertEquals(AlloFontFamily, actionStyle.fontFamily)
     assertEquals(FontWeight.Medium, actionStyle.fontWeight)
     assertEquals(13.sp, actionStyle.fontSize)
     assertEquals(18.sp, actionStyle.lineHeight)
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText("Corpo externo").resolvedTextStyle().fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText("Rótulo externo").resolvedTextStyle().fontFamily,
     )
   }
@@ -570,11 +571,11 @@ class SharedComponentsTypographyAndScopeTest {
       composeTestRule.waitForIdle()
 
       assertEquals(
-        InterFontFamily,
+        AlloFontFamily,
         composeTestRule.onNodeWithText("Leitura concluída (${themeMode.name})").resolvedTextStyle().fontFamily,
       )
       val actionNode = composeTestRule.onNodeWithText("Desfazer (${themeMode.name})")
-      assertEquals(InterFontFamily, actionNode.resolvedTextStyle().fontFamily)
+      assertEquals(AlloFontFamily, actionNode.resolvedTextStyle().fontFamily)
 
       actionNode.performClick()
       composeTestRule.waitForIdle()
@@ -583,5 +584,51 @@ class SharedComponentsTypographyAndScopeTest {
         performedForThemes.contains(themeMode),
       )
     }
+  }
+
+  @Test
+  fun backArtworkGeometricSansUsesAlloMediumWhileMinimalQuietPreservesLora() {
+    val bmp = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888).apply {
+      for (y in 0 until height) {
+        for (x in 0 until width) {
+          val rgb =
+            if (x < 12) AndroidColor.rgb(210, 64, 48)
+            else AndroidColor.rgb(28, 76, 132)
+          setPixel(x, y, rgb)
+        }
+      }
+    }
+    val analysis = BookCoverAnalyzer.analyzeSoftwareBitmap(bmp)!!
+    bmp.recycle()
+    val renderPalette = resolveBackArtworkRenderPalette(analysis, isDarkTheme = false)
+
+    val geometricSeed =
+      (1..400).first { idx ->
+        BookCoverAnalyzer.resolveCompositionSpec(analysis, "seed-$idx").typographyStyle ==
+          BackTypographyStyle.GEOMETRIC_SANS
+      }
+
+    composeTestRule.setContent {
+      PtLocalizedScope {
+        DipeLibrisTheme {
+          BookBackCoverSurface(
+            analysis = analysis,
+            renderPalette = renderPalette,
+            publisherText = "Editora Perspectiva",
+            yearValue = 2023,
+            pagesText = "240 p.",
+            flipProgressProvider = { 1f },
+            reduceMotion = true,
+            shape = RoundedCornerShape(6.dp),
+            editionSeedKey = "seed-$geometricSeed",
+            modifier = Modifier.size(width = 160.dp, height = 240.dp),
+          )
+        }
+      }
+    }
+
+    val geometricStyle = composeTestRule.onNodeWithText("Editora Perspectiva").resolvedTextStyle()
+    assertEquals(AlloFontFamily, geometricStyle.fontFamily)
+    assertEquals(FontWeight.Medium, geometricStyle.fontWeight)
   }
 }

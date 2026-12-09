@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeTypographyExtensions
+import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.LocalDipeTypography
@@ -112,66 +113,20 @@ fun buildExactAlloFontFamily(
 }
 
 /**
- * Builds a full 9-slot Allo [FontFamily] tuned for UI component evaluation.
- *
- * When [config.weight] == 400, delegates directly to the app's [buildAlloFontFamily].
- * When the user shifts the base `wght` slider away from 400 (e.g. to 460 or 320), each semantic
- * weight slot shifts proportionally while staying clamped to 100..900 so buttons (Medium/SemiBold)
- * keep clear visual hierarchy above body text (Normal).
+ * Builds a full 9-slot Allo [FontFamily] tuned for UI component evaluation inside the Dev Lab,
+ * reusing [buildAlloFontFamily] directly without affecting production [AlloFontFamily].
  */
-@OptIn(ExperimentalTextApi::class)
 fun buildAlloUiRoleFontFamily(
   config: AlloAxisConfig,
   sdkInt: Int = Build.VERSION.SDK_INT,
 ): FontFamily {
   val normalized = config.normalized()
-  if (normalized.weight == 400 && sdkInt == Build.VERSION.SDK_INT) {
-    return buildAlloFontFamily(
-      opticalSize = normalized.opticalSize,
-      roundness = normalized.roundness,
-    )
-  }
-  val delta = normalized.weight - 400
-  val slots =
-    listOf(
-      FontWeight.Thin to 100,
-      FontWeight.ExtraLight to 200,
-      FontWeight.Light to 300,
-      FontWeight.Normal to 400,
-      FontWeight.Medium to 500,
-      FontWeight.SemiBold to 600,
-      FontWeight.Bold to 700,
-      FontWeight.ExtraBold to 800,
-      FontWeight.Black to 900,
-    )
-  return if (sdkInt >= Build.VERSION_CODES.O) {
-    FontFamily(
-      slots.map { (slotWeight, baseValue) ->
-        val effectiveWght = (baseValue + delta).coerceIn(100, 900)
-        Font(
-          resId = R.font.allo_variable,
-          weight = slotWeight,
-          style = FontStyle.Normal,
-          variationSettings =
-            FontVariation.Settings(
-              FontVariation.weight(effectiveWght),
-              FontVariation.opticalSizing(normalized.opticalSize.sp),
-              FontVariation.Setting("ROND", normalized.roundness),
-            ),
-        )
-      }
-    )
-  } else {
-    FontFamily(
-      slots.map { (slotWeight, _) ->
-        Font(
-          resId = R.font.allo_variable,
-          weight = slotWeight,
-          style = FontStyle.Normal,
-        )
-      }
-    )
-  }
+  return buildAlloFontFamily(
+    baseWeight = normalized.weight,
+    opticalSize = normalized.opticalSize,
+    roundness = normalized.roundness,
+    sdkInt = sdkInt,
+  )
 }
 
 /**
@@ -217,11 +172,11 @@ fun buildExperimentalAlloTypographyBundle(
       uiLabel = classicExt.uiLabel.copy(fontFamily = alloUiFamily),
       uiLabelMedium = classicExt.uiLabelMedium.copy(fontFamily = alloUiFamily),
       metricRowValue = classicExt.metricRowValue.copy(fontFamily = alloUiFamily),
+      bookAuthor = classicExt.bookAuthor.copy(fontFamily = alloUiFamily, fontStyle = FontStyle.Normal),
       // All Libron and JetBrains Mono extensions stay untouched:
       editorialMasthead = classicExt.editorialMasthead,
       bookCardTitle = classicExt.bookCardTitle,
       bookListTitle = classicExt.bookListTitle,
-      bookAuthor = classicExt.bookAuthor,
       monoMetadata = classicExt.monoMetadata,
       monoMetadataCompact = classicExt.monoMetadataCompact,
       progressHeroNumber = classicExt.progressHeroNumber,
@@ -238,7 +193,38 @@ fun buildExperimentalAlloTypographyBundle(
 }
 
 /**
- * Provides either the production Classic Editorial bundle (Mode A) or the experimental
+ * Legacy Inter baseline preserved strictly for Dev Lab A/B comparisons against experimental Allo.
+ */
+fun buildLegacyInterComparisonBundle(): Pair<Typography, DipeTypographyExtensions> {
+  val (prodMat, prodExt) = buildClassicEditorialTypographyBundle()
+  val legacyMat =
+    prodMat.copy(
+      titleMedium = prodMat.titleMedium.copy(fontFamily = InterFontFamily),
+      titleSmall = prodMat.titleSmall.copy(fontFamily = InterFontFamily),
+      bodyLarge = prodMat.bodyLarge.copy(fontFamily = InterFontFamily),
+      bodyMedium = prodMat.bodyMedium.copy(fontFamily = InterFontFamily),
+      bodySmall = prodMat.bodySmall.copy(fontFamily = InterFontFamily),
+      labelLarge = prodMat.labelLarge.copy(fontFamily = InterFontFamily),
+      labelMedium = prodMat.labelMedium.copy(fontFamily = InterFontFamily),
+    )
+  val legacyExt =
+    prodExt.copy(
+      bodyFontFamily = InterFontFamily,
+      navBarLabel = prodExt.navBarLabel.copy(fontFamily = InterFontFamily),
+      navBarLabelActive = prodExt.navBarLabelActive.copy(fontFamily = InterFontFamily),
+      uiTitle = prodExt.uiTitle.copy(fontFamily = InterFontFamily),
+      uiBody = prodExt.uiBody.copy(fontFamily = InterFontFamily),
+      uiBodySmall = prodExt.uiBodySmall.copy(fontFamily = InterFontFamily),
+      uiLabel = prodExt.uiLabel.copy(fontFamily = InterFontFamily),
+      uiLabelMedium = prodExt.uiLabelMedium.copy(fontFamily = InterFontFamily),
+      metricRowValue = prodExt.metricRowValue.copy(fontFamily = InterFontFamily),
+      bookAuthor = prodExt.bookAuthor.copy(fontFamily = LibronFontFamily, fontStyle = FontStyle.Italic),
+    )
+  return legacyMat to legacyExt
+}
+
+/**
+ * Provides either the legacy Inter comparison bundle (Mode A) or the experimental
  * Allo-in-place-of-Inter bundle (Mode B) strictly within this Dev Lab subtree.
  */
 @Composable
@@ -253,7 +239,7 @@ fun ProvideClassicEditorialOrAllo(
       if (useAllo) {
         buildExperimentalAlloTypographyBundle(normalized)
       } else {
-        buildClassicEditorialTypographyBundle()
+        buildLegacyInterComparisonBundle()
       }
     }
 

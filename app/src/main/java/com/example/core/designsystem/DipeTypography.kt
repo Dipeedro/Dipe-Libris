@@ -45,6 +45,7 @@ private fun buildEditorialFontFamily(@FontRes resId: Int): FontFamily =
 
 // Lora stays registered solely for BookBackArtwork's MINIMAL_QUIET colophon style.
 val LoraFontFamily = buildEditorialFontFamily(R.font.lora)
+// Inter stays registered solely for Dev Lab A/B comparison baselines (TypographyLab & AlloTypographyLab).
 val InterFontFamily = buildEditorialFontFamily(R.font.inter)
 val JetBrainsMonoFontFamily = buildEditorialFontFamily(R.font.jetbrains_mono)
 
@@ -70,23 +71,31 @@ val LibronFontFamily =
     Font(resId = R.font.libron_bold_italic, weight = FontWeight.Bold, style = FontStyle.Italic),
   )
 
+const val ALLO_PRODUCTION_BASE_WEIGHT = 460
+const val ALLO_PRODUCTION_OPTICAL_SIZE = 14f
+const val ALLO_PRODUCTION_ROUNDNESS = 85f
+
 /**
  * Allo variable font family (v1.2.4, SIL OFL-1.1, https://github.com/joshpuckett/allo).
  *
- * Axes supported by AlloVariable.ttf:
- * - `wght`: 100..900 (default 400)
- * - `opsz`: 9..32 (default 14)
- * - `ROND`: 0..100 (default 50)
+ * Axes supported by allo_variable.ttf:
+ * - `wght`: 100..900 (production baseline 460 -> delta +60 across weight slots:
+ *   body/author Normal = 460, Medium buttons/labels/nav = 560, SemiBold titles/active nav = 660)
+ * - `opsz`: 9..32 (production baseline 14)
+ * - `ROND`: 0..100 (production baseline 85)
  *
- * Registered for library availability and future experimentation; not applied to active presets
- * or tokens yet. On API 24–25 (< Build.VERSION_CODES.O), Android does not evaluate OpenType
- * variable axes so the font renders using its built-in default master (wght=400, opsz=14, ROND=50).
+ * On API 24–25 (< Build.VERSION_CODES.O), Android does not evaluate OpenType variable axes so the
+ * font renders using its built-in default master (wght=400, opsz=14, ROND=50) cleanly without failing.
  */
 @OptIn(ExperimentalTextApi::class)
 fun buildAlloFontFamily(
-  opticalSize: Float = 14f,
-  roundness: Float = 50f,
+  baseWeight: Int = ALLO_PRODUCTION_BASE_WEIGHT,
+  opticalSize: Float = ALLO_PRODUCTION_OPTICAL_SIZE,
+  roundness: Float = ALLO_PRODUCTION_ROUNDNESS,
+  sdkInt: Int = Build.VERSION.SDK_INT,
 ): FontFamily {
+  val clampedBase = baseWeight.coerceIn(100, 900)
+  val delta = clampedBase - 400
   val clampedOpsz = opticalSize.coerceIn(9f, 32f)
   val clampedRond = roundness.coerceIn(0f, 100f)
   val weights =
@@ -101,16 +110,17 @@ fun buildAlloFontFamily(
       FontWeight.ExtraBold to 800,
       FontWeight.Black to 900,
     )
-  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+  return if (sdkInt >= Build.VERSION_CODES.O) {
     FontFamily(
-      weights.map { (fontWeight, wghtValue) ->
+      weights.map { (fontWeight, baseSlotWeight) ->
+        val effectiveWght = (baseSlotWeight + delta).coerceIn(100, 900)
         Font(
           resId = R.font.allo_variable,
           weight = fontWeight,
           style = FontStyle.Normal,
           variationSettings =
             FontVariation.Settings(
-              FontVariation.weight(wghtValue),
+              FontVariation.weight(effectiveWght),
               FontVariation.opticalSizing(clampedOpsz.sp),
               FontVariation.Setting("ROND", clampedRond),
             ),
@@ -242,11 +252,11 @@ val LocalDipeTypography =
 
 /**
  * Single permanent Classic Editorial typographic identity of Dipe Libris:
- * Libron (editorial display & prose) + Inter (functional UI) + JetBrains Mono (tabular metadata).
+ * Libron (editorial display & prose) + Allo Config B (functional UI & authors) + JetBrains Mono (tabular metadata).
  */
 fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExtensions> {
   val displayFamily = LibronFontFamily
-  val bodyFamily = InterFontFamily
+  val bodyFamily = AlloFontFamily
 
   val typography =
     Typography(
@@ -397,7 +407,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       navBarLabel =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 12.sp,
           lineHeight = 16.sp,
@@ -405,7 +415,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       navBarLabelActive =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.SemiBold,
           fontSize = 12.sp,
           lineHeight = 16.sp,
@@ -413,7 +423,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       uiTitle =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.SemiBold,
           fontSize = 16.sp,
           lineHeight = 22.sp,
@@ -421,7 +431,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       uiBody =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
           fontSize = 14.sp,
           lineHeight = 21.sp,
@@ -429,7 +439,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       uiBodySmall =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
           fontSize = 12.5.sp,
           lineHeight = 18.sp,
@@ -437,7 +447,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       uiLabel =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 13.sp,
           lineHeight = 18.sp,
@@ -445,7 +455,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       uiLabelMedium =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 11.5.sp,
           lineHeight = 16.sp,
@@ -469,9 +479,9 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       bookAuthor =
         TextStyle(
-          fontFamily = displayFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Normal,
-          fontStyle = FontStyle.Italic,
+          fontStyle = FontStyle.Normal,
           fontSize = 13.5.sp,
           lineHeight = 18.sp,
           letterSpacing = 0.1.sp,
@@ -514,7 +524,7 @@ fun buildClassicEditorialTypographyBundle(): Pair<Typography, DipeTypographyExte
         ),
       metricRowValue =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = bodyFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 14.sp,
           lineHeight = 18.sp,

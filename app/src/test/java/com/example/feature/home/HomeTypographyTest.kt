@@ -38,8 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.WindowWidthClass
@@ -189,10 +189,10 @@ class HomeTypographyTest {
 
     val featuredAuthorLayout =
       composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(LibronFontFamily, featuredAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, featuredAuthorLayout.layoutInput.style.fontFamily)
     assertEquals(13.5.sp, featuredAuthorLayout.layoutInput.style.fontSize)
     assertEquals(FontWeight.Normal, featuredAuthorLayout.layoutInput.style.fontWeight)
-    assertEquals(FontStyle.Italic, featuredAuthorLayout.layoutInput.style.fontStyle)
+    assertEquals(FontStyle.Normal, featuredAuthorLayout.layoutInput.style.fontStyle)
     assertFalse(featuredAuthorLayout.didOverflowHeight)
 
     val metadataLayout =
@@ -211,7 +211,7 @@ class HomeTypographyTest {
   }
 
   @Test
-  fun defineTotalPagesActionUsesInterUiLabelAndDoesNotClip() {
+  fun defineTotalPagesActionUsesAlloUiLabelAndDoesNotClip() {
     val unknownTotalBooks = listOf(sampleReadingBooks(knownTotalPages = false).first())
 
     composeTestRule.setContent {
@@ -239,13 +239,13 @@ class HomeTypographyTest {
     val defineTotalText = ptContext().getString(R.string.journey_define_total_action)
     composeTestRule.onNodeWithTag("home_define_total_link").assertIsDisplayed()
     val linkLayout = composeTestRule.onNodeWithText(defineTotalText).resolvedTextLayout()
-    assertEquals(InterFontFamily, linkLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, linkLayout.layoutInput.style.fontFamily)
     assertEquals(FontWeight.Medium, linkLayout.layoutInput.style.fontWeight)
     assertFalse(linkLayout.didOverflowHeight)
   }
 
   @Test
-  fun homeEmptyStateUsesInterForBodyAndButtonsAndLibronForTitle() {
+  fun homeEmptyStateUsesAlloForBodyAndButtonsAndLibronForTitle() {
     composeTestRule.setContent {
       val localized = remember { ptContext() }
       CompositionLocalProvider(
@@ -291,9 +291,9 @@ class HomeTypographyTest {
       }
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText(matchedTitle).resolvedTextLayout().layoutInput.style.fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(matchedBody).resolvedTextLayout().layoutInput.style.fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(chooseLibraryText).resolvedTextLayout().layoutInput.style.fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(catalogBookText).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText(matchedBody).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText(chooseLibraryText).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText(catalogBookText).resolvedTextLayout().layoutInput.style.fontFamily)
   }
 
   @Test
@@ -383,8 +383,10 @@ class HomeTypographyTest {
       composeTestRule.onNodeWithText(openBookLabel).assertDoesNotExist()
       composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
 
-      val authorLayout = composeTestRule.onNodeWithText("Machado de Assis").resolvedTextLayout()
-      assertEquals(LibronFontFamily, authorLayout.layoutInput.style.fontFamily)
+      val authorLayout =
+        composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
+      assertEquals(AlloFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertEquals(FontStyle.Normal, authorLayout.layoutInput.style.fontStyle)
       assertFalse(authorLayout.didOverflowHeight)
 
       val progressLayout =

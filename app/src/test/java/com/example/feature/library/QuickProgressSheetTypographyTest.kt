@@ -23,8 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.localization.LocalAppLanguage
@@ -114,32 +114,32 @@ class QuickProgressSheetTypographyTest {
     )
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(totalPagesLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(noteLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
     val plusOneStyle = composeTestRule.onNodeWithText("+1", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-    assertEquals(InterFontFamily, plusOneStyle.fontFamily)
+    assertEquals(AlloFontFamily, plusOneStyle.fontFamily)
     assertEquals(FontWeight.SemiBold, plusOneStyle.fontWeight)
 
     val plusTenStyle = composeTestRule.onNodeWithText("+10", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-    assertEquals(InterFontFamily, plusTenStyle.fontFamily)
+    assertEquals(AlloFontFamily, plusTenStyle.fontFamily)
     assertEquals(FontWeight.Medium, plusTenStyle.fontWeight)
 
     val errorStyle = composeTestRule.onNodeWithTag("progress_validation_error").resolvedTextLayout().layoutInput.style
-    assertEquals(InterFontFamily, errorStyle.fontFamily)
+    assertEquals(AlloFontFamily, errorStyle.fontFamily)
     assertEquals(12.5.sp, errorStyle.fontSize)
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(completeLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(saveLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
   }
@@ -185,15 +185,15 @@ class QuickProgressSheetTypographyTest {
       composeTestRule.onNodeWithText(confirmTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(confirmMessage).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(confirmAction, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(cancelAction, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -246,7 +246,7 @@ class QuickProgressSheetTypographyTest {
         composeTestRule.onNodeWithText("Memórias Póstumas").resolvedTextLayout().layoutInput.style.fontFamily,
       )
       assertEquals(
-        InterFontFamily,
+        AlloFontFamily,
         composeTestRule.onNodeWithText(saveLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
       )
     }

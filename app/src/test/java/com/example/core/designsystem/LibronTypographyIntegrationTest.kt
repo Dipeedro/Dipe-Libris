@@ -87,12 +87,12 @@ class LibronTypographyIntegrationTest {
   }
 
   @Test
-  fun classicEditorialUsesLibronAndInterWithIsolatedEditorialStyles() {
+  fun classicEditorialUsesLibronAndAlloWithIsolatedEditorialStyles() {
     val (materialTypography, extensions) = buildClassicEditorialTypographyBundle()
     assertEquals(LibronFontFamily, extensions.displayFontFamily)
-    assertEquals(InterFontFamily, extensions.bodyFontFamily)
+    assertEquals(AlloFontFamily, extensions.bodyFontFamily)
     assertEquals(LibronFontFamily, materialTypography.displayLarge.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.bodyLarge.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.bodyLarge.fontFamily)
 
     assertSame(DefaultEditorialReadingStyles, extensions.editorial)
     assertEquals(LibronFontFamily, extensions.editorial.workTitle.fontFamily)
@@ -154,27 +154,27 @@ class LibronTypographyIntegrationTest {
     assertEquals(LibronFontFamily, materialTypography.headlineSmall.fontFamily)
     assertEquals(LibronFontFamily, materialTypography.titleLarge.fontFamily)
 
-    assertEquals(InterFontFamily, materialTypography.titleMedium.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.titleSmall.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.bodyLarge.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.bodyMedium.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.bodySmall.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.labelLarge.fontFamily)
-    assertEquals(InterFontFamily, materialTypography.labelMedium.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.titleMedium.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.titleSmall.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.bodyLarge.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.bodyMedium.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.bodySmall.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.labelLarge.fontFamily)
+    assertEquals(AlloFontFamily, materialTypography.labelMedium.fontFamily)
 
     assertEquals(JetBrainsMonoFontFamily, materialTypography.labelSmall.fontFamily)
     assertEquals("tnum", materialTypography.labelSmall.fontFeatureSettings)
   }
 
   @Test
-  fun semanticUiAndNavigationTokensStayOnInterWithRegisteredWeights() {
+  fun semanticUiAndNavigationTokensStayOnAlloWithRegisteredWeights() {
     val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
     val (_, ext) = buildClassicEditorialTypographyBundle()
     val uiTokens = listOf(ext.uiTitle, ext.uiBody, ext.uiBodySmall, ext.uiLabel, ext.uiLabelMedium)
 
     uiTokens.forEach { style ->
-      assertEquals(InterFontFamily, style.fontFamily)
-      assertTrue("Expected registered Inter weight on $style", style.fontWeight in allowedVariableWeights)
+      assertEquals(AlloFontFamily, style.fontFamily)
+      assertTrue("Expected registered Allo weight on $style", style.fontWeight in allowedVariableWeights)
       assertNotEquals(FontWeight.Bold, style.fontWeight)
       assertTrue("Expected explicit lineHeight on $style", style.lineHeight.isSpecified)
       assertTrue("Expected lineHeight > fontSize on $style", style.lineHeight > style.fontSize)
@@ -184,13 +184,13 @@ class LibronTypographyIntegrationTest {
     assertTrue(ext.uiBody.fontSize > ext.uiBodySmall.fontSize)
     assertTrue(ext.uiLabel.fontSize > ext.uiLabelMedium.fontSize)
 
-    assertEquals(InterFontFamily, ext.navBarLabel.fontFamily)
+    assertEquals(AlloFontFamily, ext.navBarLabel.fontFamily)
     assertEquals(FontWeight.Medium, ext.navBarLabel.fontWeight)
     assertEquals(12.sp, ext.navBarLabel.fontSize)
     assertEquals(16.sp, ext.navBarLabel.lineHeight)
     assertEquals(0.sp, ext.navBarLabel.letterSpacing)
 
-    assertEquals(InterFontFamily, ext.navBarLabelActive.fontFamily)
+    assertEquals(AlloFontFamily, ext.navBarLabelActive.fontFamily)
     assertEquals(FontWeight.SemiBold, ext.navBarLabelActive.fontWeight)
     assertEquals(12.sp, ext.navBarLabelActive.fontSize)
     assertEquals(16.sp, ext.navBarLabelActive.lineHeight)
@@ -208,9 +208,9 @@ class LibronTypographyIntegrationTest {
       assertTrue(style.lineHeight > style.fontSize)
     }
 
-    assertEquals(LibronFontFamily, ext.bookAuthor.fontFamily)
+    assertEquals(AlloFontFamily, ext.bookAuthor.fontFamily)
     assertEquals(FontWeight.Normal, ext.bookAuthor.fontWeight)
-    assertEquals(FontStyle.Italic, ext.bookAuthor.fontStyle)
+    assertEquals(FontStyle.Normal, ext.bookAuthor.fontStyle)
     assertTrue(ext.bookAuthor.lineHeight.isSpecified)
     assertTrue(ext.bookAuthor.lineHeight > ext.bookAuthor.fontSize)
 
@@ -303,7 +303,7 @@ class LibronTypographyIntegrationTest {
     assertTrue(ext.metricHeroNumber.fontWeight in allowedVariableWeights)
     assertTrue(ext.metricHeroNumber.lineHeight.isSpecified)
 
-    assertEquals(InterFontFamily, ext.metricRowValue.fontFamily)
+    assertEquals(AlloFontFamily, ext.metricRowValue.fontFamily)
     assertEquals(FontWeight.Medium, ext.metricRowValue.fontWeight)
     assertEquals(14.sp, ext.metricRowValue.fontSize)
     assertEquals(18.sp, ext.metricRowValue.lineHeight)
@@ -333,8 +333,8 @@ class LibronTypographyIntegrationTest {
 
     AppThemeMode.entries.forEach { mode ->
       assertEquals(LibronFontFamily, observedDisplayFamilies[mode])
-      assertEquals(InterFontFamily, observedUiBodyFamilies[mode])
-      assertEquals(InterFontFamily, observedMetricRowFamilies[mode])
+      assertEquals(AlloFontFamily, observedUiBodyFamilies[mode])
+      assertEquals(AlloFontFamily, observedMetricRowFamilies[mode])
       assertEquals(LibronFontFamily, observedLibronFamilies[mode])
     }
   }

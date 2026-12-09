@@ -19,10 +19,10 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.BuildConfig
 import com.example.core.data.local.preferences.UserPreferences
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.InkColorScheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.PaperColorScheme
 import com.example.core.designsystem.SepiaColorScheme
@@ -311,7 +311,7 @@ class TypographyLabScreenTest {
     }
 
     assertEquals(LibronFontFamily, activeDisplayFamily)
-    assertEquals(InterFontFamily, activeBodyFamily)
+    assertEquals(AlloFontFamily, activeBodyFamily)
     assertEquals(LibronFontFamily, activeLibronFamily)
 
     if (BuildConfig.DEBUG) {

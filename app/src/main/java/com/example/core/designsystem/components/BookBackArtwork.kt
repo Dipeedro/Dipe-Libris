@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.LocalDipeTypography
@@ -453,7 +452,7 @@ internal fun BookBackCoverSurface(
       BackTypographyStyle.EDITORIAL_SERIF,
       BackTypographyStyle.DECORATIVE_BADGE,
       -> typography.displayFontFamily
-      BackTypographyStyle.GEOMETRIC_SANS -> InterFontFamily
+      BackTypographyStyle.GEOMETRIC_SANS -> typography.bodyFontFamily
       BackTypographyStyle.MINIMAL_QUIET -> LoraFontFamily
     }
   val primaryLabelText = publisherText ?: authorText?.trim()?.takeIf { it.isNotEmpty() }

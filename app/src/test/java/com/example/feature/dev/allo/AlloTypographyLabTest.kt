@@ -40,6 +40,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.BuildConfig
 import com.example.R
 import com.example.core.data.local.preferences.UserPreferences
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.InterFontFamily
@@ -329,10 +330,11 @@ class AlloTypographyLabTest {
       LibronFontFamily,
       composeTestRule.onNodeWithTag("compare_inter_libron_author").resolvedStyle().fontFamily,
     )
-    assertEquals(
-      LibronFontFamily,
-      composeTestRule.onNodeWithTag("compare_allo_libron_author").resolvedStyle().fontFamily,
-    )
+    val alloAuthorStyle =
+      composeTestRule.onNodeWithTag("compare_allo_libron_author").resolvedStyle()
+    assertUsesAlloResourceFont(alloAuthorStyle.fontFamily)
+    assertEquals(FontWeight.Normal, alloAuthorStyle.fontWeight)
+    assertEquals(androidx.compose.ui.text.font.FontStyle.Normal, alloAuthorStyle.fontStyle)
     assertEquals(
       JetBrainsMonoFontFamily,
       composeTestRule.onNodeWithTag("compare_inter_mono_meta").resolvedStyle().fontFamily,
@@ -473,9 +475,9 @@ class AlloTypographyLabTest {
 
     val (prodMat, prodExt) = buildClassicEditorialTypographyBundle()
     assertEquals(LibronFontFamily, prodExt.displayFontFamily)
-    assertEquals(InterFontFamily, prodExt.bodyFontFamily)
+    assertEquals(AlloFontFamily, prodExt.bodyFontFamily)
     assertEquals(LibronFontFamily, prodMat.displayLarge.fontFamily)
-    assertEquals(InterFontFamily, prodMat.bodyLarge.fontFamily)
+    assertEquals(AlloFontFamily, prodMat.bodyLarge.fontFamily)
     assertEquals(JetBrainsMonoFontFamily, prodMat.labelSmall.fontFamily)
 
     var opened = false

@@ -31,12 +31,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.WindowWidthClass
@@ -200,29 +201,29 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(libraryTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(subtitleExpected).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     val addButtonStyle =
       composeTestRule.onNodeWithText(addBookLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-    assertEquals(InterFontFamily, addButtonStyle.fontFamily)
+    assertEquals(AlloFontFamily, addButtonStyle.fontFamily)
     assertEquals(FontWeight.Medium, addButtonStyle.fontWeight)
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(searchPlaceholder, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(readingChipLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -237,7 +238,8 @@ class LibraryTypographyTest {
 
     val gridAuthorLayout =
       composeTestRule.onNodeWithText("João Guimarães Rosa", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(LibronFontFamily, gridAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, gridAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(FontStyle.Normal, gridAuthorLayout.layoutInput.style.fontStyle)
     assertEquals(13.5.sp, gridAuthorLayout.layoutInput.style.fontSize)
     assertFalse(gridAuthorLayout.didOverflowHeight)
 
@@ -264,7 +266,7 @@ class LibraryTypographyTest {
     composeTestRule.onNodeWithTag("library_search_input").performTextInput("Guimarães")
     composeTestRule.waitForIdle()
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText("Guimarães", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -279,7 +281,7 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(filteredTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(showAllLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -298,12 +300,12 @@ class LibraryTypographyTest {
     assertTrue(emptyBodyCount >= 1)
     for (idx in 0 until emptyBodyCount) {
       assertEquals(
-        InterFontFamily,
+        AlloFontFamily,
         emptyBodyNodes[idx].resolvedTextLayout().layoutInput.style.fontFamily,
       )
     }
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule
         .onNode(
           hasText(addBookLabel) and hasAnyAncestor(hasTestTag("library_empty_add_button")),
@@ -363,7 +365,8 @@ class LibraryTypographyTest {
 
     val listAuthorLayout =
       composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(LibronFontFamily, listAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, listAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(FontStyle.Normal, listAuthorLayout.layoutInput.style.fontStyle)
     assertEquals(13.5.sp, listAuthorLayout.layoutInput.style.fontSize)
     assertFalse(listAuthorLayout.didOverflowHeight)
 
@@ -375,15 +378,15 @@ class LibraryTypographyTest {
     composeTestRule.onNodeWithTag("library_list_more_1").performClick()
     composeTestRule.waitForIdle()
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(actionStatusLabel).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(actionDetailsLabel).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(actionRemoveLabel).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     composeTestRule.onNodeWithTag("library_list_action_details_1").performClick()
@@ -416,7 +419,8 @@ class LibraryTypographyTest {
 
     val galleryAuthorLayout =
       composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(LibronFontFamily, galleryAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, galleryAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(FontStyle.Normal, galleryAuthorLayout.layoutInput.style.fontStyle)
     assertEquals(13.5.sp, galleryAuthorLayout.layoutInput.style.fontSize)
     assertFalse(galleryAuthorLayout.didOverflowHeight)
 
@@ -433,17 +437,17 @@ class LibraryTypographyTest {
 
     val stripValueLayout =
       composeTestRule.onNodeWithText("624", useUnmergedTree = true).resolvedTextLayout()
-    assertEquals(InterFontFamily, stripValueLayout.layoutInput.style.fontFamily)
+    assertEquals(AlloFontFamily, stripValueLayout.layoutInput.style.fontFamily)
     assertEquals("tnum", stripValueLayout.layoutInput.style.fontFeatureSettings)
 
-    // 4) Trigger view mode pill (GRID -> LIST) and verify Inter uiLabel
+    // 4) Trigger view mode pill (GRID -> LIST) and verify Allo uiLabel
     viewMode = LibraryViewMode.GRID
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_view_mode_trigger").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_view_mode_pill").assertIsDisplayed()
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(listPillLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
   }
@@ -490,27 +494,27 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(sortSection).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(allGenresLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(recentSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(titleSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(clearLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(showLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -576,7 +580,7 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(statusDialogTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule
         .onNode(
           hasText(finishedChoiceLabel) and hasAnyAncestor(hasTestTag("library_status_dialog")),
@@ -588,7 +592,7 @@ class LibraryTypographyTest {
         .fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule
         .onNode(
           hasText(cancelLabel) and hasAnyAncestor(hasTestTag("library_status_dialog")),
@@ -613,15 +617,15 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(deleteTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(deleteMessage).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(deleteAction, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(cancelLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
@@ -676,12 +680,13 @@ class LibraryTypographyTest {
 
       val authorLayout =
         composeTestRule.onNodeWithText("Euclides da Cunha", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(LibronFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertEquals(AlloFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertEquals(FontStyle.Normal, authorLayout.layoutInput.style.fontStyle)
       assertFalse(authorLayout.didOverflowHeight)
 
       val chipLayout =
         composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(InterFontFamily, chipLayout.layoutInput.style.fontFamily)
+      assertEquals(AlloFontFamily, chipLayout.layoutInput.style.fontFamily)
       assertFalse(chipLayout.didOverflowHeight)
     }
   }

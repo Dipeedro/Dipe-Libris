@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
 import com.example.core.data.local.preferences.UserPreferences
+import com.example.core.designsystem.AlloFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.WindowWidthClass
@@ -177,18 +177,18 @@ class GlobalLibronTypographyTest {
 
     val authorStyle =
       composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedStyle()
-    assertEquals(LibronFontFamily, authorStyle.fontFamily)
+    assertEquals(AlloFontFamily, authorStyle.fontFamily)
     assertEquals(FontWeight.Normal, authorStyle.fontWeight)
-    assertEquals(FontStyle.Italic, authorStyle.fontStyle)
+    assertEquals(FontStyle.Normal, authorStyle.fontStyle)
 
     val addEditionStyle =
       composeTestRule.onNodeWithText(addEditionLabel, useUnmergedTree = true).resolvedStyle()
-    assertEquals(InterFontFamily, addEditionStyle.fontFamily)
+    assertEquals(AlloFontFamily, addEditionStyle.fontFamily)
     assertEquals(FontWeight.Medium, addEditionStyle.fontWeight)
   }
 
   @Test
-  fun searchCardsResolveLibronTitlesAndItalicAuthorsWithInterMetadata() {
+  fun searchCardsResolveLibronTitlesAndAlloAuthorsWithAlloMetadata() {
     val localBook =
       CatalogBook(
         work = Work(id = 1L, title = "Vidas Secas", author = "Graciliano Ramos", status = ReadingStatus.FINISHED),
@@ -252,17 +252,17 @@ class GlobalLibronTypographyTest {
     assertTrue(authorCount >= 2)
     for (idx in 0 until authorCount) {
       val style = authorNodes[idx].resolvedStyle()
-      assertEquals(LibronFontFamily, style.fontFamily)
+      assertEquals(AlloFontFamily, style.fontFamily)
       assertEquals(FontWeight.Normal, style.fontWeight)
-      assertEquals(FontStyle.Italic, style.fontStyle)
+      assertEquals(FontStyle.Normal, style.fontStyle)
     }
 
     val badgeStyle = composeTestRule.onNodeWithText(badgeLabel, useUnmergedTree = true).resolvedStyle()
-    assertEquals(InterFontFamily, badgeStyle.fontFamily)
+    assertEquals(AlloFontFamily, badgeStyle.fontFamily)
   }
 
   @Test
-  fun statisticsScreenResolvesLibronMetricHeroNumbersAndInterDetails() {
+  fun statisticsScreenResolvesLibronMetricHeroNumbersAndAlloDetails() {
     val snapshot =
       ArchiveSnapshot(
         totalWorks = 12,
@@ -311,13 +311,13 @@ class GlobalLibronTypographyTest {
     assertEquals("tnum", rowPctStyle.fontFeatureSettings)
 
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(completionDetail).resolvedStyle().fontFamily,
     )
   }
 
   @Test
-  fun profileScreenResolvesLibronFavoritesAndItalicAuthorsWithInterControls() {
+  fun profileScreenResolvesLibronFavoritesAndAlloAuthorsWithAlloControls() {
     val favBook =
       CatalogBook(
         work =
@@ -362,13 +362,13 @@ class GlobalLibronTypographyTest {
 
     val favAuthorChipStyle =
       composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedStyle()
-    assertEquals(LibronFontFamily, favAuthorChipStyle.fontFamily)
+    assertEquals(AlloFontFamily, favAuthorChipStyle.fontFamily)
     assertEquals(FontWeight.Normal, favAuthorChipStyle.fontWeight)
-    assertEquals(FontStyle.Italic, favAuthorChipStyle.fontStyle)
+    assertEquals(FontStyle.Normal, favAuthorChipStyle.fontStyle)
 
     val editBtnLabel = context.getString(R.string.profile_edit_identity)
     assertEquals(
-      InterFontFamily,
+      AlloFontFamily,
       composeTestRule.onNodeWithText(editBtnLabel, useUnmergedTree = true).resolvedStyle().fontFamily,
     )
   }
@@ -447,11 +447,11 @@ class GlobalLibronTypographyTest {
     }
 
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("Água Viva").resolvedStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("Fragmento de leitura.").resolvedStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText("Fragmento de leitura.").resolvedStyle().fontFamily)
   }
 
   @Test
-  fun editProfileSheetUsesLibronTitleAndInterFormFields() {
+  fun editProfileSheetUsesLibronTitleAndAlloFormFields() {
     composeTestRule.setContent {
       PtLocalizedScope {
         DipeLibrisTheme(userReduceMotion = true) {
@@ -469,7 +469,7 @@ class GlobalLibronTypographyTest {
     val editSheetTitle = context.getString(R.string.profile_edit_sheet_title)
     val nameFieldLabel = context.getString(R.string.profile_field_name)
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText(editSheetTitle).resolvedStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(nameFieldLabel, useUnmergedTree = true).resolvedStyle().fontFamily)
+    assertEquals(AlloFontFamily, composeTestRule.onNodeWithText(nameFieldLabel, useUnmergedTree = true).resolvedStyle().fontFamily)
   }
 
   @Test

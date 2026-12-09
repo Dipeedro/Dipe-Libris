@@ -134,7 +134,6 @@ import com.example.core.bibliographic.domain.CoverRanker
 import com.example.core.designsystem.DipeRadii
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.EditorialSurfaceCard
@@ -234,7 +233,7 @@ private fun capitalizeFirstLetterPreservingPrefix(token: String, locale: Locale)
 @Composable
 internal fun searchSansMetadataStyle(): TextStyle =
   TextStyle(
-    fontFamily = InterFontFamily,
+    fontFamily = DipeTheme.typography.bodyFontFamily,
     fontWeight = FontWeight.Normal,
     fontSize = 12.sp,
     lineHeight = 16.sp,
@@ -362,7 +361,7 @@ internal fun SearchWorkHeaderItem(
   val motion = DipeTheme.motion
   val closedMetaStyle =
     TextStyle(
-      fontFamily = InterFontFamily,
+      fontFamily = DipeTheme.typography.bodyFontFamily,
       fontWeight = FontWeight.Normal,
       fontSize = 12.sp,
       lineHeight = 16.sp,
@@ -810,7 +809,7 @@ private fun SearchEditionGalleryTile(
             text = sharedEditionCount.toString(),
             style =
               TextStyle(
-                fontFamily = InterFontFamily,
+                fontFamily = DipeTheme.typography.bodyFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.sp,
                 lineHeight = 12.sp,
@@ -887,7 +886,7 @@ internal fun SearchWorkActionsFooterItem(
     )
   val actionPillTextStyle =
     TextStyle(
-      fontFamily = InterFontFamily,
+      fontFamily = DipeTheme.typography.bodyFontFamily,
       fontWeight = FontWeight.Medium,
       fontSize = 12.sp,
       lineHeight = 16.sp,
@@ -1037,7 +1036,7 @@ internal fun SearchWorkActionsFooterItem(
                 text = stringResource(R.string.search_edition_select_action),
                 style =
                   TextStyle(
-                    fontFamily = InterFontFamily,
+                    fontFamily = DipeTheme.typography.bodyFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.5.sp,
                     lineHeight = 18.sp,
@@ -1374,7 +1373,7 @@ internal fun SearchContextualDrawerHeader(
       text = title,
       style =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = DipeTheme.typography.bodyFontFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 13.5.sp,
           lineHeight = 18.sp,
@@ -1389,7 +1388,7 @@ internal fun SearchContextualDrawerHeader(
       text = count.toString(),
       style =
         TextStyle(
-          fontFamily = InterFontFamily,
+          fontFamily = DipeTheme.typography.bodyFontFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 12.sp,
           lineHeight = 14.sp,
@@ -1635,7 +1634,7 @@ internal fun SearchBottomSourceStatusBar(
           text = promptText,
           style =
             TextStyle(
-              fontFamily = InterFontFamily,
+              fontFamily = DipeTheme.typography.bodyFontFamily,
               fontWeight = FontWeight.Normal,
               fontSize = 12.sp,
               lineHeight = 16.sp,
@@ -1687,7 +1686,7 @@ internal fun SearchBottomSourceStatusBar(
                 text = status.source.displayName,
                 style =
                   TextStyle(
-                    fontFamily = InterFontFamily,
+                    fontFamily = DipeTheme.typography.bodyFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
@@ -1700,7 +1699,7 @@ internal fun SearchBottomSourceStatusBar(
                 text = outcomeSummary,
                 style =
                   TextStyle(
-                    fontFamily = InterFontFamily,
+                    fontFamily = DipeTheme.typography.bodyFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -2006,7 +2005,7 @@ internal fun SearchEditorialLoadingState(
         text = loadingMessage,
         style =
           TextStyle(
-            fontFamily = InterFontFamily,
+            fontFamily = DipeTheme.typography.bodyFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
