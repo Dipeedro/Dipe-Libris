@@ -15,13 +15,13 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
   @Test
-  fun `app_name remains Dipe Libris in both locales`() {
+  fun `app_name is Libris in both locales`() {
     val base = ApplicationProvider.getApplicationContext<Context>()
     val enContext = LocaleManager.createLocalizedContext(base, AppLanguage.ENGLISH)
     val ptContext = LocaleManager.createLocalizedContext(base, AppLanguage.PORTUGUESE_BR)
 
-    assertEquals("Dipe Libris", enContext.getString(R.string.app_name))
-    assertEquals("Dipe Libris", ptContext.getString(R.string.app_name))
+    assertEquals("Libris", enContext.getString(R.string.app_name))
+    assertEquals("Libris", ptContext.getString(R.string.app_name))
     assertEquals("Library", enContext.getString(R.string.nav_library))
     assertEquals("Biblioteca", ptContext.getString(R.string.nav_library))
   }

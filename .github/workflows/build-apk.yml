@@ -133,7 +133,8 @@ jobs:
           BADGING="$("$AAPT2_BIN" dump badging "$APK_PATH")"
           ACTUAL_APP_ID="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
           ACTUAL_VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
-          echo "Verified APK applicationId=$ACTUAL_APP_ID versionCode=$ACTUAL_VERSION_CODE"
+          ACTUAL_VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+          echo "Verified APK applicationId=$ACTUAL_APP_ID versionCode=$ACTUAL_VERSION_CODE versionName=$ACTUAL_VERSION_NAME"
           if [ "$ACTUAL_APP_ID" != "$EXPECTED_APP_ID" ]; then
             echo "ERROR: APK applicationId ($ACTUAL_APP_ID) != expected ($EXPECTED_APP_ID)." >&2
             exit 1
@@ -142,11 +143,30 @@ jobs:
             echo "ERROR: APK versionCode ($ACTUAL_VERSION_CODE) != expected CI_VERSION_CODE ($CI_VERSION_CODE)." >&2
             exit 1
           fi
+          if [ -z "$ACTUAL_VERSION_NAME" ]; then
+            echo "ERROR: Unable to read versionName from APK badging." >&2
+            exit 1
+          fi
+          case "$ACTUAL_VERSION_NAME" in
+            */*|*\\*)
+              echo "ERROR: Unsafe characters in APK versionName: $ACTUAL_VERSION_NAME" >&2
+              exit 1
+              ;;
+          esac
+
+          FINAL_APK_PATH="app/build/outputs/apk/debug/Dipe Libris v${ACTUAL_VERSION_NAME}.apk"
+          mv "$APK_PATH" "$FINAL_APK_PATH"
+          if [ ! -f "$FINAL_APK_PATH" ]; then
+            echo "ERROR: Standardized APK not found at $FINAL_APK_PATH" >&2
+            exit 1
+          fi
+          echo "FINAL_APK_PATH=$FINAL_APK_PATH" >> "$GITHUB_ENV"
+          echo "Standardized APK artifact path: $FINAL_APK_PATH"
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
         with:
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.FINAL_APK_PATH }}
           archive: false
           if-no-files-found: error
 
