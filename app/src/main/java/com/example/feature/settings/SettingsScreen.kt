@@ -76,6 +76,7 @@ fun SettingsScreen(
   onToggleSoundEffects: (Boolean) -> Unit = {},
   onToggleHapticFeedback: (Boolean) -> Unit = {},
   onOpenTypographyLab: (() -> Unit)? = null,
+  onOpenAlloTypographyLab: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val sensory = rememberSensoryDispatcher()
@@ -394,42 +395,80 @@ fun SettingsScreen(
         }
       }
 
-      if (BuildConfig.DEBUG && onOpenTypographyLab != null) {
+      if (BuildConfig.DEBUG && (onOpenTypographyLab != null || onOpenAlloTypographyLab != null)) {
         item(key = "settings_dev_typography_lab", contentType = "dev_tools") {
           Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
             EditorialSectionHeader(title = stringResource(R.string.settings_dev_section_title))
-            EditorialSurfaceCard(
-              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-              contentPadding = PaddingValues(DipeSpacing.md),
-              onClick = onOpenTypographyLab,
-              modifier = Modifier.testTag("settings_dev_typography_lab"),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            if (onOpenTypographyLab != null) {
+              EditorialSurfaceCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentPadding = PaddingValues(DipeSpacing.md),
+                onClick = onOpenTypographyLab,
+                modifier = Modifier.testTag("settings_dev_typography_lab"),
               ) {
-                Column(
-                  modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
-                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                Row(
+                  modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Text(
-                    text = stringResource(R.string.settings_dev_typography_lab_title),
-                    style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  Text(
-                    text = stringResource(R.string.settings_dev_typography_lab_desc),
-                    style = DipeTheme.typography.uiBodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  Column(
+                    modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                  ) {
+                    Text(
+                      text = stringResource(R.string.settings_dev_typography_lab_title),
+                      style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = stringResource(R.string.settings_dev_typography_lab_desc),
+                      style = DipeTheme.typography.uiBodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp),
                   )
                 }
-                Icon(
-                  imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.secondary,
-                  modifier = Modifier.size(20.dp),
-                )
+              }
+            }
+            if (onOpenAlloTypographyLab != null) {
+              EditorialSurfaceCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentPadding = PaddingValues(DipeSpacing.md),
+                onClick = onOpenAlloTypographyLab,
+                modifier = Modifier.testTag("settings_dev_allo_typography_lab"),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(
+                    modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                  ) {
+                    Text(
+                      text = stringResource(R.string.settings_dev_allo_lab_title),
+                      style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = stringResource(R.string.settings_dev_allo_lab_desc),
+                      style = DipeTheme.typography.uiBodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
               }
             }
           }

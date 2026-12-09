@@ -102,6 +102,7 @@ import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
 import com.example.feature.dev.TypographyLabScreen
+import com.example.feature.dev.allo.AlloTypographyLabScreen
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryViewModel
 import com.example.feature.diary.NewDiaryEntrySheet
@@ -600,6 +601,12 @@ fun DipeNavigationShell(
                   } else {
                     null
                   },
+                onOpenAlloTypographyLab =
+                  if (BuildConfig.DEBUG) {
+                    { navController.navigate(AlloTypographyLabRoute) }
+                  } else {
+                    null
+                  },
               )
             }
 
@@ -611,6 +618,19 @@ fun DipeNavigationShell(
                   )
                 initialPrefs?.let { prefs ->
                   TypographyLabScreen(
+                    initialThemeMode = prefs.themeMode,
+                    onNavigateBack = { navController.popBackStack() },
+                  )
+                }
+              }
+
+              composable<AlloTypographyLabRoute> {
+                val initialPrefs by
+                  container.preferencesRepository.preferences.collectAsStateWithLifecycle(
+                    initialValue = null
+                  )
+                initialPrefs?.let { prefs ->
+                  AlloTypographyLabScreen(
                     initialThemeMode = prefs.themeMode,
                     onNavigateBack = { navController.popBackStack() },
                   )

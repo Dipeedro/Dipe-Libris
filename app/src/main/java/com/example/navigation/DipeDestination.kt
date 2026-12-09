@@ -40,6 +40,8 @@ data class BookReviewRoute(
 
 @Serializable data object TypographyLabRoute
 
+@Serializable data object AlloTypographyLabRoute
+
 enum class TopLevelDestination(
   val route: Any,
   val routeKey: String,

@@ -579,4 +579,6 @@
     <string name="settings_dev_typography_lab_desc">Espécime visual temporário para validação da Libron com Inter e JetBrains Mono.</string>
     <string name="typography_lab_title">Laboratório Tipográfico · Libron</string>
     <string name="typography_lab_subtitle">Bloco A2 · Validação visual entre temas e larguras de leitura</string>
+    <string name="settings_dev_allo_lab_title">Estúdio Experimental Allo (Dev)</string>
+    <string name="settings_dev_allo_lab_desc">Laboratório variável (wght, opsz, ROND) testando Allo no papel da Inter com Libron.</string>
 </resources>

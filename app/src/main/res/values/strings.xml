@@ -580,4 +580,6 @@
     <string name="settings_dev_typography_lab_desc">Temporary visual specimen for evaluating Libron with Inter and JetBrains Mono.</string>
     <string name="typography_lab_title">Libron Typography Lab</string>
     <string name="typography_lab_subtitle">Block A2 · Visual validation across themes &amp; reading widths</string>
+    <string name="settings_dev_allo_lab_title">Allo Experimental Studio (Dev)</string>
+    <string name="settings_dev_allo_lab_desc">Variable font lab (wght, opsz, ROND) testing Allo in Inter\'s UI role with Libron.</string>
 </resources>
