@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.model.BookDetailAggregate
 import com.example.core.model.Edition
 import com.example.core.model.ReadingProgressMath
@@ -28,7 +27,6 @@ internal fun BookDetailModalHost(
   val editions = detail.editions
   val activeJourney = detail.activeJourney
 
-  DipeTypographyScope(presetOverride = work.typographyPresetOverride) {
   if (modalState.showWorkEditSheet) {
     WorkEditSheet(
       initialTitle = work.title,
@@ -304,6 +302,5 @@ internal fun BookDetailModalHost(
       onReject = actions.onRejectSuggestion,
       onDismiss = { modalState.showSuggestionsSheet = false },
     )
-  }
   }
 }

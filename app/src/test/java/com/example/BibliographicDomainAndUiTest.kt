@@ -70,7 +70,6 @@ import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
 import com.example.core.model.SourceQueryStatus
 import com.example.core.model.SynopsisCandidate
-import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
 import com.example.feature.library.BookReviewScreen
 import com.example.feature.library.BookReviewViewModel
@@ -116,8 +115,6 @@ private class FakeBibPrefsRepository : PreferencesRepository {
   }
 
   override suspend fun setThemeMode(themeMode: AppThemeMode) {}
-
-  override suspend fun setTypographyPreset(preset: TypographyPreset) {}
 
   override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {}
 

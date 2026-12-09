@@ -64,7 +64,6 @@ import com.example.core.model.BookDetailAggregate
 import com.example.core.model.CatalogBook
 import com.example.core.model.DiaryEntry
 import com.example.core.model.ReadingStatus
-import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryUiState
@@ -147,80 +146,69 @@ class SharedComponentsTypographyAndScopeTest {
     )
 
   @Test
-  fun sharedFunctionalComponentsStayOnInterWhileEditorialHeadersFollowPresetAcrossAllPresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-
+  fun sharedFunctionalComponentsStayOnInterWhileEditorialHeadersUseLibron() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        val prefix = activePreset.name
-        DipeLibrisTheme(typographyPreset = activePreset) {
+        DipeLibrisTheme {
           Column {
             EditorialMasthead(
-              title = "${prefix}_Masthead",
-              subtitle = "${prefix}_Subtitle",
+              title = "CE_Masthead",
+              subtitle = "CE_Subtitle",
             )
             EditorialSubscreenTopBar(
-              title = "${prefix}_TopBar",
-              backButtonTag = "${prefix}_back",
+              title = "CE_TopBar",
+              backButtonTag = "CE_back",
               onNavigateBack = {},
             )
             EditorialSectionHeader(
-              title = "${prefix}_Section",
-              actionLabel = "${prefix}_Action",
+              title = "CE_Section",
+              actionLabel = "CE_Action",
               onAction = {},
             )
             EditorialMetadataStrip(
-              items = listOf("${prefix}_Label" to "${prefix}_320"),
+              items = listOf("CE_Label" to "CE_320"),
             )
             EditorialEmptyState(
               icon = Icons.Outlined.AutoStories,
-              title = "${prefix}_EmptyTitle",
-              body = "${prefix}_EmptyBody",
-              actionLabel = "${prefix}_EmptyAction",
+              title = "CE_EmptyTitle",
+              body = "CE_EmptyBody",
+              actionLabel = "CE_EmptyAction",
               onAction = {},
             )
             CompactEditorialSearchPill(
               query = "",
               onQueryChange = {},
-              placeholder = "${prefix}_SearchPlaceholder",
+              placeholder = "CE_SearchPlaceholder",
               clearContentDescription = "Limpar",
-              inputTestTag = "${prefix}_search_input",
+              inputTestTag = "CE_search_input",
             )
           }
         }
       }
     }
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_Masthead").resolvedTextStyle().fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_Subtitle").resolvedTextStyle().fontFamily)
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_TopBar").resolvedTextStyle().fontFamily)
+    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_SECTION").resolvedTextStyle().fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_Action").resolvedTextStyle().fontFamily)
+    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("CE_LABEL").resolvedTextStyle().fontFamily)
 
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val prefix = preset.name
+    val stripValueStyle = composeTestRule.onNodeWithText("CE_320").resolvedTextStyle()
+    assertEquals(InterFontFamily, stripValueStyle.fontFamily)
+    assertEquals("tnum", stripValueStyle.fontFeatureSettings)
 
-      assertEquals(expectedDisplay, composeTestRule.onNodeWithText("${prefix}_Masthead").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${prefix}_Subtitle").resolvedTextStyle().fontFamily)
-      assertEquals(expectedDisplay, composeTestRule.onNodeWithText("${prefix}_TopBar").resolvedTextStyle().fontFamily)
-      assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("${prefix}_SECTION").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${prefix}_Action").resolvedTextStyle().fontFamily)
-      assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("${prefix}_LABEL").resolvedTextStyle().fontFamily)
-
-      val stripValueStyle = composeTestRule.onNodeWithText("${prefix}_320").resolvedTextStyle()
-      assertEquals(InterFontFamily, stripValueStyle.fontFamily)
-      assertEquals("tnum", stripValueStyle.fontFeatureSettings)
-
-      assertEquals(expectedDisplay, composeTestRule.onNodeWithText("${prefix}_EmptyTitle").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${prefix}_EmptyBody").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${prefix}_EmptyAction").resolvedTextStyle().fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${prefix}_SearchPlaceholder").resolvedTextStyle().fontFamily)
-    }
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("CE_EmptyTitle").resolvedTextStyle().fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_EmptyBody").resolvedTextStyle().fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_EmptyAction").resolvedTextStyle().fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText("CE_SearchPlaceholder").resolvedTextStyle().fontFamily)
   }
 
   @Test
   fun bibliographicMicroComponentsUseMonoMetadataCompactAndPreserveExplicitOverrides() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.LITERARY_PRESS) {
+        DipeLibrisTheme {
           Column {
             MinimalLanguageBadge(languageTag = "en")
             MicroMetadataItem(
@@ -257,12 +245,12 @@ class SharedComponentsTypographyAndScopeTest {
     val overriddenMicroStyle = composeTestRule.onNodeWithText("Override Inter").resolvedTextStyle()
     assertEquals(InterFontFamily, overriddenMicroStyle.fontFamily)
 
-    assertEquals(CormorantGaramondFontFamily, composeTestRule.onNodeWithText("O Cortiço").resolvedTextStyle().fontFamily)
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("O Cortiço").resolvedTextStyle().fontFamily)
     assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText("ALUÍSIO AZEVEDO").resolvedTextStyle().fontFamily)
   }
 
   @Test
-  fun modalBottomSheetAlertDialogAndDropdownMenuPropagateDipeTypographyScope() {
+  fun modalBottomSheetAlertDialogAndDropdownMenuUseClassicEditorialTypography() {
     var sheetUiFamily: FontFamily? = null
     var sheetBookFamily: FontFamily? = null
     var sheetEditorialFamily: FontFamily? = null
@@ -273,38 +261,36 @@ class SharedComponentsTypographyAndScopeTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL) {
-          DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
-            EditorialModalBottomSheet(onDismissRequest = {}) {
-              sheetUiFamily = DipeTheme.typography.uiBody.fontFamily
-              sheetBookFamily = DipeTheme.typography.bookCardTitle.fontFamily
-              sheetEditorialFamily = DipeTheme.typography.editorial.synopsisBody.fontFamily
-              Text(text = "Conteúdo da folha", style = DipeTheme.typography.bookCardTitle)
-            }
+        DipeLibrisTheme {
+          EditorialModalBottomSheet(onDismissRequest = {}) {
+            sheetUiFamily = DipeTheme.typography.uiBody.fontFamily
+            sheetBookFamily = DipeTheme.typography.bookCardTitle.fontFamily
+            sheetEditorialFamily = DipeTheme.typography.editorial.synopsisBody.fontFamily
+            Text(text = "Conteúdo da folha", style = DipeTheme.typography.bookCardTitle)
+          }
 
-            AlertDialog(
-              onDismissRequest = {},
-              title = {
-                dialogDisplayFamily = MaterialTheme.typography.headlineSmall.fontFamily
-                Text(text = "Diálogo editorial", style = MaterialTheme.typography.headlineSmall)
-              },
+          AlertDialog(
+            onDismissRequest = {},
+            title = {
+              dialogDisplayFamily = MaterialTheme.typography.headlineSmall.fontFamily
+              Text(text = "Diálogo editorial", style = MaterialTheme.typography.headlineSmall)
+            },
+            text = {
+              dialogUiFamily = DipeTheme.typography.uiBody.fontFamily
+              Text(text = "Mensagem funcional", style = DipeTheme.typography.uiBody)
+            },
+            confirmButton = {},
+          )
+
+          DropdownMenu(expanded = true, onDismissRequest = {}) {
+            DropdownMenuItem(
               text = {
-                dialogUiFamily = DipeTheme.typography.uiBody.fontFamily
-                Text(text = "Mensagem funcional", style = DipeTheme.typography.uiBody)
+                menuDisplayFamily = DipeTheme.typography.displayFontFamily
+                menuUiFamily = DipeTheme.typography.uiBody.fontFamily
+                Text(text = "Ação do menu", style = DipeTheme.typography.uiBody)
               },
-              confirmButton = {},
+              onClick = {},
             )
-
-            DropdownMenu(expanded = true, onDismissRequest = {}) {
-              DropdownMenuItem(
-                text = {
-                  menuDisplayFamily = DipeTheme.typography.displayFontFamily
-                  menuUiFamily = DipeTheme.typography.uiBody.fontFamily
-                  Text(text = "Ação do menu", style = DipeTheme.typography.uiBody)
-                },
-                onClick = {},
-              )
-            }
           }
         }
       }
@@ -312,43 +298,38 @@ class SharedComponentsTypographyAndScopeTest {
 
     composeTestRule.waitForIdle()
     assertEquals(InterFontFamily, sheetUiFamily)
-    assertEquals(CormorantGaramondFontFamily, sheetBookFamily)
+    assertEquals(LibronFontFamily, sheetBookFamily)
     assertEquals(LibronFontFamily, sheetEditorialFamily)
-    assertEquals(CormorantGaramondFontFamily, composeTestRule.onNodeWithText("Conteúdo da folha").resolvedTextStyle().fontFamily)
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("Conteúdo da folha").resolvedTextStyle().fontFamily)
 
-    assertEquals(CormorantGaramondFontFamily, dialogDisplayFamily)
+    assertEquals(LibronFontFamily, dialogDisplayFamily)
     assertEquals(InterFontFamily, dialogUiFamily)
-    assertEquals(CormorantGaramondFontFamily, composeTestRule.onNodeWithText("Diálogo editorial").resolvedTextStyle().fontFamily)
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("Diálogo editorial").resolvedTextStyle().fontFamily)
     assertEquals(InterFontFamily, composeTestRule.onNodeWithText("Mensagem funcional").resolvedTextStyle().fontFamily)
 
-    assertEquals(CormorantGaramondFontFamily, menuDisplayFamily)
+    assertEquals(LibronFontFamily, menuDisplayFamily)
     assertEquals(InterFontFamily, menuUiFamily)
     assertEquals(InterFontFamily, composeTestRule.onNodeWithText("Ação do menu").resolvedTextStyle().fontFamily)
   }
 
   @Test
-  fun bookDetailModalHostPropagatesWorkPresetOverrideToDialogsAndSheetsWithoutOverwritingGlobalPreset() {
-    val overrideWork =
+  fun bookDetailModalHostUsesClassicEditorialTypographyInDialogs() {
+    val work =
       Work(
         id = 10L,
         title = "A Hora da Estrela",
         author = "Clarice Lispector",
         status = ReadingStatus.READING,
-        typographyPresetOverride = TypographyPreset.LITERARY_PRESS,
       )
-    val defaultWork = overrideWork.copy(id = 11L, typographyPresetOverride = null)
-
-    var globalPreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-    var currentWork by mutableStateOf(overrideWork)
     val modalState = BookDetailModalState().apply { showDeleteConfirmation = true }
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = globalPreset) {
+        DipeLibrisTheme {
           BookDetailModalHost(
             detail =
               BookDetailAggregate(
-                work = currentWork,
+                work = work,
                 editions = emptyList(),
                 activeJourney = null,
                 journeys = emptyList(),
@@ -365,33 +346,18 @@ class SharedComponentsTypographyAndScopeTest {
     val deleteBookTitle = ptContext().getString(R.string.book_delete_confirm_title)
     composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
     assertEquals(
-      CormorantGaramondFontFamily,
-      composeTestRule.onNodeWithText(deleteBookTitle).resolvedTextStyle().fontFamily,
-    )
-
-    // When override is null, hosted modal preserves the global preset (MODERN_ARCHIVE -> Lora)
-    globalPreset = TypographyPreset.MODERN_ARCHIVE
-    currentWork = defaultWork
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
-    assertEquals(
-      LoraFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(deleteBookTitle).resolvedTextStyle().fontFamily,
     )
   }
 
   @Test
-  fun newDiaryEntrySheetPropagatesBookPresetOverrideAndPreservesGlobalDefaultWhenNull() {
-    var globalPreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-    var sheetOverride by mutableStateOf<TypographyPreset?>(TypographyPreset.LITERARY_PRESS)
-
+  fun newDiaryEntrySheetUsesClassicEditorialTitleAndInterControls() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = globalPreset) {
+        DipeLibrisTheme {
           NewDiaryEntrySheet(
             bookTitle = "Grande Sertão: Veredas",
-            presetOverride = sheetOverride,
             onDismiss = {},
             onSave = {},
           )
@@ -401,22 +367,13 @@ class SharedComponentsTypographyAndScopeTest {
 
     val diarySheetTitle = ptContext().getString(R.string.diary_sheet_title)
     assertEquals(
-      CormorantGaramondFontFamily,
-      composeTestRule.onNodeWithText(diarySheetTitle).resolvedTextStyle().fontFamily,
-    )
-
-    globalPreset = TypographyPreset.MODERN_ARCHIVE
-    sheetOverride = null
-    composeTestRule.waitForIdle()
-
-    assertEquals(
-      LoraFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(diarySheetTitle).resolvedTextStyle().fontFamily,
     )
   }
 
   @Test
-  fun diaryDeleteDialogPropagatesBookPresetOverride() {
+  fun diaryDeleteDialogUsesClassicEditorialTypography() {
     val book =
       CatalogBook(
         work =
@@ -425,7 +382,6 @@ class SharedComponentsTypographyAndScopeTest {
             title = "Grande Sertão: Veredas",
             author = "Guimarães Rosa",
             status = ReadingStatus.READING,
-            typographyPresetOverride = TypographyPreset.LITERARY_PRESS,
           ),
         primaryEdition = null,
         primaryCopy = null,
@@ -440,7 +396,7 @@ class SharedComponentsTypographyAndScopeTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL) {
+        DipeLibrisTheme {
           DiaryScreen(
             uiState = DiaryUiState.Loaded(book = book, entries = listOf(entry)),
             widthClass = WindowWidthClass.COMPACT,
@@ -457,7 +413,7 @@ class SharedComponentsTypographyAndScopeTest {
     val deleteDiaryTitle = ptContext().getString(R.string.diary_delete_confirm_title)
     val dialogTitleStyle =
       composeTestRule.onNodeWithText(deleteDiaryTitle).resolvedTextStyle()
-    assertEquals(CormorantGaramondFontFamily, dialogTitleStyle.fontFamily)
+    assertEquals(LibronFontFamily, dialogTitleStyle.fontFamily)
   }
 
   @Test
@@ -478,10 +434,7 @@ class SharedComponentsTypographyAndScopeTest {
     composeTestRule.setContent {
       PtLocalizedScope {
         val themeMode = activeTheme
-        DipeLibrisTheme(
-          themeMode = themeMode,
-          typographyPreset = TypographyPreset.LITERARY_PRESS,
-        ) {
+        DipeLibrisTheme(themeMode = themeMode) {
           Column {
             EditorialSectionHeader(
               title = "${themeMode.name}_SEC",
@@ -518,7 +471,7 @@ class SharedComponentsTypographyAndScopeTest {
       assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_ACT").resolvedTextStyle().fontFamily)
       assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BODY").resolvedTextStyle().fontFamily)
       assertEquals(InterFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_BTN").resolvedTextStyle().fontFamily)
-      assertEquals(CormorantGaramondFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_TITLE").resolvedTextStyle().fontFamily)
+      assertEquals(LibronFontFamily, composeTestRule.onNodeWithText("${themeMode.name}_TITLE").resolvedTextStyle().fontFamily)
 
       composeTestRule.onNodeWithText("Editora 34").assertIsDisplayed()
       val yearStyle = composeTestRule.onNodeWithText("2021").resolvedTextStyle()
@@ -528,29 +481,26 @@ class SharedComponentsTypographyAndScopeTest {
   }
 
   @Test
-  fun shellSnackbarUsesInterUiBodyAndUiLabelAcrossAllPresetsWithoutAlteringOuterMaterialTypography() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-
+  fun shellSnackbarUsesInterUiBodyAndUiLabelWithoutAlteringOuterMaterialTypography() {
     composeTestRule.setContent {
       val hostState = remember { SnackbarHostState() }
-      LaunchedEffect(activePreset) {
-        hostState.currentSnackbarData?.dismiss()
+      LaunchedEffect(Unit) {
         hostState.showSnackbar(
-          message = "Progresso salvo (${activePreset.name})",
-          actionLabel = "Desfazer (${activePreset.name})",
+          message = "Progresso salvo",
+          actionLabel = "Desfazer",
           duration = SnackbarDuration.Indefinite,
         )
       }
 
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset) {
+        DipeLibrisTheme {
           Column {
             Text(
-              text = "Corpo externo (${activePreset.name})",
+              text = "Corpo externo",
               style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-              text = "Rótulo externo (${activePreset.name})",
+              text = "Rótulo externo",
               style = MaterialTheme.typography.labelLarge,
             )
             SnackbarHost(hostState = hostState) { data ->
@@ -561,34 +511,28 @@ class SharedComponentsTypographyAndScopeTest {
       }
     }
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    composeTestRule.waitForIdle()
 
-      val messageStyle =
-        composeTestRule.onNodeWithText("Progresso salvo (${preset.name})").resolvedTextStyle()
-      assertEquals(InterFontFamily, messageStyle.fontFamily)
-      assertEquals(FontWeight.Normal, messageStyle.fontWeight)
-      assertEquals(14.sp, messageStyle.fontSize)
-      assertEquals(21.sp, messageStyle.lineHeight)
+    val messageStyle = composeTestRule.onNodeWithText("Progresso salvo").resolvedTextStyle()
+    assertEquals(InterFontFamily, messageStyle.fontFamily)
+    assertEquals(FontWeight.Normal, messageStyle.fontWeight)
+    assertEquals(14.sp, messageStyle.fontSize)
+    assertEquals(21.sp, messageStyle.lineHeight)
 
-      val actionStyle =
-        composeTestRule.onNodeWithText("Desfazer (${preset.name})").resolvedTextStyle()
-      assertEquals(InterFontFamily, actionStyle.fontFamily)
-      assertEquals(FontWeight.Medium, actionStyle.fontWeight)
-      assertEquals(13.sp, actionStyle.fontSize)
-      assertEquals(18.sp, actionStyle.lineHeight)
+    val actionStyle = composeTestRule.onNodeWithText("Desfazer").resolvedTextStyle()
+    assertEquals(InterFontFamily, actionStyle.fontFamily)
+    assertEquals(FontWeight.Medium, actionStyle.fontWeight)
+    assertEquals(13.sp, actionStyle.fontSize)
+    assertEquals(18.sp, actionStyle.lineHeight)
 
-      val expectedOuterBodyFamily = bodyFontFamilyFor(preset)
-      assertEquals(
-        expectedOuterBodyFamily,
-        composeTestRule.onNodeWithText("Corpo externo (${preset.name})").resolvedTextStyle().fontFamily,
-      )
-      assertEquals(
-        expectedOuterBodyFamily,
-        composeTestRule.onNodeWithText("Rótulo externo (${preset.name})").resolvedTextStyle().fontFamily,
-      )
-    }
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText("Corpo externo").resolvedTextStyle().fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText("Rótulo externo").resolvedTextStyle().fontFamily,
+    )
   }
 
   @Test
@@ -613,10 +557,7 @@ class SharedComponentsTypographyAndScopeTest {
       }
 
       PtLocalizedScope {
-        DipeLibrisTheme(
-          themeMode = activeTheme,
-          typographyPreset = TypographyPreset.LITERARY_PRESS,
-        ) {
+        DipeLibrisTheme(themeMode = activeTheme) {
           SnackbarHost(hostState = hostState) { data ->
             DipeShellSnackbar(data = data)
           }

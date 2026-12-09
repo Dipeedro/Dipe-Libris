@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialEmptyState
 import com.example.core.designsystem.components.EditorialSectionHeader
@@ -198,7 +197,6 @@ fun BookDetailScreen(
           unspecifiedLabel = stringResource(R.string.book_detail_unspecified),
         )
 
-      DipeTypographyScope(presetOverride = work.typographyPresetOverride) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
           LazyColumn(
             state = lazyListState,
@@ -355,7 +353,6 @@ fun BookDetailScreen(
             }
           }
         }
-      }
 
       BookDetailModalHost(
         detail = detail,

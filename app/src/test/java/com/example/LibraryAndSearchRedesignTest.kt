@@ -268,7 +268,6 @@ class LibraryAndSearchRedesignTest {
             author = "J. R. R. Tolkien",
             status = ReadingStatus.READING,
             isFavorite = true,
-            typographyPresetOverride = null,
             createdAtEpochMillis = 1000L,
             updatedAtEpochMillis = 1000L,
           ),

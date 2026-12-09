@@ -23,17 +23,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
-import com.example.core.designsystem.CormorantGaramondFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
-import com.example.core.designsystem.displayFontFamilyFor
+import com.example.core.designsystem.LibronFontFamily
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
-import com.example.core.model.TypographyPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,9 +62,7 @@ class QuickProgressSheetTypographyTest {
   }
 
   @Test
-  fun quickProgressSheetResolvesBibliographicAndFunctionalTokensAcrossAllThreePresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-
+  fun quickProgressSheetResolvesClassicEditorialBibliographicAndFunctionalTokens() {
     composeTestRule.setContent {
       val localized = remember { ptContext() }
       CompositionLocalProvider(
@@ -75,7 +70,7 @@ class QuickProgressSheetTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           QuickProgressSheet(
             bookTitle = "Grande Sertão: Veredas",
             initialPage = 40,
@@ -99,66 +94,58 @@ class QuickProgressSheetTypographyTest {
     val saveLabel = context.getString(R.string.book_save_action)
     val unknownHint = context.getString(R.string.progress_total_unknown_hint)
 
-    // Trigger validation error once to verify error text typography too
     composeTestRule.onNodeWithTag("progress_save_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("progress_validation_error").assertIsDisplayed()
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    val mastheadLayout = composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout()
+    assertEquals(LibronFontFamily, mastheadLayout.layoutInput.style.fontFamily)
+    assertFalse(mastheadLayout.didOverflowHeight)
 
-      val expectedDisplay = displayFontFamilyFor(preset)
+    val bookTitleLayout = composeTestRule.onNodeWithText("Grande Sertão: Veredas").resolvedTextLayout()
+    assertEquals(LibronFontFamily, bookTitleLayout.layoutInput.style.fontFamily)
+    assertEquals(16.sp, bookTitleLayout.layoutInput.style.fontSize)
+    assertEquals(21.sp, bookTitleLayout.layoutInput.style.lineHeight)
+    assertFalse(bookTitleLayout.didOverflowHeight)
 
-      val mastheadLayout = composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout()
-      assertEquals(expectedDisplay, mastheadLayout.layoutInput.style.fontFamily)
-      assertFalse(mastheadLayout.didOverflowHeight)
+    assertEquals(
+      JetBrainsMonoFontFamily,
+      composeTestRule.onNodeWithText(unknownHint).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
 
-      val bookTitleLayout = composeTestRule.onNodeWithText("Grande Sertão: Veredas").resolvedTextLayout()
-      assertEquals(expectedDisplay, bookTitleLayout.layoutInput.style.fontFamily)
-      assertEquals(16.sp, bookTitleLayout.layoutInput.style.fontSize)
-      assertEquals(21.sp, bookTitleLayout.layoutInput.style.lineHeight)
-      assertFalse(bookTitleLayout.didOverflowHeight)
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(totalPagesLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(noteLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
 
-      assertEquals(
-        JetBrainsMonoFontFamily,
-        composeTestRule.onNodeWithText(unknownHint).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
+    val plusOneStyle = composeTestRule.onNodeWithText("+1", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
+    assertEquals(InterFontFamily, plusOneStyle.fontFamily)
+    assertEquals(FontWeight.SemiBold, plusOneStyle.fontWeight)
 
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(totalPagesLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(noteLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
+    val plusTenStyle = composeTestRule.onNodeWithText("+10", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
+    assertEquals(InterFontFamily, plusTenStyle.fontFamily)
+    assertEquals(FontWeight.Medium, plusTenStyle.fontWeight)
 
-      val plusOneStyle = composeTestRule.onNodeWithText("+1", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, plusOneStyle.fontFamily)
-      assertEquals(FontWeight.SemiBold, plusOneStyle.fontWeight)
+    val errorStyle = composeTestRule.onNodeWithTag("progress_validation_error").resolvedTextLayout().layoutInput.style
+    assertEquals(InterFontFamily, errorStyle.fontFamily)
+    assertEquals(12.5.sp, errorStyle.fontSize)
 
-      val plusTenStyle = composeTestRule.onNodeWithText("+10", useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, plusTenStyle.fontFamily)
-      assertEquals(FontWeight.Medium, plusTenStyle.fontWeight)
-
-      val errorStyle = composeTestRule.onNodeWithTag("progress_validation_error").resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, errorStyle.fontFamily)
-      assertEquals(12.5.sp, errorStyle.fontSize)
-
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(completeLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(saveLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-    }
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(completeLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(saveLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
   }
 
   @Test
-  fun quickProgressSheetAlertDialogPreservesOverrideAndFunctionalInterTypography() {
+  fun quickProgressSheetAlertDialogPreservesClassicEditorialAndFunctionalInterTypography() {
     val context = ptContext()
     val confirmTitle = context.getString(R.string.progress_complete_confirm_title)
     val confirmMessage = context.getString(R.string.progress_complete_confirm_message, "Dom Casmurro")
@@ -174,18 +161,16 @@ class QuickProgressSheetTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
-          DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
-            QuickProgressSheet(
-              bookTitle = "Dom Casmurro",
-              initialPage = 100,
-              totalPages = 250,
-              initialPercent = 40f,
-              onDismiss = {},
-              onSavePage = { _, _ -> },
-              onMarkFinished = { note -> markFinishedNote = note },
-            )
-          }
+        DipeLibrisTheme(userReduceMotion = true) {
+          QuickProgressSheet(
+            bookTitle = "Dom Casmurro",
+            initialPage = 100,
+            totalPages = 250,
+            initialPercent = 40f,
+            onDismiss = {},
+            onSavePage = { _, _ -> },
+            onMarkFinished = { note -> markFinishedNote = note },
+          )
         }
       }
     }
@@ -196,7 +181,7 @@ class QuickProgressSheetTypographyTest {
 
     composeTestRule.onNodeWithTag("progress_complete_confirm_dialog").assertIsDisplayed()
     assertEquals(
-      CormorantGaramondFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(confirmTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
@@ -232,7 +217,6 @@ class QuickProgressSheetTypographyTest {
       ) {
         DipeLibrisTheme(
           themeMode = activeTheme,
-          typographyPreset = TypographyPreset.LITERARY_PRESS,
           userReduceMotion = true,
         ) {
           QuickProgressSheet(
@@ -258,7 +242,7 @@ class QuickProgressSheetTypographyTest {
       composeTestRule.waitForIdle()
 
       assertEquals(
-        CormorantGaramondFontFamily,
+        LibronFontFamily,
         composeTestRule.onNodeWithText("Memórias Póstumas").resolvedTextLayout().layoutInput.style.fontFamily,
       )
       assertEquals(

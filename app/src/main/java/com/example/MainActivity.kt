@@ -104,7 +104,6 @@ class MainActivity : ComponentActivity() {
           ) {
             DipeLibrisTheme(
               themeMode = prefs.themeMode,
-              typographyPreset = prefs.typographyPreset,
               userReduceMotion = prefs.reduceMotion,
               sensoryFeedbackController = container.sensoryFeedbackController,
             ) {

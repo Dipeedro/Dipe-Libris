@@ -35,13 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
-import com.example.core.designsystem.CormorantGaramondFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
-import com.example.core.designsystem.LoraFontFamily
+import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.designsystem.resolveColorScheme
 import com.example.core.designsystem.resolveSemanticColors
 import com.example.core.localization.LocalAppLanguage
@@ -55,7 +53,6 @@ import com.example.core.model.Genre
 import com.example.core.model.LibrarySortOrder
 import com.example.core.model.LibraryViewMode
 import com.example.core.model.ReadingStatus
-import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -113,7 +110,6 @@ class LibraryTypographyTest {
     id: Long = 1L,
     title: String = "Grande Sertão: Veredas",
     author: String = "João Guimarães Rosa",
-    presetOverride: TypographyPreset? = null,
   ): CatalogBook =
     CatalogBook(
       work =
@@ -124,7 +120,6 @@ class LibraryTypographyTest {
           status = ReadingStatus.READING,
           isFavorite = true,
           primaryGenreId = sampleFantasy.id,
-          typographyPresetOverride = presetOverride,
           createdAtEpochMillis = 1000L,
           updatedAtEpochMillis = 2000L,
         ),
@@ -149,8 +144,7 @@ class LibraryTypographyTest {
     )
 
   @Test
-  fun libraryHeaderSearchChipsGridAndEmptyStatesResolveSemanticTokensAcrossAllThreePresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun libraryHeaderSearchChipsGridAndEmptyStatesResolveClassicEditorialTokens() {
     var searchQuery by mutableStateOf("")
     var statusFilter by mutableStateOf<ReadingStatus?>(null)
     var genreFilter by mutableStateOf<Long?>(sampleFantasy.id)
@@ -159,7 +153,7 @@ class LibraryTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           LibraryScreen(
             uiState =
               LibraryUiState(
@@ -201,84 +195,72 @@ class LibraryTypographyTest {
         1,
       )
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    assertEquals(
+      LibronFontFamily,
+      composeTestRule.onNodeWithText(libraryTitle).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(subtitleExpected).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    val addButtonStyle =
+      composeTestRule.onNodeWithText(addBookLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
+    assertEquals(InterFontFamily, addButtonStyle.fontFamily)
+    assertEquals(FontWeight.Medium, addButtonStyle.fontWeight)
 
-      val expectedDisplay = displayFontFamilyFor(preset)
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(searchPlaceholder, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
 
-      // Header masthead & functional controls
-      assertEquals(
-        expectedDisplay,
-        composeTestRule.onNodeWithText(libraryTitle).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(subtitleExpected).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      val addButtonStyle =
-        composeTestRule.onNodeWithText(addBookLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style
-      assertEquals(InterFontFamily, addButtonStyle.fontFamily)
-      assertEquals(FontWeight.Medium, addButtonStyle.fontWeight)
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(readingChipLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
 
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(searchPlaceholder, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-
-      // Chips stay on Inter uiLabel
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(filterAllLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(readingChipLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-
-      // Grid card: title & author follow displayFamily, metadata uses Mono + tnum
-      val gridTitles = composeTestRule.onAllNodesWithText("Grande Sertão: Veredas", useUnmergedTree = true)
-      val gridTitleLayouts =
-        gridTitles.fetchSemanticsNodes().mapIndexed { idx, _ -> gridTitles[idx].resolvedTextLayout() }
-      assertTrue(gridTitleLayouts.isNotEmpty())
-      gridTitleLayouts.forEach { layout ->
-        assertEquals(expectedDisplay, layout.layoutInput.style.fontFamily)
-        assertFalse(layout.didOverflowHeight)
-      }
-
-      val gridAuthorLayout =
-        composeTestRule.onNodeWithText("João Guimarães Rosa", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, gridAuthorLayout.layoutInput.style.fontFamily)
-      assertEquals(13.5.sp, gridAuthorLayout.layoutInput.style.fontSize)
-      assertFalse(gridAuthorLayout.didOverflowHeight)
-
-      val statusMetaLayout =
-        composeTestRule.onNodeWithText("$readingChipLabel · 50%", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, statusMetaLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", statusMetaLayout.layoutInput.style.fontFeatureSettings)
-
-      val editionsText = context.resources.getQuantityString(R.plurals.editions_short_count, 2, 2)
-      val editionsMetaLayout =
-        composeTestRule.onNodeWithText(editionsText, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, editionsMetaLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", editionsMetaLayout.layoutInput.style.fontFeatureSettings)
-
-      val pendingBadgeLayout =
-        composeTestRule.onNodeWithText("+3", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, pendingBadgeLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", pendingBadgeLayout.layoutInput.style.fontFeatureSettings)
-
-      val langBadgeLayout =
-        composeTestRule.onNodeWithText("EN", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, langBadgeLayout.layoutInput.style.fontFamily)
+    val gridTitles = composeTestRule.onAllNodesWithText("Grande Sertão: Veredas", useUnmergedTree = true)
+    val gridTitleLayouts =
+      gridTitles.fetchSemanticsNodes().mapIndexed { idx, _ -> gridTitles[idx].resolvedTextLayout() }
+    assertTrue(gridTitleLayouts.isNotEmpty())
+    gridTitleLayouts.forEach { layout ->
+      assertEquals(LibronFontFamily, layout.layoutInput.style.fontFamily)
+      assertFalse(layout.didOverflowHeight)
     }
 
-    // Verify search input text uses Inter under LITERARY_PRESS
-    activePreset = TypographyPreset.LITERARY_PRESS
+    val gridAuthorLayout =
+      composeTestRule.onNodeWithText("João Guimarães Rosa", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, gridAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(13.5.sp, gridAuthorLayout.layoutInput.style.fontSize)
+    assertFalse(gridAuthorLayout.didOverflowHeight)
+
+    val statusMetaLayout =
+      composeTestRule.onNodeWithText("$readingChipLabel · 50%", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, statusMetaLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", statusMetaLayout.layoutInput.style.fontFeatureSettings)
+
+    val editionsText = context.resources.getQuantityString(R.plurals.editions_short_count, 2, 2)
+    val editionsMetaLayout =
+      composeTestRule.onNodeWithText(editionsText, useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, editionsMetaLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", editionsMetaLayout.layoutInput.style.fontFeatureSettings)
+
+    val pendingBadgeLayout =
+      composeTestRule.onNodeWithText("+3", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, pendingBadgeLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", pendingBadgeLayout.layoutInput.style.fontFeatureSettings)
+
+    val langBadgeLayout =
+      composeTestRule.onNodeWithText("EN", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, langBadgeLayout.layoutInput.style.fontFamily)
+
     composeTestRule.onNodeWithTag("library_search_input").performTextInput("Guimarães")
     composeTestRule.waitForIdle()
     assertEquals(
@@ -286,7 +268,6 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText("Guimarães", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
-    // Verify filtered empty state under LITERARY_PRESS
     searchQuery = ""
     composeTestRule.onNodeWithTag("library_filter_finished").performClick()
     composeTestRule.waitForIdle()
@@ -294,7 +275,7 @@ class LibraryTypographyTest {
     val filteredTitle = context.getString(R.string.library_empty_filtered_new_title)
     val showAllLabel = context.getString(R.string.library_empty_filtered_show_all)
     assertEquals(
-      CormorantGaramondFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(filteredTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
@@ -302,7 +283,6 @@ class LibraryTypographyTest {
       composeTestRule.onNodeWithText(showAllLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
-    // Verify empty catalog state under LITERARY_PRESS
     statusFilter = null
     totalCatalogCount = 0
     books = emptyList()
@@ -310,7 +290,7 @@ class LibraryTypographyTest {
     val emptyTitle = context.getString(R.string.library_empty_title)
     val emptyBody = context.getString(R.string.library_empty_body)
     assertEquals(
-      CormorantGaramondFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(emptyTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     val emptyBodyNodes = composeTestRule.onAllNodesWithText(emptyBody)
@@ -337,14 +317,13 @@ class LibraryTypographyTest {
   }
 
   @Test
-  fun listShelfGalleryAndModePillResolveTypographyAcrossAllThreePresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun listShelfGalleryAndModePillResolveClassicEditorialTypography() {
     var viewMode by mutableStateOf(LibraryViewMode.LIST)
     val book = sampleBook(title = "Memórias Póstumas de Brás Cubas", author = "Machado de Assis")
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           LibraryScreen(
             uiState =
               LibraryUiState(
@@ -371,102 +350,94 @@ class LibraryTypographyTest {
     val actionDetailsLabel = context.getString(R.string.library_row_action_details)
     val actionRemoveLabel = context.getString(R.string.library_row_action_remove)
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      val expectedDisplay = displayFontFamilyFor(preset)
+    // 1) LIST mode
+    viewMode = LibraryViewMode.LIST
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("library_list_book_1").assertIsDisplayed()
 
-      // 1) LIST mode
-      viewMode = LibraryViewMode.LIST
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("library_list_book_1").assertIsDisplayed()
+    val listTitleLayout =
+      composeTestRule.onNodeWithText(book.title, useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, listTitleLayout.layoutInput.style.fontFamily)
+    assertEquals(17.sp, listTitleLayout.layoutInput.style.fontSize)
+    assertFalse(listTitleLayout.didOverflowHeight)
 
-      val listTitleLayout =
-        composeTestRule.onNodeWithText(book.title, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, listTitleLayout.layoutInput.style.fontFamily)
-      assertEquals(17.sp, listTitleLayout.layoutInput.style.fontSize)
-      assertFalse(listTitleLayout.didOverflowHeight)
+    val listAuthorLayout =
+      composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, listAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(13.5.sp, listAuthorLayout.layoutInput.style.fontSize)
+    assertFalse(listAuthorLayout.didOverflowHeight)
 
-      val listAuthorLayout =
-        composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, listAuthorLayout.layoutInput.style.fontFamily)
-      assertEquals(13.5.sp, listAuthorLayout.layoutInput.style.fontSize)
-      assertFalse(listAuthorLayout.didOverflowHeight)
+    val pagesLayout =
+      composeTestRule.onNodeWithText("624 p.", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, pagesLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", pagesLayout.layoutInput.style.fontFeatureSettings)
 
-      val pagesLayout =
-        composeTestRule.onNodeWithText("624 p.", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, pagesLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", pagesLayout.layoutInput.style.fontFeatureSettings)
+    composeTestRule.onNodeWithTag("library_list_more_1").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(actionStatusLabel).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(actionDetailsLabel).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(actionRemoveLabel).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    composeTestRule.onNodeWithTag("library_list_action_details_1").performClick()
+    composeTestRule.waitForIdle()
 
-      // Verify 3-dot DropdownMenu actions stay on Inter uiLabel
-      composeTestRule.onNodeWithTag("library_list_more_1").performClick()
-      composeTestRule.waitForIdle()
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(actionStatusLabel).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(actionDetailsLabel).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(actionRemoveLabel).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      // Dismiss menu by clicking details (no-op in test)
-      composeTestRule.onNodeWithTag("library_list_action_details_1").performClick()
-      composeTestRule.waitForIdle()
+    // 2) SHELF mode (spines)
+    viewMode = LibraryViewMode.SHELF
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("library_shelf_book_1").assertIsDisplayed()
+    val spineTitleLayout =
+      composeTestRule.onNodeWithText(book.title, useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, spineTitleLayout.layoutInput.style.fontFamily)
+    assertFalse(spineTitleLayout.didOverflowHeight)
 
-      // 2) SHELF mode (spines)
-      viewMode = LibraryViewMode.SHELF
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("library_shelf_book_1").assertIsDisplayed()
-      val spineTitleLayout =
-        composeTestRule.onNodeWithText(book.title, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, spineTitleLayout.layoutInput.style.fontFamily)
-      assertFalse(spineTitleLayout.didOverflowHeight)
+    // 3) GALLERY mode
+    viewMode = LibraryViewMode.GALLERY
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("library_lazy_column")
+      .performScrollToNode(hasTestTag("library_gallery_book_1"))
+    composeTestRule.onNodeWithTag("library_gallery_book_1").assertIsDisplayed()
 
-      // 3) GALLERY mode
-      viewMode = LibraryViewMode.GALLERY
-      composeTestRule.waitForIdle()
+    val galleryTitles = composeTestRule.onAllNodesWithText(book.title, useUnmergedTree = true)
+    val galleryHeroLayout =
+      galleryTitles.fetchSemanticsNodes()
+        .mapIndexed { idx, _ -> galleryTitles[idx].resolvedTextLayout() }
+        .first { it.layoutInput.style.fontSize == 24.sp }
+    assertEquals(LibronFontFamily, galleryHeroLayout.layoutInput.style.fontFamily)
+    assertFalse(galleryHeroLayout.didOverflowHeight)
+
+    val galleryAuthorLayout =
+      composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, galleryAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(13.5.sp, galleryAuthorLayout.layoutInput.style.fontSize)
+    assertFalse(galleryAuthorLayout.didOverflowHeight)
+
+    val galleryPctLayout =
+      composeTestRule.onNodeWithText("50%", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, galleryPctLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", galleryPctLayout.layoutInput.style.fontFeatureSettings)
+
+    val stripLabelLayout =
       composeTestRule
-        .onNodeWithTag("library_lazy_column")
-        .performScrollToNode(hasTestTag("library_gallery_book_1"))
-      composeTestRule.onNodeWithTag("library_gallery_book_1").assertIsDisplayed()
+        .onNodeWithText(context.getString(R.string.book_detail_pages_label).uppercase(), useUnmergedTree = true)
+        .resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, stripLabelLayout.layoutInput.style.fontFamily)
 
-      val galleryTitles = composeTestRule.onAllNodesWithText(book.title, useUnmergedTree = true)
-      val galleryHeroLayout =
-        galleryTitles.fetchSemanticsNodes()
-          .mapIndexed { idx, _ -> galleryTitles[idx].resolvedTextLayout() }
-          .first { it.layoutInput.style.fontSize == 24.sp }
-      assertEquals(expectedDisplay, galleryHeroLayout.layoutInput.style.fontFamily)
-      assertFalse(galleryHeroLayout.didOverflowHeight)
+    val stripValueLayout =
+      composeTestRule.onNodeWithText("624", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(InterFontFamily, stripValueLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", stripValueLayout.layoutInput.style.fontFeatureSettings)
 
-      val galleryAuthorLayout =
-        composeTestRule.onNodeWithText(book.author, useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, galleryAuthorLayout.layoutInput.style.fontFamily)
-      assertEquals(13.5.sp, galleryAuthorLayout.layoutInput.style.fontSize)
-      assertFalse(galleryAuthorLayout.didOverflowHeight)
-
-      val galleryPctLayout =
-        composeTestRule.onNodeWithText("50%", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, galleryPctLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", galleryPctLayout.layoutInput.style.fontFeatureSettings)
-
-      val stripLabelLayout =
-        composeTestRule
-          .onNodeWithText(context.getString(R.string.book_detail_pages_label).uppercase(), useUnmergedTree = true)
-          .resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, stripLabelLayout.layoutInput.style.fontFamily)
-
-      val stripValueLayout =
-        composeTestRule.onNodeWithText("624", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(InterFontFamily, stripValueLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", stripValueLayout.layoutInput.style.fontFeatureSettings)
-    }
-
-    // 4) Trigger view mode pill under LITERARY_PRESS (GRID -> LIST) and verify Inter uiLabel
+    // 4) Trigger view mode pill (GRID -> LIST) and verify Inter uiLabel
     viewMode = LibraryViewMode.GRID
-    activePreset = TypographyPreset.LITERARY_PRESS
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_view_mode_trigger").performClick()
     composeTestRule.waitForIdle()
@@ -478,12 +449,10 @@ class LibraryTypographyTest {
   }
 
   @Test
-  fun libraryFiltersSheetChipsAndFooterResolveInterWhileTitleFollowsPreset() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-
+  fun libraryFiltersSheetChipsAndFooterResolveInterWhileTitleUsesLibron() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           LibraryFiltersSheet(
             filteredCount = 3,
             genreFilter = null,
@@ -508,48 +477,42 @@ class LibraryTypographyTest {
     val clearLabel = context.getString(R.string.library_filters_clear_short)
     val showLabel = context.resources.getQuantityString(R.plurals.library_filters_show_books, 2, 3)
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
-
-      val expectedDisplay = displayFontFamilyFor(preset)
-      assertEquals(
-        expectedDisplay,
-        composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        JetBrainsMonoFontFamily,
-        composeTestRule.onNodeWithText(genreSection).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        JetBrainsMonoFontFamily,
-        composeTestRule.onNodeWithText(sortSection).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(allGenresLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(recentSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(titleSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(clearLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(showLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-      )
-    }
+    assertEquals(
+      LibronFontFamily,
+      composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      JetBrainsMonoFontFamily,
+      composeTestRule.onNodeWithText(genreSection).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      JetBrainsMonoFontFamily,
+      composeTestRule.onNodeWithText(sortSection).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(allGenresLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(recentSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(titleSortLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(clearLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(showLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
+    )
 
     val pillBounds = composeTestRule.onNodeWithTag("library_genre_filter_fantasy").fetchSemanticsNode().boundsInRoot
     val labelBounds = composeTestRule.onNodeWithText("Fantasia", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -560,33 +523,23 @@ class LibraryTypographyTest {
   }
 
   @Test
-  fun libraryStatusAndDeleteDialogsRespectBookPresetOverrideWhileKeepingFunctionalUiInInter() {
-    val bookWithOverride =
+  fun libraryStatusAndDeleteDialogsUseClassicEditorialAndFunctionalInterTypography() {
+    val book =
       sampleBook(
         id = 7L,
         title = "Vidas Secas",
         author = "Graciliano Ramos",
-        presetOverride = TypographyPreset.LITERARY_PRESS,
       )
-    val bookWithoutOverride =
-      sampleBook(
-        id = 7L,
-        title = "Vidas Secas",
-        author = "Graciliano Ramos",
-        presetOverride = null,
-      )
-    var globalPreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-    var currentBook by mutableStateOf(bookWithOverride)
     var updatedStatus: ReadingStatus? = null
     var deletedId: Long? = null
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = globalPreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           LibraryScreen(
             uiState =
               LibraryUiState(
-                books = listOf(currentBook),
+                books = listOf(book),
                 totalCatalogCount = 1,
                 readingCount = 1,
                 viewMode = LibraryViewMode.LIST,
@@ -613,14 +566,13 @@ class LibraryTypographyTest {
     val deleteMessage = context.getString(R.string.book_delete_confirm_message)
     val deleteAction = context.getString(R.string.book_delete_confirm_action)
 
-    // 1) Status dialog on book with LITERARY_PRESS override while global is CLASSIC_EDITORIAL
     composeTestRule.onNodeWithTag("library_list_more_7").performClick()
     composeTestRule.onNodeWithTag("library_list_action_status_7").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_status_dialog").assertIsDisplayed()
 
     assertEquals(
-      CormorantGaramondFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(statusDialogTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
@@ -651,14 +603,13 @@ class LibraryTypographyTest {
     composeTestRule.waitForIdle()
     assertEquals(ReadingStatus.FINISHED, updatedStatus)
 
-    // 2) Delete dialog on book with LITERARY_PRESS override
     composeTestRule.onNodeWithTag("library_list_more_7").performClick()
     composeTestRule.onNodeWithTag("library_list_action_remove_7").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("library_delete_confirm_dialog").assertIsDisplayed()
 
     assertEquals(
-      CormorantGaramondFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(deleteTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     assertEquals(
@@ -672,29 +623,6 @@ class LibraryTypographyTest {
     assertEquals(
       InterFontFamily,
       composeTestRule.onNodeWithText(cancelLabel, useUnmergedTree = true).resolvedTextLayout().layoutInput.style.fontFamily,
-    )
-
-    // Dismiss dialog, switch to null override + MODERN_ARCHIVE, reopen -> dialog falls back to global Lora
-    composeTestRule
-      .onNode(
-        hasText(cancelLabel) and hasAnyAncestor(hasTestTag("library_delete_confirm_dialog")),
-        useUnmergedTree = true,
-      )
-      .performClick()
-    composeTestRule.waitForIdle()
-
-    globalPreset = TypographyPreset.MODERN_ARCHIVE
-    currentBook = bookWithoutOverride
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("library_list_more_7").performClick()
-    composeTestRule.onNodeWithTag("library_list_action_remove_7").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("library_delete_confirm_dialog").assertIsDisplayed()
-
-    assertEquals(
-      LoraFontFamily,
-      composeTestRule.onNodeWithText(deleteTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
 
     composeTestRule.onNodeWithTag("library_delete_confirm_button").performClick()
@@ -712,7 +640,6 @@ class LibraryTypographyTest {
       PtLocalizedScope {
         DipeLibrisTheme(
           themeMode = activeTheme,
-          typographyPreset = TypographyPreset.LITERARY_PRESS,
           userReduceMotion = true,
         ) {
           LibraryScreen(
@@ -744,12 +671,12 @@ class LibraryTypographyTest {
       composeTestRule.waitForIdle()
 
       val headerLayout = composeTestRule.onNodeWithText(libraryTitle).resolvedTextLayout()
-      assertEquals(CormorantGaramondFontFamily, headerLayout.layoutInput.style.fontFamily)
+      assertEquals(LibronFontFamily, headerLayout.layoutInput.style.fontFamily)
       assertFalse(headerLayout.didOverflowHeight)
 
       val authorLayout =
         composeTestRule.onNodeWithText("Euclides da Cunha", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(CormorantGaramondFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertEquals(LibronFontFamily, authorLayout.layoutInput.style.fontFamily)
       assertFalse(authorLayout.didOverflowHeight)
 
       val chipLayout =

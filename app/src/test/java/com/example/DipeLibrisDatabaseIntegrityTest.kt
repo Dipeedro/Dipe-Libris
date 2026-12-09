@@ -670,13 +670,380 @@ class DipeLibrisDatabaseIntegrityTest {
   }
 
   @Test
+  fun migration5To6DropsTypographyOverrideAndPreservesWorksEditionsSessionsAndNotes() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "migration_v5_v6_test.db"
+    context.deleteDatabase(dbName)
+
+    val dbFile = context.getDatabasePath(dbName)
+    dbFile.parentFile?.mkdirs()
+    val rawV5 = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+    try {
+      rawV5.execSQL(
+        """
+        CREATE TABLE genres (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          slug TEXT NOT NULL,
+          namePt TEXT NOT NULL,
+          nameEn TEXT NOT NULL,
+          isCustom INTEGER NOT NULL DEFAULT 0,
+          createdAtEpochMillis INTEGER NOT NULL DEFAULT 0
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE UNIQUE INDEX index_genres_slug ON genres (slug)")
+      rawV5.execSQL(
+        "INSERT INTO genres (id, slug, namePt, nameEn, isCustom, createdAtEpochMillis) VALUES (1, 'literature', 'Literatura', 'Literature', 0, 1000)"
+      )
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE works (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          title TEXT NOT NULL,
+          author TEXT NOT NULL,
+          subtitle TEXT,
+          originalTitle TEXT,
+          primaryGenreId INTEGER,
+          activeSynopsis TEXT,
+          synopsisLanguage TEXT,
+          synopsisSource TEXT,
+          isSynopsisCustomized INTEGER NOT NULL DEFAULT 0,
+          externalWorkKey TEXT,
+          userEditedMask INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL,
+          isFavorite INTEGER NOT NULL,
+          typographyPresetOverride TEXT,
+          createdAtEpochMillis INTEGER NOT NULL,
+          updatedAtEpochMillis INTEGER NOT NULL,
+          FOREIGN KEY(primaryGenreId) REFERENCES genres(id) ON UPDATE NO ACTION ON DELETE SET NULL
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_works_primaryGenreId ON works (primaryGenreId)")
+      rawV5.execSQL("CREATE INDEX index_works_status ON works (status)")
+      rawV5.execSQL("CREATE INDEX index_works_isFavorite ON works (isFavorite)")
+      rawV5.execSQL("CREATE INDEX index_works_externalWorkKey ON works (externalWorkKey)")
+      rawV5.execSQL("CREATE INDEX index_works_createdAtEpochMillis ON works (createdAtEpochMillis)")
+      rawV5.execSQL("CREATE INDEX index_works_updatedAtEpochMillis ON works (updatedAtEpochMillis)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE editions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          workId INTEGER NOT NULL,
+          publisherOrNote TEXT,
+          publicationYear INTEGER,
+          totalPages INTEGER,
+          isbn TEXT,
+          isbn10 TEXT,
+          isbn13 TEXT,
+          coverUri TEXT,
+          coverSource TEXT,
+          isCoverCustomized INTEGER NOT NULL DEFAULT 0,
+          language TEXT,
+          format TEXT,
+          translator TEXT,
+          editionLabel TEXT,
+          seriesName TEXT,
+          seriesVolume TEXT,
+          synopsis TEXT,
+          synopsisSource TEXT,
+          categoriesJson TEXT,
+          externalIdsJson TEXT,
+          isPrimary INTEGER NOT NULL DEFAULT 0,
+          createdAtEpochMillis INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_editions_workId ON editions (workId)")
+      rawV5.execSQL("CREATE INDEX index_editions_isbn13 ON editions (isbn13)")
+      rawV5.execSQL("CREATE INDEX index_editions_isbn10 ON editions (isbn10)")
+      rawV5.execSQL("CREATE INDEX index_editions_workId_isPrimary ON editions (workId, isPrimary)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE book_copies (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          editionId INTEGER NOT NULL,
+          currentPage INTEGER NOT NULL,
+          physicalFormat TEXT,
+          personalNote TEXT,
+          label TEXT,
+          mediaType TEXT NOT NULL DEFAULT 'PHYSICAL',
+          locationOrPlatform TEXT,
+          acquisitionEpochMillis INTEGER,
+          condition TEXT,
+          acquisitionOrigin TEXT,
+          pricePaidMinorUnits INTEGER,
+          currencyCode TEXT,
+          customCopyCode TEXT,
+          customAttributesJson TEXT,
+          createdAtEpochMillis INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY(editionId) REFERENCES editions(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_book_copies_editionId ON book_copies (editionId)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE contributors (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          name TEXT NOT NULL,
+          normalizedName TEXT NOT NULL,
+          externalIdsJson TEXT
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE UNIQUE INDEX index_contributors_normalizedName ON contributors (normalizedName)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE contribution_links (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          workId INTEGER NOT NULL,
+          editionId INTEGER,
+          contributorId INTEGER NOT NULL,
+          role TEXT NOT NULL,
+          displayOrder INTEGER NOT NULL,
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+          FOREIGN KEY(editionId) REFERENCES editions(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+          FOREIGN KEY(contributorId) REFERENCES contributors(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_contribution_links_workId ON contribution_links (workId)")
+      rawV5.execSQL("CREATE INDEX index_contribution_links_editionId ON contribution_links (editionId)")
+      rawV5.execSQL("CREATE INDEX index_contribution_links_contributorId ON contribution_links (contributorId)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE search_cache_entries (
+          cacheKey TEXT NOT NULL PRIMARY KEY,
+          queryNormalized TEXT NOT NULL,
+          queryType TEXT NOT NULL,
+          payloadJson TEXT NOT NULL,
+          sourcesUsed TEXT NOT NULL,
+          fetchedAtEpochMillis INTEGER NOT NULL,
+          expiresAtEpochMillis INTEGER NOT NULL,
+          lastAccessedEpochMillis INTEGER NOT NULL
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_search_cache_entries_expiresAtEpochMillis ON search_cache_entries (expiresAtEpochMillis)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE metadata_update_suggestions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          workId INTEGER NOT NULL,
+          editionId INTEGER,
+          scope TEXT NOT NULL,
+          fieldName TEXT NOT NULL,
+          currentValue TEXT,
+          suggestedValue TEXT NOT NULL,
+          sourceName TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          confidenceScore INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          createdAtEpochMillis INTEGER NOT NULL,
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+          FOREIGN KEY(editionId) REFERENCES editions(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_metadata_update_suggestions_workId ON metadata_update_suggestions (workId)")
+      rawV5.execSQL("CREATE INDEX index_metadata_update_suggestions_editionId ON metadata_update_suggestions (editionId)")
+      rawV5.execSQL("CREATE INDEX index_metadata_update_suggestions_status ON metadata_update_suggestions (status)")
+      rawV5.execSQL("CREATE INDEX index_metadata_update_suggestions_workId_status ON metadata_update_suggestions (workId, status)")
+
+      rawV5.execSQL(
+        """
+        CREATE VIRTUAL TABLE library_fts USING FTS4(
+          title TEXT NOT NULL,
+          subtitle TEXT NOT NULL,
+          authorsText TEXT NOT NULL,
+          translatorsText TEXT NOT NULL,
+          publisherText TEXT NOT NULL,
+          isbnsText TEXT NOT NULL,
+          genreText TEXT NOT NULL,
+          notesText TEXT NOT NULL
+        )
+        """.trimIndent()
+      )
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE shelves (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          type TEXT NOT NULL,
+          isFeatured INTEGER NOT NULL,
+          createdAtEpochMillis INTEGER NOT NULL
+        )
+        """.trimIndent()
+      )
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE book_shelf_cross_ref (
+          workId INTEGER NOT NULL,
+          shelfId INTEGER NOT NULL,
+          PRIMARY KEY(workId, shelfId),
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+          FOREIGN KEY(shelfId) REFERENCES shelves(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_book_shelf_cross_ref_shelfId ON book_shelf_cross_ref (shelfId)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE diary_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          workId INTEGER NOT NULL,
+          content TEXT NOT NULL,
+          createdAtEpochMillis INTEGER NOT NULL,
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_diary_entries_workId ON diary_entries (workId)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE reading_sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          workId INTEGER NOT NULL,
+          copyId INTEGER,
+          status TEXT NOT NULL,
+          rereadNumber INTEGER NOT NULL,
+          currentPage INTEGER NOT NULL,
+          totalPagesSnapshot INTEGER,
+          progressPercent REAL NOT NULL,
+          startEpochMillis INTEGER NOT NULL,
+          endEpochMillis INTEGER,
+          pausedAtEpochMillis INTEGER,
+          accumulatedPausedMillis INTEGER NOT NULL,
+          notes TEXT,
+          FOREIGN KEY(workId) REFERENCES works(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+          FOREIGN KEY(copyId) REFERENCES book_copies(id) ON UPDATE NO ACTION ON DELETE SET NULL
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_reading_sessions_workId ON reading_sessions (workId)")
+      rawV5.execSQL("CREATE INDEX index_reading_sessions_copyId ON reading_sessions (copyId)")
+      rawV5.execSQL("CREATE INDEX index_reading_sessions_workId_status_rereadNumber ON reading_sessions (workId, status, rereadNumber)")
+
+      rawV5.execSQL(
+        """
+        CREATE TABLE reading_progress_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          sessionId INTEGER NOT NULL,
+          recordedAtEpochMillis INTEGER NOT NULL,
+          pageNumber INTEGER,
+          progressPercent REAL NOT NULL,
+          deltaPages INTEGER NOT NULL,
+          note TEXT,
+          FOREIGN KEY(sessionId) REFERENCES reading_sessions(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL("CREATE INDEX index_reading_progress_logs_sessionId ON reading_progress_logs (sessionId)")
+      rawV5.execSQL("CREATE INDEX index_reading_progress_logs_recordedAtEpochMillis ON reading_progress_logs (recordedAtEpochMillis)")
+
+      rawV5.execSQL(
+        """
+        INSERT INTO works (
+          id, title, author, subtitle, primaryGenreId, activeSynopsis, isSynopsisCustomized,
+          userEditedMask, status, isFavorite, typographyPresetOverride, createdAtEpochMillis, updatedAtEpochMillis
+        ) VALUES (
+          7, 'O Cortiço', 'Aluísio Azevedo', 'Edição anotada', 1, 'Sinopse preservada', 1,
+          3, 'READING', 1, 'LITERARY_PRESS', 1000, 5000
+        )
+        """.trimIndent()
+      )
+      rawV5.execSQL(
+        "INSERT INTO editions (id, workId, publisherOrNote, publicationYear, totalPages, isbn13, isPrimary, createdAtEpochMillis) VALUES (70, 7, 'Companhia das Letras', 2016, 260, '9788582850350', 1, 1000)"
+      )
+      rawV5.execSQL(
+        "INSERT INTO book_copies (id, editionId, currentPage, physicalFormat, personalNote, mediaType, createdAtEpochMillis) VALUES (700, 70, 120, 'Capa comum', 'Minha edição favorita', 'PHYSICAL', 1000)"
+      )
+      rawV5.execSQL(
+        "INSERT INTO reading_sessions (id, workId, copyId, status, rereadNumber, currentPage, totalPagesSnapshot, progressPercent, startEpochMillis, accumulatedPausedMillis) VALUES (7000, 7, 700, 'READING', 1, 120, 260, 46.15, 2000, 0)"
+      )
+      rawV5.execSQL(
+        "INSERT INTO diary_entries (id, workId, content, createdAtEpochMillis) VALUES (70000, 7, 'Passagem marcante sobre o cortiço.', 3000)"
+      )
+      rawV5.execSQL(
+        "INSERT INTO library_fts (rowid, title, subtitle, authorsText, translatorsText, publisherText, isbnsText, genreText, notesText) VALUES (7, 'O Cortiço', 'Edição anotada', 'Aluísio Azevedo', '', 'Companhia das Letras', '9788582850350', '', '')"
+      )
+      rawV5.version = 5
+    } finally {
+      rawV5.close()
+    }
+
+    val migratedDb =
+      Room.databaseBuilder(context, DipeLibrisDatabase::class.java, dbName)
+        .addMigrations(*DipeLibrisDatabase.MIGRATIONS)
+        .allowMainThreadQueries()
+        .build()
+    try {
+      val writable = migratedDb.openHelper.writableDatabase
+      assertEquals(6, writable.version)
+
+      val workColumns = mutableSetOf<String>()
+      writable.query("PRAGMA table_info(`works`)").use { cursor ->
+        val nameIdx = cursor.getColumnIndexOrThrow("name")
+        while (cursor.moveToNext()) {
+          workColumns.add(cursor.getString(nameIdx))
+        }
+      }
+      assertTrue("typographyPresetOverride must be removed from works", "typographyPresetOverride" !in workColumns)
+
+      val repo =
+        RoomLibraryRepository(
+          bookDao = migratedDb.bookDao(),
+          shelfDao = migratedDb.shelfDao(),
+          editionDao = migratedDb.editionDao(),
+          copyDao = migratedDb.copyDao(),
+          readingJourneyDao = migratedDb.readingJourneyDao(),
+          genreDao = migratedDb.genreDao(),
+          contributorDao = migratedDb.contributorDao(),
+          database = migratedDb,
+        )
+      val detail = repo.observeBookDetail(7L).first()!!
+      assertEquals("O Cortiço", detail.work.title)
+      assertEquals("Aluísio Azevedo", detail.work.author)
+      assertEquals("Sinopse preservada", detail.work.activeSynopsis)
+      assertEquals(ReadingStatus.READING, detail.work.status)
+      assertTrue(detail.work.isFavorite)
+      assertEquals(1, detail.editions.size)
+      assertEquals(120, detail.activeJourney?.session?.currentPage)
+
+      val diaryNotes = RoomDiaryRepository(migratedDb.diaryDao()).observeAllEntries().first()
+      assertEquals(1, diaryNotes.size)
+      assertEquals("Passagem marcante sobre o cortiço.", diaryNotes.first().content)
+
+      val ftsHits = migratedDb.bookDao().searchWorkIdsFts("Azevedo*")
+      assertTrue(7L in ftsHits)
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
   fun productionDatabaseBuilderOpensWithoutDestructiveMigration() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val builtDb = DipeLibrisDatabase.build(context)
     try {
       val writable = builtDb.openHelper.writableDatabase
       assertTrue(writable.isOpen)
-      assertEquals(5, writable.version)
+      assertEquals(6, writable.version)
     } finally {
       builtDb.close()
       context.deleteDatabase(DipeLibrisDatabase.DATABASE_NAME)

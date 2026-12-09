@@ -1092,7 +1092,6 @@ class Stage13StableSearchAndQualityTest {
       override val preferences: Flow<UserPreferences> = flowOf(UserPreferences(language = AppLanguage.PORTUGUESE_BR))
       override suspend fun setLanguage(language: AppLanguage) {}
       override suspend fun setThemeMode(themeMode: com.example.core.model.AppThemeMode) {}
-      override suspend fun setTypographyPreset(preset: com.example.core.model.TypographyPreset) {}
       override suspend fun setDefaultLibraryViewMode(viewMode: com.example.core.model.LibraryViewMode) {}
       override suspend fun setReduceMotion(reduceMotion: Boolean) {}
       override suspend fun setReaderIdentity(name: String, bio: String) {}

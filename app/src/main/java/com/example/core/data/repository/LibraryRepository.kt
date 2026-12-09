@@ -1434,7 +1434,6 @@ class RoomLibraryRepository(
       userEditedMask = userEditedMask,
       status = status,
       isFavorite = isFavorite,
-      typographyPresetOverride = typographyPresetOverride,
       createdAtEpochMillis = createdAtEpochMillis,
       updatedAtEpochMillis = updatedAtEpochMillis,
     )

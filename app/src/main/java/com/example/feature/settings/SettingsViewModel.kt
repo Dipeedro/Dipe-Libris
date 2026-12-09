@@ -7,7 +7,6 @@ import com.example.core.data.local.preferences.UserPreferences
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
-import com.example.core.model.TypographyPreset
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -30,10 +29,6 @@ class SettingsViewModel(
 
   fun setThemeMode(themeMode: AppThemeMode) {
     viewModelScope.launch { preferencesRepository.setThemeMode(themeMode) }
-  }
-
-  fun setTypographyPreset(preset: TypographyPreset) {
-    viewModelScope.launch { preferencesRepository.setTypographyPreset(preset) }
   }
 
   fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {

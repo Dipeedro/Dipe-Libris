@@ -38,13 +38,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
-import com.example.core.designsystem.CormorantGaramondFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
-import com.example.core.designsystem.LoraFontFamily
+import com.example.core.designsystem.LibronFontFamily
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
@@ -54,7 +52,6 @@ import com.example.core.model.BookCopy
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
 import com.example.core.model.ReadingStatus
-import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -87,7 +84,6 @@ class HomeTypographyTest {
   }
 
   private fun sampleReadingBooks(
-    featuredOverride: TypographyPreset? = null,
     knownTotalPages: Boolean = true,
   ): List<CatalogBook> {
     val featured =
@@ -98,7 +94,6 @@ class HomeTypographyTest {
             title = "Dom Casmurro",
             author = "Machado de Assis",
             status = ReadingStatus.READING,
-            typographyPresetOverride = featuredOverride,
           ),
         primaryEdition =
           Edition(
@@ -142,8 +137,7 @@ class HomeTypographyTest {
   }
 
   @Test
-  fun homeFeaturedAndCurrentlyReadingPlateResolveCorrectTypographyAcrossAllThreePresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun homeFeaturedBookResolvesClassicEditorialTypographyAndHidesRemovedSection() {
     val books = sampleReadingBooks()
     val uiState =
       HomeUiState(
@@ -159,7 +153,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           HomeScreen(
             uiState = uiState,
             widthClass = WindowWidthClass.COMPACT,
@@ -177,60 +171,47 @@ class HomeTypographyTest {
     val unexpectedSubtitle =
       "2 ${context.resources.getQuantityString(R.plurals.home_overview_reading_label, 2)}"
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText(mastheadTitle).assertDoesNotExist()
+    composeTestRule.onNodeWithText(unexpectedSubtitle).assertDoesNotExist()
+    composeTestRule.onNodeWithText(openBookLabel).assertDoesNotExist()
+    composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_update_progress_button").assertDoesNotExist()
 
-      val expectedDisplay = displayFontFamilyFor(preset)
-
-      // Masthead title, reading counter, and redundant action buttons must not exist
-      composeTestRule.onNodeWithText(mastheadTitle).assertDoesNotExist()
-      composeTestRule.onNodeWithText(unexpectedSubtitle).assertDoesNotExist()
-      composeTestRule.onNodeWithText(openBookLabel).assertDoesNotExist()
-      composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
-      composeTestRule.onNodeWithTag("home_update_progress_button").assertDoesNotExist()
-
-      // Featured book details: title & author follow displayFamily, metadata & progress use Mono + tnum
-      composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_1"))
-      val featuredTitleNodes = composeTestRule.onAllNodesWithText("Dom Casmurro", useUnmergedTree = true)
-      val featuredTitleLayouts =
-        featuredTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
-          featuredTitleNodes[idx].resolvedTextLayout()
-        }
-      val heroTitleLayout = featuredTitleLayouts.first { it.layoutInput.style.fontSize == 26.sp }
-      assertEquals(expectedDisplay, heroTitleLayout.layoutInput.style.fontFamily)
-      assertFalse(heroTitleLayout.didOverflowHeight)
-
-      val featuredAuthorLayout =
-        composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(expectedDisplay, featuredAuthorLayout.layoutInput.style.fontFamily)
-      assertEquals(13.5.sp, featuredAuthorLayout.layoutInput.style.fontSize)
-      if (preset == TypographyPreset.CLASSIC_EDITORIAL) {
-        assertEquals(FontWeight.Normal, featuredAuthorLayout.layoutInput.style.fontWeight)
-        assertEquals(FontStyle.Italic, featuredAuthorLayout.layoutInput.style.fontStyle)
+    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_reading_book_1"))
+    val featuredTitleNodes = composeTestRule.onAllNodesWithText("Dom Casmurro", useUnmergedTree = true)
+    val featuredTitleLayouts =
+      featuredTitleNodes.fetchSemanticsNodes().mapIndexed { idx, _ ->
+        featuredTitleNodes[idx].resolvedTextLayout()
       }
-      assertFalse(featuredAuthorLayout.didOverflowHeight)
+    val heroTitleLayout = featuredTitleLayouts.first { it.layoutInput.style.fontSize == 26.sp }
+    assertEquals(LibronFontFamily, heroTitleLayout.layoutInput.style.fontFamily)
+    assertFalse(heroTitleLayout.didOverflowHeight)
 
-      val metadataLayout =
-        composeTestRule.onNodeWithText("2021 · Edição comentada", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, metadataLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", metadataLayout.layoutInput.style.fontFeatureSettings)
+    val featuredAuthorLayout =
+      composeTestRule.onNodeWithText("Machado de Assis", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(LibronFontFamily, featuredAuthorLayout.layoutInput.style.fontFamily)
+    assertEquals(13.5.sp, featuredAuthorLayout.layoutInput.style.fontSize)
+    assertEquals(FontWeight.Normal, featuredAuthorLayout.layoutInput.style.fontWeight)
+    assertEquals(FontStyle.Italic, featuredAuthorLayout.layoutInput.style.fontStyle)
+    assertFalse(featuredAuthorLayout.didOverflowHeight)
 
-      val progressLayout =
-        composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
-      assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
-      assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
+    val metadataLayout =
+      composeTestRule.onNodeWithText("2021 · Edição comentada", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, metadataLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", metadataLayout.layoutInput.style.fontFeatureSettings)
 
-      // Secondary reading section & CurrentlyReadingPlate must not exist on Home
-      composeTestRule.onNodeWithText(alsoReadingHeader).assertDoesNotExist()
-      composeTestRule.onNodeWithTag("home_reading_book_2").assertDoesNotExist()
-      composeTestRule.onNodeWithText("A Hora da Estrela").assertDoesNotExist()
-    }
+    val progressLayout =
+      composeTestRule.onNodeWithTag("home_featured_progress_label", useUnmergedTree = true).resolvedTextLayout()
+    assertEquals(JetBrainsMonoFontFamily, progressLayout.layoutInput.style.fontFamily)
+    assertEquals("tnum", progressLayout.layoutInput.style.fontFeatureSettings)
+
+    composeTestRule.onNodeWithText(alsoReadingHeader).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_reading_book_2").assertDoesNotExist()
+    composeTestRule.onNodeWithText("A Hora da Estrela").assertDoesNotExist()
   }
 
   @Test
-  fun defineTotalPagesActionUsesInterUiLabelAcrossAllPresetsAndDoesNotClip() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun defineTotalPagesActionUsesInterUiLabelAndDoesNotClip() {
     val unknownTotalBooks = listOf(sampleReadingBooks(knownTotalPages = false).first())
 
     composeTestRule.setContent {
@@ -240,7 +221,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           HomeScreen(
             uiState =
               HomeUiState(
@@ -256,22 +237,15 @@ class HomeTypographyTest {
     }
 
     val defineTotalText = ptContext().getString(R.string.journey_define_total_action)
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
-
-      composeTestRule.onNodeWithTag("home_define_total_link").assertIsDisplayed()
-      val linkLayout = composeTestRule.onNodeWithText(defineTotalText).resolvedTextLayout()
-      assertEquals(InterFontFamily, linkLayout.layoutInput.style.fontFamily)
-      assertEquals(FontWeight.Medium, linkLayout.layoutInput.style.fontWeight)
-      assertFalse(linkLayout.didOverflowHeight)
-    }
+    composeTestRule.onNodeWithTag("home_define_total_link").assertIsDisplayed()
+    val linkLayout = composeTestRule.onNodeWithText(defineTotalText).resolvedTextLayout()
+    assertEquals(InterFontFamily, linkLayout.layoutInput.style.fontFamily)
+    assertEquals(FontWeight.Medium, linkLayout.layoutInput.style.fontWeight)
+    assertFalse(linkLayout.didOverflowHeight)
   }
 
   @Test
-  fun homeEmptyStateUsesInterForBodyAndButtonsAndDisplayFamilyForTitleAcrossAllPresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-
+  fun homeEmptyStateUsesInterForBodyAndButtonsAndLibronForTitle() {
     composeTestRule.setContent {
       val localized = remember { ptContext() }
       CompositionLocalProvider(
@@ -279,7 +253,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           HomeScreen(
             uiState = HomeUiState(currentlyReading = emptyList(), isLoading = false),
             widthClass = WindowWidthClass.COMPACT,
@@ -307,34 +281,24 @@ class HomeTypographyTest {
         context.getString(R.string.home_empty_variant_4_body),
       )
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    val matchedTitle =
+      candidateTitles.first { title ->
+        composeTestRule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+      }
+    val matchedBody =
+      candidateBodies.first { body ->
+        composeTestRule.onAllNodesWithText(body).fetchSemanticsNodes().isNotEmpty()
+      }
 
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val matchedTitle =
-        candidateTitles.first { title ->
-          composeTestRule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
-        }
-      val matchedBody =
-        candidateBodies.first { body ->
-          composeTestRule.onAllNodesWithText(body).fetchSemanticsNodes().isNotEmpty()
-        }
-
-      assertEquals(expectedDisplay, composeTestRule.onNodeWithText(matchedTitle).resolvedTextLayout().layoutInput.style.fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(matchedBody).resolvedTextLayout().layoutInput.style.fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(chooseLibraryText).resolvedTextLayout().layoutInput.style.fontFamily)
-      assertEquals(InterFontFamily, composeTestRule.onNodeWithText(catalogBookText).resolvedTextLayout().layoutInput.style.fontFamily)
-    }
+    assertEquals(LibronFontFamily, composeTestRule.onNodeWithText(matchedTitle).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(matchedBody).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(chooseLibraryText).resolvedTextLayout().layoutInput.style.fontFamily)
+    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(catalogBookText).resolvedTextLayout().layoutInput.style.fontFamily)
   }
 
   @Test
-  fun homeQuickProgressSheetRespectsWorkTypographyPresetOverrideWithoutChangingGlobalPreset() {
-    val booksWithOverride = sampleReadingBooks(featuredOverride = TypographyPreset.LITERARY_PRESS)
-    val booksWithoutOverride = sampleReadingBooks(featuredOverride = null)
-
-    var globalPreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
-    var books by mutableStateOf(booksWithOverride)
+  fun homeQuickProgressSheetUsesClassicEditorialTypography() {
+    val books = sampleReadingBooks()
 
     composeTestRule.setContent {
       val localized = remember { ptContext() }
@@ -343,7 +307,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = globalPreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           HomeScreen(
             uiState =
               HomeUiState(
@@ -362,31 +326,13 @@ class HomeTypographyTest {
     val sheetTitle = context.getString(R.string.progress_sheet_title)
     val saveAction = context.getString(R.string.book_save_action)
 
-    // Home under CLASSIC_EDITORIAL uses Libron for author, while sheet opened via progress bar with LITERARY_PRESS override uses CormorantGaramond
     composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_featured_progress_trigger"))
     composeTestRule.onNodeWithTag("home_featured_progress_trigger").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("quick_progress_sheet").assertIsDisplayed()
     assertEquals(
-      CormorantGaramondFontFamily,
-      composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
-    )
-
-    // Dismiss sheet by saving and verify with null override under MODERN_ARCHIVE -> Lora
-    composeTestRule.onNodeWithTag("progress_save_button").performClick()
-    composeTestRule.waitForIdle()
-
-    globalPreset = TypographyPreset.MODERN_ARCHIVE
-    books = booksWithoutOverride
-    composeTestRule.waitForIdle()
-
-    composeTestRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_featured_progress_trigger"))
-    composeTestRule.onNodeWithTag("home_featured_progress_trigger").performClick()
-    composeTestRule.waitForIdle()
-
-    assertEquals(
-      LoraFontFamily,
+      LibronFontFamily,
       composeTestRule.onNodeWithText(sheetTitle).resolvedTextLayout().layoutInput.style.fontFamily,
     )
     composeTestRule.onNodeWithText(saveAction).assertIsDisplayed()
@@ -408,7 +354,6 @@ class HomeTypographyTest {
       ) {
         DipeLibrisTheme(
           themeMode = activeTheme,
-          typographyPreset = TypographyPreset.LITERARY_PRESS,
           userReduceMotion = true,
         ) {
           HomeScreen(
@@ -439,7 +384,7 @@ class HomeTypographyTest {
       composeTestRule.onNodeWithText(updateProgressLabel).assertDoesNotExist()
 
       val authorLayout = composeTestRule.onNodeWithText("Machado de Assis").resolvedTextLayout()
-      assertEquals(CormorantGaramondFontFamily, authorLayout.layoutInput.style.fontFamily)
+      assertEquals(LibronFontFamily, authorLayout.layoutInput.style.fontFamily)
       assertFalse(authorLayout.didOverflowHeight)
 
       val progressLayout =
@@ -472,7 +417,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           HomeScreen(
             uiState =
               HomeUiState(
@@ -555,7 +500,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           CompositionLocalProvider(LocalIndication provides spyIndication) {
             HomeScreen(
               uiState =
@@ -620,7 +565,7 @@ class HomeTypographyTest {
         LocalConfiguration provides localized.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           CompositionLocalProvider(LocalIndication provides spyIndication) {
             HomeScreen(
               uiState =

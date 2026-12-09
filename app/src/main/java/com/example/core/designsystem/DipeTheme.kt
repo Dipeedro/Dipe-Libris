@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.example.core.model.AppThemeMode
-import com.example.core.model.TypographyPreset
 import com.example.core.sensory.LocalSensoryFeedback
 import com.example.core.sensory.NoOpSensoryFeedbackController
 import com.example.core.sensory.SensoryFeedbackController
@@ -27,7 +26,6 @@ import com.example.core.sensory.SensoryFeedbackController
 @Composable
 fun DipeLibrisTheme(
   themeMode: AppThemeMode = AppThemeMode.PAPER,
-  typographyPreset: TypographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
   userReduceMotion: Boolean = false,
   sensoryFeedbackController: SensoryFeedbackController = NoOpSensoryFeedbackController,
   content: @Composable () -> Unit,
@@ -36,8 +34,7 @@ fun DipeLibrisTheme(
   val (colorScheme, isDarkEffective) =
     remember(themeMode, isSystemDark) { resolveColorScheme(themeMode, isSystemDark) }
   val brandTokens = remember(isDarkEffective) { resolveBrandTokens(isDarkEffective) }
-  val (typography, typographyExtensions) =
-    remember(typographyPreset) { buildTypographyBundle(typographyPreset) }
+  val (typography, typographyExtensions) = remember { buildClassicEditorialTypographyBundle() }
 
   val context = LocalContext.current
   var systemReduceMotion by remember(context) {
@@ -115,28 +112,4 @@ object DipeTheme {
 
   val sensory: SensoryFeedbackController
     @Composable get() = LocalSensoryFeedback.current
-}
-
-/**
- * Allows wrapping individual book detail sheets in a per-book typographic preset
- * in future phases without altering the surrounding theme.
- */
-@Composable
-fun DipeTypographyScope(
-  presetOverride: TypographyPreset?,
-  content: @Composable () -> Unit,
-) {
-  if (presetOverride == null || LocalDipeTypography.current.preset == presetOverride) {
-    content()
-  } else {
-    val (typography, extensions) = remember(presetOverride) { buildTypographyBundle(presetOverride) }
-    CompositionLocalProvider(LocalDipeTypography provides extensions) {
-      MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme,
-        typography = typography,
-        shapes = MaterialTheme.shapes,
-        content = content,
-      )
-    }
-  }
 }

@@ -48,7 +48,6 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.model.AppThemeMode
-import com.example.core.model.TypographyPreset
 
 /**
  * Larguras de coluna editorial testáveis dentro do laboratório em telas amplas (sem alterar
@@ -64,7 +63,6 @@ enum class LabMeasureSimulation(val label: String, val maxWidthDp: Dp?) {
 @Composable
 fun TypographyLabScreen(
   initialThemeMode: AppThemeMode = AppThemeMode.PAPER,
-  activePreset: TypographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -75,7 +73,6 @@ fun TypographyLabScreen(
   // Usa o sistema real de temas do Dipe Libris isolado nesta tela de validação
   DipeLibrisTheme(
     themeMode = selectedThemeMode,
-    typographyPreset = activePreset,
   ) {
     Surface(
       modifier = modifier.fillMaxSize().testTag("typography_lab_root"),

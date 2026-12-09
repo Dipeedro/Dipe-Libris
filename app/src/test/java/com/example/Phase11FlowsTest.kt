@@ -14,9 +14,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.data.local.preferences.DataStorePreferencesRepository
 import com.example.core.di.DefaultAppContainer
+import java.io.File
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.localization.LocalAppLanguage
@@ -68,7 +74,6 @@ class Phase11FlowsTest {
               author = "Autor $id",
               status = ReadingStatus.READING,
               isFavorite = id == 1L,
-              typographyPresetOverride = null,
               createdAtEpochMillis = id * 1000L,
               updatedAtEpochMillis = id * 1000L,
             ),
@@ -143,7 +148,6 @@ class Phase11FlowsTest {
               author = "Autor $id",
               status = ReadingStatus.UNREAD,
               isFavorite = false,
-              typographyPresetOverride = null,
               createdAtEpochMillis = id * 1000L,
               updatedAtEpochMillis = id * 1000L,
             ),
@@ -210,7 +214,6 @@ class Phase11FlowsTest {
             author = "Aluísio Azevedo",
             status = ReadingStatus.FINISHED,
             isFavorite = false,
-            typographyPresetOverride = null,
             createdAtEpochMillis = 1000L,
             updatedAtEpochMillis = 1000L,
           ),
@@ -279,7 +282,6 @@ class Phase11FlowsTest {
             author = "Euclides da Cunha",
             status = ReadingStatus.READING,
             isFavorite = false,
-            typographyPresetOverride = null,
             createdAtEpochMillis = 5_000L,
             updatedAtEpochMillis = 5_000L,
           ),
@@ -333,7 +335,6 @@ class Phase11FlowsTest {
             author = "Machado de Assis",
             status = ReadingStatus.READING,
             isFavorite = true,
-            typographyPresetOverride = null,
             createdAtEpochMillis = 20_000L,
             updatedAtEpochMillis = 20_000L,
           ),
@@ -380,7 +381,6 @@ class Phase11FlowsTest {
             widthClass = WindowWidthClass.COMPACT,
             onSelectLanguage = { language = it },
             onSelectTheme = {},
-            onSelectTypography = {},
             onSelectDefaultLibraryView = {},
             onToggleReduceMotion = {},
             onNavigateBack = {},
@@ -416,6 +416,39 @@ class Phase11FlowsTest {
     prefsRepo.setDefaultLibraryViewMode(LibraryViewMode.GRID)
     prefsRepo.setReduceMotion(false)
     prefsRepo.setReaderIdentity("", "")
+  }
+
+  @Test
+  fun legacyTypographyPresetKeyInDataStoreIsIgnoredSafelyWithoutAffectingOtherPreferences() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val tempFile = File(context.cacheDir, "legacy_prefs_${System.nanoTime()}.preferences_pb")
+    val legacyStore =
+      PreferenceDataStoreFactory.create(
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()),
+        produceFile = { tempFile },
+      )
+    val legacyTypographyKey = stringPreferencesKey("typography_preset")
+    legacyStore.edit { prefs ->
+      prefs[legacyTypographyKey] = "LITERARY_PRESS"
+      prefs[stringPreferencesKey("theme_mode")] = AppThemeMode.SEPIA.name
+      prefs[stringPreferencesKey("default_library_view")] = LibraryViewMode.LIST.name
+      prefs[booleanPreferencesKey("reduce_motion")] = true
+      prefs[longPreferencesKey("home_featured_book_id")] = 42L
+      prefs[stringPreferencesKey("reader_name")] = "Clara"
+    }
+
+    val repo = DataStorePreferencesRepository(legacyStore)
+    val firstRead = repo.preferences.first()
+    assertEquals(AppThemeMode.SEPIA, firstRead.themeMode)
+    assertEquals(LibraryViewMode.LIST, firstRead.defaultLibraryViewMode)
+    assertTrue(firstRead.reduceMotion)
+    assertEquals(42L, firstRead.featuredBookId)
+    assertEquals("Clara", firstRead.readerName)
+
+    legacyStore.edit { prefs -> prefs[legacyTypographyKey] = "MODERN_ARCHIVE" }
+    val secondRead = repo.preferences.first()
+    assertEquals(AppThemeMode.SEPIA, secondRead.themeMode)
+    assertEquals(42L, secondRead.featuredBookId)
   }
 
   @Test

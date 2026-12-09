@@ -50,7 +50,6 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
 import com.example.core.model.SourceQueryStatus
-import com.example.core.model.TypographyPreset
 import com.example.feature.library.BookSearchScreen
 import com.example.feature.library.BookSearchUiState
 import com.example.feature.library.BookSearchViewModel
@@ -384,7 +383,6 @@ class SearchStabilityAndCoverFixTest {
           override val preferences: Flow<UserPreferences> = flowState
           override suspend fun setLanguage(language: AppLanguage) {}
           override suspend fun setThemeMode(themeMode: AppThemeMode) {}
-          override suspend fun setTypographyPreset(preset: TypographyPreset) {}
           override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {}
           override suspend fun setReduceMotion(reduceMotion: Boolean) {}
           override suspend fun setReaderIdentity(name: String, bio: String) {}
@@ -520,7 +518,6 @@ class SearchStabilityAndCoverFixTest {
         override val preferences: Flow<UserPreferences> = flowState
         override suspend fun setLanguage(language: AppLanguage) {}
         override suspend fun setThemeMode(themeMode: AppThemeMode) {}
-        override suspend fun setTypographyPreset(preset: TypographyPreset) {}
         override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {}
         override suspend fun setReduceMotion(reduceMotion: Boolean) {}
         override suspend fun setReaderIdentity(name: String, bio: String) {}

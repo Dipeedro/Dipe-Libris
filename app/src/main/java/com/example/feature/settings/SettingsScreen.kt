@@ -53,15 +53,12 @@ import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.PaperColorScheme
 import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.bodyFontFamilyFor
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.designsystem.components.EditorialSurfaceCard
-import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
-import com.example.core.model.TypographyPreset
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 
@@ -72,7 +69,6 @@ fun SettingsScreen(
   widthClass: WindowWidthClass,
   onSelectLanguage: (AppLanguage) -> Unit,
   onSelectTheme: (AppThemeMode) -> Unit,
-  onSelectTypography: (TypographyPreset) -> Unit,
   onSelectDefaultLibraryView: (LibraryViewMode) -> Unit,
   onToggleReduceMotion: (Boolean) -> Unit,
   onNavigateBack: () -> Unit,
@@ -213,108 +209,6 @@ fun SettingsScreen(
                     Modifier.weight(1f)
                       .testTag("settings_theme_${mode.name.lowercase()}"),
                 )
-              }
-            }
-          }
-        }
-      }
-
-      // Typography Preset Selection with live display + body specimen cards
-      item(key = "settings_typography", contentType = "typography_section") {
-        Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.md)) {
-          EditorialSectionHeader(title = stringResource(R.string.settings_section_typography))
-          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
-            TypographyPreset.entries.forEach { preset ->
-              val selected = preferences.typographyPreset == preset
-              val (titleRes, descRes) =
-                when (preset) {
-                  TypographyPreset.CLASSIC_EDITORIAL ->
-                    R.string.settings_typo_classic to R.string.settings_typo_classic_desc
-                  TypographyPreset.LITERARY_PRESS ->
-                    R.string.settings_typo_literary to R.string.settings_typo_literary_desc
-                  TypographyPreset.MODERN_ARCHIVE ->
-                    R.string.settings_typo_modern to R.string.settings_typo_modern_desc
-                }
-              Surface(
-                onClick = {
-                  if (!selected) sensory(SensoryEvent.FilterChipToggled)
-                  onSelectTypography(preset)
-                },
-                shape = MaterialTheme.shapes.large,
-                color =
-                  if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                  else MaterialTheme.colorScheme.surfaceContainerLowest,
-                border =
-                  if (selected) BorderStroke(1.25.dp, MaterialTheme.colorScheme.secondary)
-                  else null,
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .testTag("settings_typography_${preset.name.lowercase()}"),
-              ) {
-                Column(
-                  modifier = Modifier.padding(DipeSpacing.md),
-                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Column(
-                      modifier = Modifier.weight(1f),
-                      verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                      Text(
-                        text = stringResource(titleRes),
-                        style = DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
-                        color =
-                          if (selected) MaterialTheme.colorScheme.secondary
-                          else MaterialTheme.colorScheme.onSurface,
-                      )
-                      Text(
-                        text = stringResource(descRes),
-                        style = LocalDipeTypography.current.monoMetadata,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    }
-                    if (selected) {
-                      Box(
-                        modifier =
-                          Modifier.size(28.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondary),
-                        contentAlignment = Alignment.Center,
-                      ) {
-                        Icon(
-                          imageVector = Icons.Outlined.Check,
-                          contentDescription = null,
-                          tint = MaterialTheme.colorScheme.onSecondary,
-                          modifier = Modifier.size(16.dp),
-                        )
-                      }
-                    }
-                  }
-
-                  Spacer(modifier = Modifier.height(DipeSpacing.xxs))
-
-                  // Live multi-line specimen in the actual preset fonts
-                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                      text = stringResource(R.string.settings_typo_specimen_title),
-                      fontFamily = displayFontFamilyFor(preset),
-                      fontSize = 18.sp,
-                      lineHeight = 23.sp,
-                      color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                      text = stringResource(R.string.settings_typo_specimen_body),
-                      fontFamily = bodyFontFamilyFor(preset),
-                      fontSize = 13.sp,
-                      lineHeight = 18.sp,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                }
               }
             }
           }

@@ -29,7 +29,6 @@ import com.example.core.localization.LocalAppLanguage
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
-import com.example.core.model.TypographyPreset
 import com.example.feature.library.LibraryFilterPill
 import com.example.feature.library.QuickProgressSheet
 import com.example.feature.settings.SettingsScreen
@@ -68,10 +67,6 @@ private class TestSensoryPreferencesRepository(
 
   override suspend fun setThemeMode(themeMode: AppThemeMode) {
     state.update { it.copy(themeMode = themeMode) }
-  }
-
-  override suspend fun setTypographyPreset(preset: TypographyPreset) {
-    state.update { it.copy(typographyPreset = preset) }
   }
 
   override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {
@@ -423,7 +418,6 @@ class SensoryIdentityTest {
             widthClass = WindowWidthClass.COMPACT,
             onSelectLanguage = {},
             onSelectTheme = {},
-            onSelectTypography = {},
             onSelectDefaultLibraryView = {},
             onToggleReduceMotion = {},
             onToggleSoundEffects = { prefs = prefs.copy(soundEffectsEnabled = it) },

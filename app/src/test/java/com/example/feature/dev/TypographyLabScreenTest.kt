@@ -19,24 +19,18 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.BuildConfig
 import com.example.core.data.local.preferences.UserPreferences
-import com.example.core.designsystem.CormorantGaramondFontFamily
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.InkColorScheme
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.LibronFontFamily
-import com.example.core.designsystem.LoraFontFamily
 import com.example.core.designsystem.PaperColorScheme
 import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.bodyFontFamilyFor
-import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
-import com.example.core.model.TypographyPreset
 import com.example.feature.settings.SettingsScreen
 import com.example.navigation.TopLevelDestination
 import com.example.navigation.TypographyLabRoute
@@ -285,35 +279,28 @@ class TypographyLabScreenTest {
   }
 
   @Test
-  fun debugSettingsEntryAndTypographyPresetsRemainIsolated() {
+  fun debugSettingsEntryRemainsIsolatedAndClassicEditorialIsSingleIdentity() {
     assertFalse(TopLevelDestination.entries.any { it.route == TypographyLabRoute })
-    assertEquals(LibronFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
-    assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
-    assertEquals(CormorantGaramondFontFamily, displayFontFamilyFor(TypographyPreset.LITERARY_PRESS))
-    assertEquals(LoraFontFamily, bodyFontFamilyFor(TypographyPreset.LITERARY_PRESS))
-    assertEquals(LoraFontFamily, displayFontFamilyFor(TypographyPreset.MODERN_ARCHIVE))
-    assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.MODERN_ARCHIVE))
 
     var labOpened = false
-    var overrideDisplayFamily: Any? = null
-    var overrideLibronFamily: Any? = null
+    var activeDisplayFamily: Any? = null
+    var activeBodyFamily: Any? = null
+    var activeLibronFamily: Any? = null
     val localized = ptContext()
     composeTestRule.setContent {
       androidx.compose.runtime.CompositionLocalProvider(
         LocalContext provides localized,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
       ) {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL) {
-          DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
-            overrideDisplayFamily = DipeTheme.typography.displayFontFamily
-            overrideLibronFamily = DipeTheme.typography.editorial.workTitle.fontFamily
-          }
+        DipeLibrisTheme {
+          activeDisplayFamily = DipeTheme.typography.displayFontFamily
+          activeBodyFamily = DipeTheme.typography.bodyFontFamily
+          activeLibronFamily = DipeTheme.typography.editorial.workTitle.fontFamily
           SettingsScreen(
             preferences = UserPreferences(language = AppLanguage.PORTUGUESE_BR),
             widthClass = WindowWidthClass.COMPACT,
             onSelectLanguage = {},
             onSelectTheme = {},
-            onSelectTypography = {},
             onSelectDefaultLibraryView = {},
             onToggleReduceMotion = {},
             onNavigateBack = {},
@@ -323,8 +310,9 @@ class TypographyLabScreenTest {
       }
     }
 
-    assertEquals(CormorantGaramondFontFamily, overrideDisplayFamily)
-    assertEquals(LibronFontFamily, overrideLibronFamily)
+    assertEquals(LibronFontFamily, activeDisplayFamily)
+    assertEquals(InterFontFamily, activeBodyFamily)
+    assertEquals(LibronFontFamily, activeLibronFamily)
 
     if (BuildConfig.DEBUG) {
       composeTestRule

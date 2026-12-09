@@ -548,7 +548,6 @@ fun DipeNavigationShell(
               if (showNewDiarySheet && loadedBook != null) {
                 NewDiaryEntrySheet(
                   bookTitle = loadedBook.title,
-                  presetOverride = loadedBook.typographyPresetOverride,
                   onDismiss = { showNewDiarySheet = false },
                   onSave = { content ->
                     diaryViewModel.addEntry(content = content) {
@@ -590,7 +589,6 @@ fun DipeNavigationShell(
                 widthClass = widthClass,
                 onSelectLanguage = settingsViewModel::setLanguage,
                 onSelectTheme = settingsViewModel::setThemeMode,
-                onSelectTypography = settingsViewModel::setTypographyPreset,
                 onSelectDefaultLibraryView = settingsViewModel::setDefaultLibraryViewMode,
                 onToggleReduceMotion = settingsViewModel::setReduceMotion,
                 onToggleSoundEffects = settingsViewModel::setSoundEffectsEnabled,
@@ -614,7 +612,6 @@ fun DipeNavigationShell(
                 initialPrefs?.let { prefs ->
                   TypographyLabScreen(
                     initialThemeMode = prefs.themeMode,
-                    activePreset = prefs.typographyPreset,
                     onNavigateBack = { navController.popBackStack() },
                   )
                 }

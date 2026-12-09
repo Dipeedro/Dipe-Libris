@@ -18,7 +18,6 @@ import com.example.core.model.MetadataSuggestionScope
 import com.example.core.model.MetadataSuggestionStatus
 import com.example.core.model.ReadingStatus
 import com.example.core.model.ShelfType
-import com.example.core.model.TypographyPreset
 
 @Entity(
   tableName = "genres",
@@ -67,7 +66,6 @@ data class WorkEntity(
   @ColumnInfo(defaultValue = "0") val userEditedMask: Long = 0L,
   val status: ReadingStatus = ReadingStatus.UNREAD,
   val isFavorite: Boolean = false,
-  val typographyPresetOverride: TypographyPreset? = null,
   val createdAtEpochMillis: Long = System.currentTimeMillis(),
   val updatedAtEpochMillis: Long = System.currentTimeMillis(),
 )
@@ -431,12 +429,6 @@ class DipeConverters {
   @TypeConverter fun fromReadingStatus(value: ReadingStatus): String = value.name
 
   @TypeConverter fun toReadingStatus(value: String): ReadingStatus = ReadingStatus.fromName(value)
-
-  @TypeConverter fun fromTypographyPreset(value: TypographyPreset?): String? = value?.name
-
-  @TypeConverter
-  fun toTypographyPreset(value: String?): TypographyPreset? =
-    value?.let { TypographyPreset.fromName(it) }
 
   @TypeConverter fun fromCopyMediaType(value: CopyMediaType): String = value.name
 

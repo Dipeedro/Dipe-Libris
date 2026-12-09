@@ -118,7 +118,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.BookSpineTile
@@ -765,7 +764,6 @@ fun LibraryScreen(
   }
 
   statusDialogBook?.let { target ->
-    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
       AlertDialog(
         onDismissRequest = { statusDialogBook = null },
         shape = MaterialTheme.shapes.large,
@@ -835,11 +833,9 @@ fun LibraryScreen(
         },
         modifier = Modifier.testTag("library_status_dialog"),
       )
-    }
   }
 
   deleteConfirmBook?.let { target ->
-    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
       AlertDialog(
         onDismissRequest = { deleteConfirmBook = null },
         shape = MaterialTheme.shapes.large,
@@ -891,7 +887,6 @@ fun LibraryScreen(
         },
         modifier = Modifier.testTag("library_delete_confirm_dialog"),
       )
-    }
   }
 }
 

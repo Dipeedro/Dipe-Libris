@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.DipeEditorialIllustration
@@ -280,7 +279,6 @@ fun HomeScreen(
   }
 
   progressSheetBook?.let { target ->
-    DipeTypographyScope(presetOverride = target.typographyPresetOverride) {
       QuickProgressSheet(
         bookTitle = target.title,
         initialPage = target.activeCurrentPage ?: target.primaryCopy?.currentPage ?: 0,
@@ -310,7 +308,6 @@ fun HomeScreen(
           progressSheetBook = null
         },
       )
-    }
   }
 }
 

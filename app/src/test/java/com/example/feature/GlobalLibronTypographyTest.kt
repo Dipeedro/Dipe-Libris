@@ -36,13 +36,10 @@ import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.InterFontFamily
 import com.example.core.designsystem.JetBrainsMonoFontFamily
 import com.example.core.designsystem.LibronFontFamily
-import com.example.core.designsystem.LoraFontFamily
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.bodyFontFamilyFor
 import com.example.core.designsystem.components.BookBackCoverSurface
 import com.example.core.designsystem.components.BookCoverAnalyzer
 import com.example.core.designsystem.components.resolveBackArtworkRenderPalette
-import com.example.core.designsystem.displayFontFamilyFor
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
@@ -58,7 +55,6 @@ import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.ReadingStatus
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
-import com.example.core.model.TypographyPreset
 import com.example.core.model.Work
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryUiState
@@ -117,8 +113,7 @@ class GlobalLibronTypographyTest {
     resolvedTextLayout().layoutInput.style
 
   @Test
-  fun bookDetailHeroAndActionsResolveLibronEditorialHierarchyAndInterControlsAcrossPresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun bookDetailHeroAndActionsResolveLibronEditorialHierarchyAndInterControls() {
     val work =
       Work(
         id = 42L,
@@ -148,7 +143,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           BookDetailScreen(
             uiState = BookDetailUiState.Loaded(detail = aggregate, diaryNotes = emptyList()),
             widthClass = WindowWidthClass.COMPACT,
@@ -165,44 +160,35 @@ class GlobalLibronTypographyTest {
     val context = ptContext()
     val addEditionLabel = context.getString(R.string.book_detail_add_edition)
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    val titleNodes =
+      composeTestRule.onAllNodesWithText("A Paixão Segundo G.H.", useUnmergedTree = true)
+    val titleStyle =
+      titleNodes.fetchSemanticsNodes()
+        .mapIndexed { idx, _ -> titleNodes[idx].resolvedStyle() }
+        .first { it.fontSize == 34.sp }
+    assertEquals(LibronFontFamily, titleStyle.fontFamily)
+    assertEquals(FontWeight.Normal, titleStyle.fontWeight)
 
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val isClassic = preset == TypographyPreset.CLASSIC_EDITORIAL
+    val subtitleStyle =
+      composeTestRule.onNodeWithText("Edição crítica anotada", useUnmergedTree = true).resolvedStyle()
+    assertEquals(LibronFontFamily, subtitleStyle.fontFamily)
+    assertEquals(FontWeight.Normal, subtitleStyle.fontWeight)
+    assertEquals(FontStyle.Italic, subtitleStyle.fontStyle)
 
-      val titleNodes =
-        composeTestRule.onAllNodesWithText("A Paixão Segundo G.H.", useUnmergedTree = true)
-      val titleStyle =
-        titleNodes.fetchSemanticsNodes()
-          .mapIndexed { idx, _ -> titleNodes[idx].resolvedStyle() }
-          .first { it.fontSize == 34.sp }
-      assertEquals(expectedDisplay, titleStyle.fontFamily)
-      assertEquals(FontWeight.Normal, titleStyle.fontWeight)
+    val authorStyle =
+      composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedStyle()
+    assertEquals(LibronFontFamily, authorStyle.fontFamily)
+    assertEquals(FontWeight.Normal, authorStyle.fontWeight)
+    assertEquals(FontStyle.Italic, authorStyle.fontStyle)
 
-      val subtitleStyle =
-        composeTestRule.onNodeWithText("Edição crítica anotada", useUnmergedTree = true).resolvedStyle()
-      assertEquals(expectedDisplay, subtitleStyle.fontFamily)
-      assertEquals(FontWeight.Normal, subtitleStyle.fontWeight)
-      assertEquals(FontStyle.Italic, subtitleStyle.fontStyle)
-
-      val authorStyle =
-        composeTestRule.onNodeWithText("Clarice Lispector", useUnmergedTree = true).resolvedStyle()
-      assertEquals(expectedDisplay, authorStyle.fontFamily)
-      assertEquals(if (isClassic) FontWeight.Normal else FontWeight.Medium, authorStyle.fontWeight)
-      assertEquals(if (isClassic) FontStyle.Italic else FontStyle.Normal, authorStyle.fontStyle)
-
-      val addEditionStyle =
-        composeTestRule.onNodeWithText(addEditionLabel, useUnmergedTree = true).resolvedStyle()
-      assertEquals(InterFontFamily, addEditionStyle.fontFamily)
-      assertEquals(FontWeight.Medium, addEditionStyle.fontWeight)
-    }
+    val addEditionStyle =
+      composeTestRule.onNodeWithText(addEditionLabel, useUnmergedTree = true).resolvedStyle()
+    assertEquals(InterFontFamily, addEditionStyle.fontFamily)
+    assertEquals(FontWeight.Medium, addEditionStyle.fontWeight)
   }
 
   @Test
-  fun searchCardsResolveLibronTitlesAndItalicAuthorsWithInterMetadataAcrossPresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun searchCardsResolveLibronTitlesAndItalicAuthorsWithInterMetadata() {
     val localBook =
       CatalogBook(
         work = Work(id = 1L, title = "Vidas Secas", author = "Graciliano Ramos", status = ReadingStatus.FINISHED),
@@ -226,7 +212,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           Column {
             SearchLocalMatchCard(
               book = localBook,
@@ -248,44 +234,35 @@ class GlobalLibronTypographyTest {
 
     val badgeLabel = ptContext().getString(R.string.search_work_in_library_badge)
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    val localTitleStyle =
+      composeTestRule.onNodeWithText("Vidas Secas", useUnmergedTree = true).resolvedStyle()
+    assertEquals(LibronFontFamily, localTitleStyle.fontFamily)
+    assertEquals(FontWeight.Normal, localTitleStyle.fontWeight)
 
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val isClassic = preset == TypographyPreset.CLASSIC_EDITORIAL
+    val groupTitleNodes = composeTestRule.onAllNodesWithText("São Bernardo", useUnmergedTree = true)
+    val groupTitleStyle =
+      groupTitleNodes.fetchSemanticsNodes()
+        .mapIndexed { idx, _ -> groupTitleNodes[idx].resolvedStyle() }
+        .first { it.fontSize == 17.sp }
+    assertEquals(LibronFontFamily, groupTitleStyle.fontFamily)
+    assertEquals(FontWeight.Normal, groupTitleStyle.fontWeight)
 
-      val localTitleStyle =
-        composeTestRule.onNodeWithText("Vidas Secas", useUnmergedTree = true).resolvedStyle()
-      assertEquals(expectedDisplay, localTitleStyle.fontFamily)
-      assertEquals(FontWeight.Normal, localTitleStyle.fontWeight)
-
-      val groupTitleNodes = composeTestRule.onAllNodesWithText("São Bernardo", useUnmergedTree = true)
-      val groupTitleStyle =
-        groupTitleNodes.fetchSemanticsNodes()
-          .mapIndexed { idx, _ -> groupTitleNodes[idx].resolvedStyle() }
-          .first { it.fontSize == 17.sp }
-      assertEquals(expectedDisplay, groupTitleStyle.fontFamily)
-      assertEquals(FontWeight.Normal, groupTitleStyle.fontWeight)
-
-      val authorNodes = composeTestRule.onAllNodesWithText("Graciliano Ramos", useUnmergedTree = true)
-      val authorCount = authorNodes.fetchSemanticsNodes().size
-      assertTrue(authorCount >= 2)
-      for (idx in 0 until authorCount) {
-        val style = authorNodes[idx].resolvedStyle()
-        assertEquals(expectedDisplay, style.fontFamily)
-        assertEquals(if (isClassic) FontWeight.Normal else FontWeight.Medium, style.fontWeight)
-        assertEquals(if (isClassic) FontStyle.Italic else FontStyle.Normal, style.fontStyle)
-      }
-
-      val badgeStyle = composeTestRule.onNodeWithText(badgeLabel, useUnmergedTree = true).resolvedStyle()
-      assertEquals(InterFontFamily, badgeStyle.fontFamily)
+    val authorNodes = composeTestRule.onAllNodesWithText("Graciliano Ramos", useUnmergedTree = true)
+    val authorCount = authorNodes.fetchSemanticsNodes().size
+    assertTrue(authorCount >= 2)
+    for (idx in 0 until authorCount) {
+      val style = authorNodes[idx].resolvedStyle()
+      assertEquals(LibronFontFamily, style.fontFamily)
+      assertEquals(FontWeight.Normal, style.fontWeight)
+      assertEquals(FontStyle.Italic, style.fontStyle)
     }
+
+    val badgeStyle = composeTestRule.onNodeWithText(badgeLabel, useUnmergedTree = true).resolvedStyle()
+    assertEquals(InterFontFamily, badgeStyle.fontFamily)
   }
 
   @Test
-  fun statisticsScreenResolvesLibronMetricHeroNumbersAndInterDetailsAcrossAllPresets() {
-    var activePreset by mutableStateOf(TypographyPreset.CLASSIC_EDITORIAL)
+  fun statisticsScreenResolvesLibronMetricHeroNumbersAndInterDetails() {
     val snapshot =
       ArchiveSnapshot(
         totalWorks = 12,
@@ -304,7 +281,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = activePreset, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           StatisticsScreen(
             snapshot = snapshot,
             widthClass = WindowWidthClass.COMPACT,
@@ -317,33 +294,26 @@ class GlobalLibronTypographyTest {
     val statsMasthead = context.getString(R.string.nav_statistics)
     val completionDetail = context.getString(R.string.statistics_completion_detail, "6", "12")
 
-    TypographyPreset.entries.forEach { preset ->
-      activePreset = preset
-      composeTestRule.waitForIdle()
+    assertEquals(
+      LibronFontFamily,
+      composeTestRule.onNodeWithText(statsMasthead).resolvedStyle().fontFamily,
+    )
 
-      val expectedDisplay = displayFontFamilyFor(preset)
+    val pctNodes = composeTestRule.onAllNodesWithText("50%")
+    val pctStyles = pctNodes.fetchSemanticsNodes().mapIndexed { idx, _ -> pctNodes[idx].resolvedStyle() }
+    val heroPctStyle = pctStyles.first { it.fontSize == 38.sp }
+    assertEquals(LibronFontFamily, heroPctStyle.fontFamily)
+    assertEquals(FontWeight.Normal, heroPctStyle.fontWeight)
+    assertEquals("tnum", heroPctStyle.fontFeatureSettings)
 
-      assertEquals(
-        expectedDisplay,
-        composeTestRule.onNodeWithText(statsMasthead).resolvedStyle().fontFamily,
-      )
+    val rowPctStyle = pctStyles.first { it.fontSize == 12.5.sp }
+    assertEquals(JetBrainsMonoFontFamily, rowPctStyle.fontFamily)
+    assertEquals("tnum", rowPctStyle.fontFeatureSettings)
 
-      val pctNodes = composeTestRule.onAllNodesWithText("50%")
-      val pctStyles = pctNodes.fetchSemanticsNodes().mapIndexed { idx, _ -> pctNodes[idx].resolvedStyle() }
-      val heroPctStyle = pctStyles.first { it.fontSize == 38.sp }
-      assertEquals(expectedDisplay, heroPctStyle.fontFamily)
-      assertEquals(FontWeight.Normal, heroPctStyle.fontWeight)
-      assertEquals("tnum", heroPctStyle.fontFeatureSettings)
-
-      val rowPctStyle = pctStyles.first { it.fontSize == 12.5.sp }
-      assertEquals(JetBrainsMonoFontFamily, rowPctStyle.fontFamily)
-      assertEquals("tnum", rowPctStyle.fontFeatureSettings)
-
-      assertEquals(
-        InterFontFamily,
-        composeTestRule.onNodeWithText(completionDetail).resolvedStyle().fontFamily,
-      )
-    }
+    assertEquals(
+      InterFontFamily,
+      composeTestRule.onNodeWithText(completionDetail).resolvedStyle().fontFamily,
+    )
   }
 
   @Test
@@ -364,7 +334,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           ProfileScreen(
             uiState =
               ProfileUiState(
@@ -404,16 +374,15 @@ class GlobalLibronTypographyTest {
   }
 
   @Test
-  fun settingsScreenDisplaysLibronClassicDescriptionAndInterControls() {
+  fun settingsScreenOmitsTypographyPresetSelectorAndUsesClassicEditorialTypography() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           SettingsScreen(
             preferences = UserPreferences(language = AppLanguage.PORTUGUESE_BR),
             widthClass = WindowWidthClass.COMPACT,
             onSelectLanguage = {},
             onSelectTheme = {},
-            onSelectTypography = {},
             onSelectDefaultLibraryView = {},
             onToggleReduceMotion = {},
             onNavigateBack = {},
@@ -424,14 +393,15 @@ class GlobalLibronTypographyTest {
 
     val context = ptContext()
     val settingsTitle = context.getString(R.string.settings_title)
-    val classicDesc = context.getString(R.string.settings_typo_classic_desc)
-    val classicTitle = context.getString(R.string.settings_typo_classic)
+    val themeSection = context.getString(R.string.settings_section_theme).uppercase()
+    val generalSection = context.getString(R.string.settings_section_general).uppercase()
 
-    assertTrue(classicDesc.contains("Libron"))
     assertEquals(LibronFontFamily, composeTestRule.onNodeWithText(settingsTitle).resolvedStyle().fontFamily)
-    composeTestRule.onNodeWithText(classicDesc).performScrollTo().assertIsDisplayed()
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(classicTitle).resolvedStyle().fontFamily)
-    assertEquals(InterFontFamily, composeTestRule.onNodeWithText(classicDesc).resolvedStyle().fontFamily)
+    assertEquals(JetBrainsMonoFontFamily, composeTestRule.onNodeWithText(themeSection).resolvedStyle().fontFamily)
+    composeTestRule.onNodeWithText(generalSection).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Tipografia", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Imprensa Literária", substring = true, ignoreCase = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Moderno", substring = true, ignoreCase = true).assertDoesNotExist()
   }
 
   @Test
@@ -452,7 +422,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           DiaryScreen(
             uiState =
               DiaryUiState.Loaded(
@@ -484,7 +454,7 @@ class GlobalLibronTypographyTest {
   fun editProfileSheetUsesLibronTitleAndInterFormFields() {
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL, userReduceMotion = true) {
+        DipeLibrisTheme(userReduceMotion = true) {
           EditProfileSheet(
             initialName = "Helena",
             initialBio = "Leitora",
@@ -521,7 +491,7 @@ class GlobalLibronTypographyTest {
 
     composeTestRule.setContent {
       PtLocalizedScope {
-        DipeLibrisTheme(themeMode = activeTheme, typographyPreset = TypographyPreset.CLASSIC_EDITORIAL) {
+        DipeLibrisTheme(themeMode = activeTheme) {
           BookBackCoverSurface(
             analysis = analysis,
             renderPalette = renderPalette,

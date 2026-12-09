@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.res.ResourcesCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
-import com.example.core.model.TypographyPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -89,18 +88,16 @@ class AlloFontIntegrationTest {
   }
 
   @Test
-  fun existingTypographyPresetsRemainUnchangedAndDoNotUseAlloYet() {
-    TypographyPreset.entries.forEach { preset ->
-      val (mat, ext) = buildTypographyBundle(preset)
-      assertNotEquals(AlloFontFamily, ext.displayFontFamily)
-      assertNotEquals(AlloFontFamily, ext.bodyFontFamily)
-      assertNotEquals(AlloFontFamily, mat.displayLarge.fontFamily)
-      assertNotEquals(AlloFontFamily, mat.bodyLarge.fontFamily)
-      assertNotEquals(AlloFontFamily, ext.uiBody.fontFamily)
-      assertNotEquals(AlloFontFamily, ext.navBarLabel.fontFamily)
-      assertNotEquals(AlloFontFamily, ext.editorial.workTitle.fontFamily)
-    }
-    assertEquals(LibronFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
-    assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
+  fun classicEditorialTypographyRemainsUnchangedAndDoesNotUseAlloYet() {
+    val (mat, ext) = buildClassicEditorialTypographyBundle()
+    assertNotEquals(AlloFontFamily, ext.displayFontFamily)
+    assertNotEquals(AlloFontFamily, ext.bodyFontFamily)
+    assertNotEquals(AlloFontFamily, mat.displayLarge.fontFamily)
+    assertNotEquals(AlloFontFamily, mat.bodyLarge.fontFamily)
+    assertNotEquals(AlloFontFamily, ext.uiBody.fontFamily)
+    assertNotEquals(AlloFontFamily, ext.navBarLabel.fontFamily)
+    assertNotEquals(AlloFontFamily, ext.editorial.workTitle.fontFamily)
+    assertEquals(LibronFontFamily, ext.displayFontFamily)
+    assertEquals(InterFontFamily, ext.bodyFontFamily)
   }
 }

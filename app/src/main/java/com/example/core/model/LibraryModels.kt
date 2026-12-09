@@ -47,7 +47,6 @@ data class Work(
   val userEditedMask: Long = 0L,
   val status: ReadingStatus = ReadingStatus.UNREAD,
   val isFavorite: Boolean = false,
-  val typographyPresetOverride: TypographyPreset? = null,
   val createdAtEpochMillis: Long = System.currentTimeMillis(),
   val updatedAtEpochMillis: Long = System.currentTimeMillis(),
 )
@@ -200,7 +199,6 @@ data class CatalogBook(
   val totalPages: Int? get() = activeTotalPages ?: primaryEdition?.totalPages
   val publicationYear: Int? get() = primaryEdition?.publicationYear
   val editionNote: String? get() = primaryEdition?.publisherOrNote
-  val typographyPresetOverride: TypographyPreset? get() = work.typographyPresetOverride
 }
 
 @Immutable

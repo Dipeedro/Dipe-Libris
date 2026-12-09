@@ -16,7 +16,6 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
 import com.example.core.model.AppThemeMode
-import com.example.core.model.TypographyPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -88,64 +87,51 @@ class LibronTypographyIntegrationTest {
   }
 
   @Test
-  fun typographyPresetsUseLibronForClassicEditorialWhileKeepingEditorialStylesIsolated() {
-    assertEquals(LibronFontFamily, displayFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
-    assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.CLASSIC_EDITORIAL))
+  fun classicEditorialUsesLibronAndInterWithIsolatedEditorialStyles() {
+    val (materialTypography, extensions) = buildClassicEditorialTypographyBundle()
+    assertEquals(LibronFontFamily, extensions.displayFontFamily)
+    assertEquals(InterFontFamily, extensions.bodyFontFamily)
+    assertEquals(LibronFontFamily, materialTypography.displayLarge.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.bodyLarge.fontFamily)
 
-    assertEquals(CormorantGaramondFontFamily, displayFontFamilyFor(TypographyPreset.LITERARY_PRESS))
-    assertEquals(LoraFontFamily, bodyFontFamilyFor(TypographyPreset.LITERARY_PRESS))
+    assertSame(DefaultEditorialReadingStyles, extensions.editorial)
+    assertEquals(LibronFontFamily, extensions.editorial.workTitle.fontFamily)
+    assertEquals(FontWeight.Normal, extensions.editorial.workTitle.fontWeight)
+    assertEquals(FontStyle.Normal, extensions.editorial.workTitle.fontStyle)
 
-    assertEquals(LoraFontFamily, displayFontFamilyFor(TypographyPreset.MODERN_ARCHIVE))
-    assertEquals(InterFontFamily, bodyFontFamilyFor(TypographyPreset.MODERN_ARCHIVE))
+    assertEquals(LibronFontFamily, extensions.editorial.workSubtitle.fontFamily)
+    assertEquals(FontStyle.Italic, extensions.editorial.workSubtitle.fontStyle)
 
-    TypographyPreset.entries.forEach { preset ->
-      val (materialTypography, extensions) = buildTypographyBundle(preset)
-      assertEquals(displayFontFamilyFor(preset), extensions.displayFontFamily)
-      assertEquals(bodyFontFamilyFor(preset), extensions.bodyFontFamily)
-      assertEquals(displayFontFamilyFor(preset), materialTypography.displayLarge.fontFamily)
-      assertEquals(bodyFontFamilyFor(preset), materialTypography.bodyLarge.fontFamily)
+    assertEquals(LibronFontFamily, extensions.editorial.sectionHeading.fontFamily)
+    assertEquals(FontWeight.Bold, extensions.editorial.sectionHeading.fontWeight)
 
-      assertSame(DefaultEditorialReadingStyles, extensions.editorial)
-      assertEquals(LibronFontFamily, extensions.editorial.workTitle.fontFamily)
-      assertEquals(FontWeight.Normal, extensions.editorial.workTitle.fontWeight)
-      assertEquals(FontStyle.Normal, extensions.editorial.workTitle.fontStyle)
-
-      assertEquals(LibronFontFamily, extensions.editorial.workSubtitle.fontFamily)
-      assertEquals(FontStyle.Italic, extensions.editorial.workSubtitle.fontStyle)
-
-      assertEquals(LibronFontFamily, extensions.editorial.sectionHeading.fontFamily)
-      assertEquals(FontWeight.Bold, extensions.editorial.sectionHeading.fontWeight)
-
-      assertEquals(LibronFontFamily, extensions.editorial.synopsisBody.fontFamily)
-      assertTrue(
-        extensions.editorial.synopsisBody.lineHeight > extensions.editorial.synopsisBody.fontSize,
-      )
-      assertEquals(LibronFontFamily, extensions.editorial.quoteExcerpt.fontFamily)
-      assertEquals(FontStyle.Italic, extensions.editorial.quoteExcerpt.fontStyle)
-      assertEquals(LibronFontFamily, extensions.editorial.reflectionBody.fontFamily)
-    }
+    assertEquals(LibronFontFamily, extensions.editorial.synopsisBody.fontFamily)
+    assertTrue(
+      extensions.editorial.synopsisBody.lineHeight > extensions.editorial.synopsisBody.fontSize,
+    )
+    assertEquals(LibronFontFamily, extensions.editorial.quoteExcerpt.fontFamily)
+    assertEquals(FontStyle.Italic, extensions.editorial.quoteExcerpt.fontStyle)
+    assertEquals(LibronFontFamily, extensions.editorial.reflectionBody.fontFamily)
   }
 
   @Test
-  fun composeThemeAndTypographyScopeExposeLibronEditorialStylesWithoutAlteringGlobalTheme() {
-    var resolvedPresetDisplayFamily: Any? = null
+  fun composeThemeExposesLibronDisplayAndEditorialStyles() {
+    var resolvedThemeDisplayFamily: Any? = null
     var resolvedEditorialTitleFamily: Any? = null
 
     composeTestRule.setContent {
-      DipeLibrisTheme(typographyPreset = TypographyPreset.CLASSIC_EDITORIAL) {
-        DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
-          resolvedPresetDisplayFamily = MaterialTheme.typography.displayLarge.fontFamily
-          resolvedEditorialTitleFamily = DipeTheme.typography.editorial.workTitle.fontFamily
+      DipeLibrisTheme {
+        resolvedThemeDisplayFamily = MaterialTheme.typography.displayLarge.fontFamily
+        resolvedEditorialTitleFamily = DipeTheme.typography.editorial.workTitle.fontFamily
 
-          Text(
-            text = "Grande Sertão: Veredas — edição comentada",
-            style = DipeTheme.typography.editorial.workTitle,
-          )
-          Text(
-            text = "A travessia poética pelo sertão mineiro, entre coragem e memória.",
-            style = DipeTheme.typography.editorial.synopsisBody,
-          )
-        }
+        Text(
+          text = "Grande Sertão: Veredas — edição comentada",
+          style = DipeTheme.typography.editorial.workTitle,
+        )
+        Text(
+          text = "A travessia poética pelo sertão mineiro, entre coragem e memória.",
+          style = DipeTheme.typography.editorial.synopsisBody,
+        )
       }
     }
 
@@ -153,241 +139,203 @@ class LibronTypographyIntegrationTest {
     composeTestRule
       .onNodeWithText("A travessia poética pelo sertão mineiro, entre coragem e memória.")
       .assertIsDisplayed()
-    assertEquals(CormorantGaramondFontFamily, resolvedPresetDisplayFamily)
+    assertEquals(LibronFontFamily, resolvedThemeDisplayFamily)
     assertEquals(LibronFontFamily, resolvedEditorialTitleFamily)
   }
 
   @Test
-  fun materialTypographyPreservesExistingBehaviorAcrossAllPresets() {
-    TypographyPreset.entries.forEach { preset ->
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val expectedBody = bodyFontFamilyFor(preset)
-      val (materialTypography, _) = buildTypographyBundle(preset)
+  fun materialTypographyPreservesClassicEditorialHierarchyAndTabularSmallLabel() {
+    val (materialTypography, _) = buildClassicEditorialTypographyBundle()
 
-      assertEquals(expectedDisplay, materialTypography.displayLarge.fontFamily)
-      assertEquals(expectedDisplay, materialTypography.displayMedium.fontFamily)
-      assertEquals(expectedDisplay, materialTypography.headlineLarge.fontFamily)
-      assertEquals(expectedDisplay, materialTypography.headlineMedium.fontFamily)
-      assertEquals(expectedDisplay, materialTypography.headlineSmall.fontFamily)
-      assertEquals(expectedDisplay, materialTypography.titleLarge.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.displayLarge.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.displayMedium.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.headlineLarge.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.headlineMedium.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.headlineSmall.fontFamily)
+    assertEquals(LibronFontFamily, materialTypography.titleLarge.fontFamily)
 
-      assertEquals(expectedBody, materialTypography.titleMedium.fontFamily)
-      assertEquals(expectedBody, materialTypography.titleSmall.fontFamily)
-      assertEquals(expectedBody, materialTypography.bodyLarge.fontFamily)
-      assertEquals(expectedBody, materialTypography.bodyMedium.fontFamily)
-      assertEquals(expectedBody, materialTypography.bodySmall.fontFamily)
-      assertEquals(expectedBody, materialTypography.labelLarge.fontFamily)
-      assertEquals(expectedBody, materialTypography.labelMedium.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.titleMedium.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.titleSmall.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.bodyLarge.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.bodyMedium.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.bodySmall.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.labelLarge.fontFamily)
+    assertEquals(InterFontFamily, materialTypography.labelMedium.fontFamily)
 
-      assertEquals(JetBrainsMonoFontFamily, materialTypography.labelSmall.fontFamily)
-      assertEquals("tnum", materialTypography.labelSmall.fontFeatureSettings)
-    }
+    assertEquals(JetBrainsMonoFontFamily, materialTypography.labelSmall.fontFamily)
+    assertEquals("tnum", materialTypography.labelSmall.fontFeatureSettings)
   }
 
   @Test
-  fun semanticUiAndNavigationTokensStayOnInterWithRegisteredWeightsAcrossAllPresets() {
+  fun semanticUiAndNavigationTokensStayOnInterWithRegisteredWeights() {
     val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+    val (_, ext) = buildClassicEditorialTypographyBundle()
+    val uiTokens = listOf(ext.uiTitle, ext.uiBody, ext.uiBodySmall, ext.uiLabel, ext.uiLabelMedium)
 
-    TypographyPreset.entries.forEach { preset ->
-      val (_, ext) = buildTypographyBundle(preset)
-      val uiTokens = listOf(ext.uiTitle, ext.uiBody, ext.uiBodySmall, ext.uiLabel, ext.uiLabelMedium)
-
-      uiTokens.forEach { style ->
-        assertEquals(InterFontFamily, style.fontFamily)
-        assertTrue("Expected registered Inter weight on $style", style.fontWeight in allowedVariableWeights)
-        assertNotEquals(FontWeight.Bold, style.fontWeight)
-        assertTrue("Expected explicit lineHeight on $style", style.lineHeight.isSpecified)
-        assertTrue("Expected lineHeight > fontSize on $style", style.lineHeight > style.fontSize)
-      }
-
-      assertTrue(ext.uiTitle.fontSize > ext.uiBody.fontSize)
-      assertTrue(ext.uiBody.fontSize > ext.uiBodySmall.fontSize)
-      assertTrue(ext.uiLabel.fontSize > ext.uiLabelMedium.fontSize)
-
-      assertEquals(InterFontFamily, ext.navBarLabel.fontFamily)
-      assertEquals(FontWeight.Medium, ext.navBarLabel.fontWeight)
-      assertEquals(12.sp, ext.navBarLabel.fontSize)
-      assertEquals(16.sp, ext.navBarLabel.lineHeight)
-      assertEquals(0.sp, ext.navBarLabel.letterSpacing)
-
-      assertEquals(InterFontFamily, ext.navBarLabelActive.fontFamily)
-      assertEquals(FontWeight.SemiBold, ext.navBarLabelActive.fontWeight)
-      assertEquals(12.sp, ext.navBarLabelActive.fontSize)
-      assertEquals(16.sp, ext.navBarLabelActive.lineHeight)
-      assertEquals(0.sp, ext.navBarLabelActive.letterSpacing)
+    uiTokens.forEach { style ->
+      assertEquals(InterFontFamily, style.fontFamily)
+      assertTrue("Expected registered Inter weight on $style", style.fontWeight in allowedVariableWeights)
+      assertNotEquals(FontWeight.Bold, style.fontWeight)
+      assertTrue("Expected explicit lineHeight on $style", style.lineHeight.isSpecified)
+      assertTrue("Expected lineHeight > fontSize on $style", style.lineHeight > style.fontSize)
     }
+
+    assertTrue(ext.uiTitle.fontSize > ext.uiBody.fontSize)
+    assertTrue(ext.uiBody.fontSize > ext.uiBodySmall.fontSize)
+    assertTrue(ext.uiLabel.fontSize > ext.uiLabelMedium.fontSize)
+
+    assertEquals(InterFontFamily, ext.navBarLabel.fontFamily)
+    assertEquals(FontWeight.Medium, ext.navBarLabel.fontWeight)
+    assertEquals(12.sp, ext.navBarLabel.fontSize)
+    assertEquals(16.sp, ext.navBarLabel.lineHeight)
+    assertEquals(0.sp, ext.navBarLabel.letterSpacing)
+
+    assertEquals(InterFontFamily, ext.navBarLabelActive.fontFamily)
+    assertEquals(FontWeight.SemiBold, ext.navBarLabelActive.fontWeight)
+    assertEquals(12.sp, ext.navBarLabelActive.fontSize)
+    assertEquals(16.sp, ext.navBarLabelActive.lineHeight)
+    assertEquals(0.sp, ext.navBarLabelActive.letterSpacing)
   }
 
   @Test
-  fun bibliographicTokensTrackPresetDisplayFamilyAndCompatibleLibronWeights() {
-    TypographyPreset.entries.forEach { preset ->
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val (_, ext) = buildTypographyBundle(preset)
-      val isClassic = preset == TypographyPreset.CLASSIC_EDITORIAL
+  fun bibliographicTokensUseLibronAndCompatibleClassicEditorialWeights() {
+    val (_, ext) = buildClassicEditorialTypographyBundle()
 
-      listOf(ext.bookListTitle, ext.bookCardTitle, ext.bookCoverTitle, ext.bookSpineTitle).forEach { style ->
-        assertEquals(expectedDisplay, style.fontFamily)
-        assertEquals(FontWeight.Normal, style.fontWeight)
-        assertTrue(style.lineHeight.isSpecified)
-        assertTrue(style.lineHeight > style.fontSize)
-      }
-
-      assertEquals(expectedDisplay, ext.bookAuthor.fontFamily)
-      assertEquals(if (isClassic) FontWeight.Normal else FontWeight.Medium, ext.bookAuthor.fontWeight)
-      assertEquals(if (isClassic) FontStyle.Italic else FontStyle.Normal, ext.bookAuthor.fontStyle)
-      assertTrue(ext.bookAuthor.lineHeight.isSpecified)
-      assertTrue(ext.bookAuthor.lineHeight > ext.bookAuthor.fontSize)
-
-      assertEquals(expectedDisplay, ext.bookCoverMonogram.fontFamily)
-      assertEquals(if (isClassic) FontWeight.Bold else FontWeight.Medium, ext.bookCoverMonogram.fontWeight)
-
-      assertTrue(ext.bookListTitle.fontSize > ext.bookCardTitle.fontSize)
-      assertTrue(ext.bookCardTitle.fontSize > ext.bookAuthor.fontSize)
+    listOf(ext.bookListTitle, ext.bookCardTitle, ext.bookCoverTitle, ext.bookSpineTitle).forEach { style ->
+      assertEquals(LibronFontFamily, style.fontFamily)
+      assertEquals(FontWeight.Normal, style.fontWeight)
+      assertTrue(style.lineHeight.isSpecified)
+      assertTrue(style.lineHeight > style.fontSize)
     }
+
+    assertEquals(LibronFontFamily, ext.bookAuthor.fontFamily)
+    assertEquals(FontWeight.Normal, ext.bookAuthor.fontWeight)
+    assertEquals(FontStyle.Italic, ext.bookAuthor.fontStyle)
+    assertTrue(ext.bookAuthor.lineHeight.isSpecified)
+    assertTrue(ext.bookAuthor.lineHeight > ext.bookAuthor.fontSize)
+
+    assertEquals(LibronFontFamily, ext.bookCoverMonogram.fontFamily)
+    assertEquals(FontWeight.Bold, ext.bookCoverMonogram.fontWeight)
+
+    assertTrue(ext.bookListTitle.fontSize > ext.bookCardTitle.fontSize)
+    assertTrue(ext.bookCardTitle.fontSize > ext.bookAuthor.fontSize)
   }
 
   @Test
-  fun libronTokensNeverUseUnmappedMediumOrSemiBoldWeightsAcrossAllPresets() {
+  fun libronTokensNeverUseUnmappedMediumOrSemiBoldWeightsInClassicEditorial() {
     val allowedLibronWeights = setOf(FontWeight.Normal, FontWeight.Bold)
+    val (mat, ext) = buildClassicEditorialTypographyBundle()
+    val allStyles =
+      listOf(
+        mat.displayLarge,
+        mat.displayMedium,
+        mat.displaySmall,
+        mat.headlineLarge,
+        mat.headlineMedium,
+        mat.headlineSmall,
+        mat.titleLarge,
+        mat.titleMedium,
+        mat.titleSmall,
+        mat.bodyLarge,
+        mat.bodyMedium,
+        mat.bodySmall,
+        mat.labelLarge,
+        mat.labelMedium,
+        mat.labelSmall,
+        ext.editorialMasthead,
+        ext.navBarLabel,
+        ext.navBarLabelActive,
+        ext.uiTitle,
+        ext.uiBody,
+        ext.uiBodySmall,
+        ext.uiLabel,
+        ext.uiLabelMedium,
+        ext.bookCardTitle,
+        ext.bookListTitle,
+        ext.bookAuthor,
+        ext.monoMetadata,
+        ext.monoMetadataCompact,
+        ext.progressHeroNumber,
+        ext.metricHeroNumber,
+        ext.metricRowValue,
+        ext.editorialKicker,
+        ext.bookCoverTitle,
+        ext.bookCoverMonogram,
+        ext.bookCoverAuthor,
+        ext.bookSpineTitle,
+        ext.editorial.workTitle,
+        ext.editorial.workSubtitle,
+        ext.editorial.sectionHeading,
+        ext.editorial.synopsisBody,
+        ext.editorial.quoteExcerpt,
+        ext.editorial.reflectionBody,
+      )
 
-    TypographyPreset.entries.forEach { preset ->
-      val (mat, ext) = buildTypographyBundle(preset)
-      val allStyles =
-        listOf(
-          mat.displayLarge,
-          mat.displayMedium,
-          mat.displaySmall,
-          mat.headlineLarge,
-          mat.headlineMedium,
-          mat.headlineSmall,
-          mat.titleLarge,
-          mat.titleMedium,
-          mat.titleSmall,
-          mat.bodyLarge,
-          mat.bodyMedium,
-          mat.bodySmall,
-          mat.labelLarge,
-          mat.labelMedium,
-          mat.labelSmall,
-          ext.editorialMasthead,
-          ext.navBarLabel,
-          ext.navBarLabelActive,
-          ext.uiTitle,
-          ext.uiBody,
-          ext.uiBodySmall,
-          ext.uiLabel,
-          ext.uiLabelMedium,
-          ext.bookCardTitle,
-          ext.bookListTitle,
-          ext.bookAuthor,
-          ext.monoMetadata,
-          ext.monoMetadataCompact,
-          ext.progressHeroNumber,
-          ext.metricHeroNumber,
-          ext.metricRowValue,
-          ext.editorialKicker,
-          ext.bookCoverTitle,
-          ext.bookCoverMonogram,
-          ext.bookCoverAuthor,
-          ext.bookSpineTitle,
-          ext.editorial.workTitle,
-          ext.editorial.workSubtitle,
-          ext.editorial.sectionHeading,
-          ext.editorial.synopsisBody,
-          ext.editorial.quoteExcerpt,
-          ext.editorial.reflectionBody,
+    allStyles
+      .filter { it.fontFamily == LibronFontFamily }
+      .forEach { libronStyle ->
+        assertTrue(
+          "Libron style $libronStyle must only use Normal (400) or Bold (700)",
+          libronStyle.fontWeight in allowedLibronWeights,
         )
-
-      allStyles
-        .filter { it.fontFamily == LibronFontFamily }
-        .forEach { libronStyle ->
-          assertTrue(
-            "Libron style $libronStyle in $preset must only use Normal (400) or Bold (700)",
-            libronStyle.fontWeight in allowedLibronWeights,
-          )
-        }
-    }
+      }
   }
 
   @Test
   fun monospaceAndTabularNumericTokensPreserveIdentityAndExplicitMetrics() {
     val allowedVariableWeights = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold)
+    val (_, ext) = buildClassicEditorialTypographyBundle()
 
-    TypographyPreset.entries.forEach { preset ->
-      val expectedDisplay = displayFontFamilyFor(preset)
-      val (_, ext) = buildTypographyBundle(preset)
+    assertEquals(JetBrainsMonoFontFamily, ext.monoMetadata.fontFamily)
+    assertEquals(12.5.sp, ext.monoMetadata.fontSize)
+    assertEquals(17.sp, ext.monoMetadata.lineHeight)
+    assertEquals("tnum", ext.monoMetadata.fontFeatureSettings)
 
-      // Existing monoMetadata preserved
-      assertEquals(JetBrainsMonoFontFamily, ext.monoMetadata.fontFamily)
-      assertEquals(12.5.sp, ext.monoMetadata.fontSize)
-      assertEquals(17.sp, ext.monoMetadata.lineHeight)
-      assertEquals("tnum", ext.monoMetadata.fontFeatureSettings)
+    assertEquals(JetBrainsMonoFontFamily, ext.monoMetadataCompact.fontFamily)
+    assertEquals(FontWeight.Normal, ext.monoMetadataCompact.fontWeight)
+    assertTrue(ext.monoMetadataCompact.lineHeight.isSpecified)
+    assertTrue(ext.monoMetadataCompact.lineHeight > ext.monoMetadataCompact.fontSize)
+    assertTrue(ext.monoMetadata.fontSize > ext.monoMetadataCompact.fontSize)
+    assertEquals("tnum", ext.monoMetadataCompact.fontFeatureSettings)
 
-      // New monoMetadataCompact
-      assertEquals(JetBrainsMonoFontFamily, ext.monoMetadataCompact.fontFamily)
-      assertEquals(FontWeight.Normal, ext.monoMetadataCompact.fontWeight)
-      assertTrue(ext.monoMetadataCompact.lineHeight.isSpecified)
-      assertTrue(ext.monoMetadataCompact.lineHeight > ext.monoMetadataCompact.fontSize)
-      assertTrue(ext.monoMetadata.fontSize > ext.monoMetadataCompact.fontSize)
-      assertEquals("tnum", ext.monoMetadataCompact.fontFeatureSettings)
+    assertEquals(LibronFontFamily, ext.metricHeroNumber.fontFamily)
+    assertEquals("tnum", ext.metricHeroNumber.fontFeatureSettings)
+    assertTrue(ext.metricHeroNumber.fontWeight in allowedVariableWeights)
+    assertTrue(ext.metricHeroNumber.lineHeight.isSpecified)
 
-      // Tabular numeric tokens
-      assertEquals(expectedDisplay, ext.metricHeroNumber.fontFamily)
-      assertEquals("tnum", ext.metricHeroNumber.fontFeatureSettings)
-      assertTrue(ext.metricHeroNumber.fontWeight in allowedVariableWeights)
-      assertTrue(ext.metricHeroNumber.lineHeight.isSpecified)
+    assertEquals(InterFontFamily, ext.metricRowValue.fontFamily)
+    assertEquals(FontWeight.Medium, ext.metricRowValue.fontWeight)
+    assertEquals(14.sp, ext.metricRowValue.fontSize)
+    assertEquals(18.sp, ext.metricRowValue.lineHeight)
+    assertEquals(0.05.sp, ext.metricRowValue.letterSpacing)
+    assertEquals("tnum", ext.metricRowValue.fontFeatureSettings)
 
-      assertEquals(InterFontFamily, ext.metricRowValue.fontFamily)
-      assertEquals(FontWeight.Medium, ext.metricRowValue.fontWeight)
-      assertEquals(14.sp, ext.metricRowValue.fontSize)
-      assertEquals(18.sp, ext.metricRowValue.lineHeight)
-      assertEquals(0.05.sp, ext.metricRowValue.letterSpacing)
-      assertEquals("tnum", ext.metricRowValue.fontFeatureSettings)
-
-      assertTrue(ext.metricHeroNumber.fontSize > ext.metricRowValue.fontSize)
-    }
+    assertTrue(ext.metricHeroNumber.fontSize > ext.metricRowValue.fontSize)
   }
 
   @Test
-  fun allFourThemesAndPresetOverrideComposeCleanlyWithNewSemanticTokens() {
+  fun allFourThemesComposeCleanlyWithClassicEditorialTokens() {
     val observedDisplayFamilies = mutableMapOf<AppThemeMode, Any?>()
-    var overrideUiBodyFamily: Any? = null
-    var overrideNavLabelFamily: Any? = null
-    var overrideBookCardFamily: Any? = null
-    var overrideMetricHeroFamily: Any? = null
-    var overrideMetricRowFamily: Any? = null
-    var overrideLibronFamily: Any? = null
+    val observedUiBodyFamilies = mutableMapOf<AppThemeMode, Any?>()
+    val observedMetricRowFamilies = mutableMapOf<AppThemeMode, Any?>()
+    val observedLibronFamilies = mutableMapOf<AppThemeMode, Any?>()
 
     composeTestRule.setContent {
       AppThemeMode.entries.forEach { mode ->
-        DipeLibrisTheme(themeMode = mode, typographyPreset = TypographyPreset.LITERARY_PRESS) {
+        DipeLibrisTheme(themeMode = mode) {
           observedDisplayFamilies[mode] = DipeTheme.typography.bookCardTitle.fontFamily
-        }
-      }
-
-      DipeLibrisTheme(
-        themeMode = AppThemeMode.PAPER,
-        typographyPreset = TypographyPreset.CLASSIC_EDITORIAL,
-      ) {
-        DipeTypographyScope(presetOverride = TypographyPreset.LITERARY_PRESS) {
-          overrideUiBodyFamily = DipeTheme.typography.uiBody.fontFamily
-          overrideNavLabelFamily = DipeTheme.typography.navBarLabel.fontFamily
-          overrideBookCardFamily = DipeTheme.typography.bookCardTitle.fontFamily
-          overrideMetricHeroFamily = DipeTheme.typography.metricHeroNumber.fontFamily
-          overrideMetricRowFamily = DipeTheme.typography.metricRowValue.fontFamily
-          overrideLibronFamily = DipeTheme.typography.editorial.synopsisBody.fontFamily
+          observedUiBodyFamilies[mode] = DipeTheme.typography.uiBody.fontFamily
+          observedMetricRowFamilies[mode] = DipeTheme.typography.metricRowValue.fontFamily
+          observedLibronFamilies[mode] = DipeTheme.typography.editorial.synopsisBody.fontFamily
         }
       }
     }
 
     AppThemeMode.entries.forEach { mode ->
-      assertEquals(CormorantGaramondFontFamily, observedDisplayFamilies[mode])
+      assertEquals(LibronFontFamily, observedDisplayFamilies[mode])
+      assertEquals(InterFontFamily, observedUiBodyFamilies[mode])
+      assertEquals(InterFontFamily, observedMetricRowFamilies[mode])
+      assertEquals(LibronFontFamily, observedLibronFamilies[mode])
     }
-    assertEquals(InterFontFamily, overrideUiBodyFamily)
-    assertEquals(InterFontFamily, overrideNavLabelFamily)
-    assertEquals(CormorantGaramondFontFamily, overrideBookCardFamily)
-    assertEquals(CormorantGaramondFontFamily, overrideMetricHeroFamily)
-    assertEquals(InterFontFamily, overrideMetricRowFamily)
-    assertEquals(LibronFontFamily, overrideLibronFamily)
   }
 }

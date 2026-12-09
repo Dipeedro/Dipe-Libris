@@ -34,15 +34,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
-import com.example.core.model.TypographyPreset
 
 @Composable
 fun NewDiaryEntrySheet(
   bookTitle: String,
   onDismiss: () -> Unit,
   onSave: (content: String) -> Unit,
-  presetOverride: TypographyPreset? = null,
 ) {
   var content by remember { mutableStateOf("") }
 
@@ -54,7 +51,6 @@ fun NewDiaryEntrySheet(
       focusedBorderColor = MaterialTheme.colorScheme.secondary,
     )
 
-  DipeTypographyScope(presetOverride = presetOverride) {
     EditorialModalBottomSheet(
       onDismissRequest = onDismiss,
       dismissOnBackPress = false,
@@ -139,6 +135,5 @@ fun NewDiaryEntrySheet(
 
       Spacer(modifier = Modifier.height(DipeSpacing.lg))
     }
-  }
   }
 }

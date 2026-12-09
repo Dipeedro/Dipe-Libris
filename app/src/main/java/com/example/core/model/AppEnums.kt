@@ -35,17 +35,6 @@ enum class AppThemeMode {
   }
 }
 
-enum class TypographyPreset {
-  CLASSIC_EDITORIAL,
-  LITERARY_PRESS,
-  MODERN_ARCHIVE;
-
-  companion object {
-    fun fromName(name: String?): TypographyPreset =
-      entries.firstOrNull { it.name == name } ?: CLASSIC_EDITORIAL
-  }
-}
-
 enum class LibraryViewMode {
   GRID,
   LIST,

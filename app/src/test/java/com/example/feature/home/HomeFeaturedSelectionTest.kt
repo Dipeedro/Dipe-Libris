@@ -31,7 +31,6 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
 import com.example.core.model.ReadingStatus
-import com.example.core.model.TypographyPreset
 import com.example.feature.library.BookDetailScreen
 import com.example.feature.library.BookDetailViewModel
 import kotlinx.coroutines.flow.Flow
@@ -67,10 +66,6 @@ class HomeFeaturedSelectionTest {
 
     override suspend fun setThemeMode(themeMode: AppThemeMode) {
       state.update { it.copy(themeMode = themeMode) }
-    }
-
-    override suspend fun setTypographyPreset(preset: TypographyPreset) {
-      state.update { it.copy(typographyPreset = preset) }
     }
 
     override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {

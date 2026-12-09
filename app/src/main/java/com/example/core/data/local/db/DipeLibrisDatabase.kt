@@ -38,7 +38,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -649,6 +649,67 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_5_6: Migration =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `works_new` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `title` TEXT NOT NULL,
+              `author` TEXT NOT NULL,
+              `subtitle` TEXT,
+              `originalTitle` TEXT,
+              `primaryGenreId` INTEGER,
+              `activeSynopsis` TEXT,
+              `synopsisLanguage` TEXT,
+              `synopsisSource` TEXT,
+              `isSynopsisCustomized` INTEGER NOT NULL DEFAULT 0,
+              `externalWorkKey` TEXT,
+              `userEditedMask` INTEGER NOT NULL DEFAULT 0,
+              `status` TEXT NOT NULL,
+              `isFavorite` INTEGER NOT NULL,
+              `createdAtEpochMillis` INTEGER NOT NULL,
+              `updatedAtEpochMillis` INTEGER NOT NULL,
+              FOREIGN KEY(`primaryGenreId`) REFERENCES `genres`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            INSERT INTO `works_new` (
+              `id`, `title`, `author`, `subtitle`, `originalTitle`, `primaryGenreId`,
+              `activeSynopsis`, `synopsisLanguage`, `synopsisSource`, `isSynopsisCustomized`,
+              `externalWorkKey`, `userEditedMask`, `status`, `isFavorite`,
+              `createdAtEpochMillis`, `updatedAtEpochMillis`
+            )
+            SELECT
+              `id`, `title`, `author`, `subtitle`, `originalTitle`, `primaryGenreId`,
+              `activeSynopsis`, `synopsisLanguage`, `synopsisSource`, `isSynopsisCustomized`,
+              `externalWorkKey`, `userEditedMask`, `status`, `isFavorite`,
+              `createdAtEpochMillis`, `updatedAtEpochMillis`
+            FROM `works`
+            """.trimIndent()
+          )
+          db.execSQL("DROP TABLE `works`")
+          db.execSQL("ALTER TABLE `works_new` RENAME TO `works`")
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_works_primaryGenreId` ON `works` (`primaryGenreId`)"
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_works_status` ON `works` (`status`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_works_isFavorite` ON `works` (`isFavorite`)")
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_works_externalWorkKey` ON `works` (`externalWorkKey`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_works_createdAtEpochMillis` ON `works` (`createdAtEpochMillis`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_works_updatedAtEpochMillis` ON `works` (`updatedAtEpochMillis`)"
+          )
+        }
+      }
+
     fun seedDefaultGenres(db: SupportSQLiteDatabase) {
       val now = System.currentTimeMillis()
       DefaultGenres.seeds.forEach { seed ->
@@ -667,7 +728,8 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
     /**
      * Ordered list of explicit schema migrations for database versions.
      */
-    val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    val MIGRATIONS: Array<Migration> =
+      arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
     val SEED_CALLBACK: Callback =
       object : Callback() {

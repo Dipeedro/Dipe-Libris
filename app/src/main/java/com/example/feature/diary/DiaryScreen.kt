@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.DipeTypographyScope
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialEmptyState
@@ -140,7 +139,6 @@ fun DiaryScreen(
           entriesCount,
         )
 
-      DipeTypographyScope(presetOverride = book.typographyPresetOverride) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
           LazyColumn(
             state = listState,
@@ -245,11 +243,8 @@ fun DiaryScreen(
         }
       }
     }
-  }
 
   pendingDeleteEntryId?.let { targetId ->
-    val dialogPresetOverride = (uiState as? DiaryUiState.Loaded)?.book?.typographyPresetOverride
-    DipeTypographyScope(presetOverride = dialogPresetOverride) {
       AlertDialog(
         onDismissRequest = { pendingDeleteEntryId = null },
         shape = MaterialTheme.shapes.large,
@@ -297,7 +292,6 @@ fun DiaryScreen(
         },
         modifier = Modifier.testTag("diary_delete_confirm_dialog"),
       )
-    }
   }
 }
 

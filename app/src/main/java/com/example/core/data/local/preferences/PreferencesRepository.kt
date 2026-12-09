@@ -12,7 +12,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
-import com.example.core.model.TypographyPreset
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -27,8 +26,6 @@ interface PreferencesRepository {
 
   suspend fun setThemeMode(themeMode: AppThemeMode)
 
-  suspend fun setTypographyPreset(preset: TypographyPreset)
-
   suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode)
 
   suspend fun setReduceMotion(reduceMotion: Boolean)
@@ -42,12 +39,15 @@ interface PreferencesRepository {
   suspend fun setFeaturedBookId(workId: Long?) {}
 }
 
-class DataStorePreferencesRepository(private val context: Context) : PreferencesRepository {
+class DataStorePreferencesRepository internal constructor(
+  private val dataStore: DataStore<Preferences>
+) : PreferencesRepository {
+
+  constructor(context: Context) : this(context.dataStore)
 
   private object Keys {
     val LANGUAGE = stringPreferencesKey("language_tag")
     val THEME_MODE = stringPreferencesKey("theme_mode")
-    val TYPOGRAPHY_PRESET = stringPreferencesKey("typography_preset")
     val DEFAULT_LIBRARY_VIEW = stringPreferencesKey("default_library_view")
     val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
     val SOUND_EFFECTS_ENABLED = booleanPreferencesKey("sound_effects_enabled")
@@ -58,7 +58,7 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
   }
 
   override val preferences: Flow<UserPreferences> =
-    context.dataStore.data
+    dataStore.data
       .catch { exception ->
         if (exception is IOException) {
           emit(emptyPreferences())
@@ -70,7 +70,6 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
         UserPreferences(
           language = AppLanguage.fromTag(prefs[Keys.LANGUAGE]),
           themeMode = AppThemeMode.fromName(prefs[Keys.THEME_MODE]),
-          typographyPreset = TypographyPreset.fromName(prefs[Keys.TYPOGRAPHY_PRESET]),
           defaultLibraryViewMode = LibraryViewMode.fromName(prefs[Keys.DEFAULT_LIBRARY_VIEW]),
           reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
           soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS_ENABLED] ?: true,
@@ -82,42 +81,38 @@ class DataStorePreferencesRepository(private val context: Context) : Preferences
       }
 
   override suspend fun setLanguage(language: AppLanguage) {
-    context.dataStore.edit { it[Keys.LANGUAGE] = language.tag }
+    dataStore.edit { it[Keys.LANGUAGE] = language.tag }
   }
 
   override suspend fun setThemeMode(themeMode: AppThemeMode) {
-    context.dataStore.edit { it[Keys.THEME_MODE] = themeMode.name }
-  }
-
-  override suspend fun setTypographyPreset(preset: TypographyPreset) {
-    context.dataStore.edit { it[Keys.TYPOGRAPHY_PRESET] = preset.name }
+    dataStore.edit { it[Keys.THEME_MODE] = themeMode.name }
   }
 
   override suspend fun setDefaultLibraryViewMode(viewMode: LibraryViewMode) {
-    context.dataStore.edit { it[Keys.DEFAULT_LIBRARY_VIEW] = viewMode.name }
+    dataStore.edit { it[Keys.DEFAULT_LIBRARY_VIEW] = viewMode.name }
   }
 
   override suspend fun setReduceMotion(reduceMotion: Boolean) {
-    context.dataStore.edit { it[Keys.REDUCE_MOTION] = reduceMotion }
+    dataStore.edit { it[Keys.REDUCE_MOTION] = reduceMotion }
   }
 
   override suspend fun setSoundEffectsEnabled(enabled: Boolean) {
-    context.dataStore.edit { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
+    dataStore.edit { it[Keys.SOUND_EFFECTS_ENABLED] = enabled }
   }
 
   override suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
-    context.dataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+    dataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
   }
 
   override suspend fun setReaderIdentity(name: String, bio: String) {
-    context.dataStore.edit {
+    dataStore.edit {
       it[Keys.READER_NAME] = name.trim()
       it[Keys.READER_BIO] = bio.trim()
     }
   }
 
   override suspend fun setFeaturedBookId(workId: Long?) {
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       if (workId == null) {
         prefs.remove(Keys.HOME_FEATURED_BOOK_ID)
       } else {
