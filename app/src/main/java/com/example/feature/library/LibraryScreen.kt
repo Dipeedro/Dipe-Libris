@@ -2,7 +2,13 @@ package com.example.feature.library
 
 import android.content.res.Configuration
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,10 +16,15 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -115,6 +126,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
@@ -155,6 +167,15 @@ private enum class LibraryHeaderState {
   COLLAPSED,
 }
 
+private enum class LibraryBodyStage {
+  EMPTY_CATALOG,
+  FILTERED_EMPTY,
+  GRID,
+  LIST,
+  SHELF,
+  GALLERY,
+}
+
 private class LibraryHeaderScrollAccumulator {
   var activeDirection: Int = 0
   var accumulatedPx: Float = 0f
@@ -191,7 +212,16 @@ fun LibraryScreen(
   val sensory = rememberSensoryDispatcher()
   val configuration = LocalConfiguration.current
   val gridState = rememberLazyGridState()
-  val listState = rememberLazyListState()
+  val listModeState = rememberLazyListState()
+  val shelfModeState = rememberLazyListState()
+  val galleryModeState = rememberLazyListState()
+  val activeListState =
+    when (uiState.viewMode) {
+      LibraryViewMode.LIST -> listModeState
+      LibraryViewMode.SHELF -> shelfModeState
+      LibraryViewMode.GALLERY -> galleryModeState
+      LibraryViewMode.GRID -> listModeState
+    }
 
   var showFiltersSheet by remember { mutableStateOf(false) }
   var containerWidthPx by remember { mutableIntStateOf(0) }
@@ -253,6 +283,7 @@ fun LibraryScreen(
   val headerNestedScrollConnection =
     remember(
       isGridActive,
+      activeListState,
       uiState.books.isEmpty(),
       minDeltaPx,
       collapseDownThresholdPx,
@@ -289,15 +320,15 @@ fun LibraryScreen(
               }
             }
           } else {
-            firstIndex = listState.firstVisibleItemIndex
-            firstOffset = listState.firstVisibleItemScrollOffset
-            canScrollForward = listState.canScrollForward
-            canScrollBackward = listState.canScrollBackward
+            firstIndex = activeListState.firstVisibleItemIndex
+            firstOffset = activeListState.firstVisibleItemScrollOffset
+            canScrollForward = activeListState.canScrollForward
+            canScrollBackward = activeListState.canScrollBackward
             if (firstIndex == 0) {
-              val firstListItem = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+              val firstListItem = activeListState.layoutInfo.visibleItemsInfo.firstOrNull()
               if (firstListItem != null) {
                 scrollAccumulator.firstItemSpanPx =
-                  firstListItem.size + listState.layoutInfo.mainAxisItemSpacing
+                  firstListItem.size + activeListState.layoutInfo.mainAxisItemSpacing
               }
             }
           }
@@ -369,6 +400,7 @@ fun LibraryScreen(
 
   LaunchedEffect(
     isGridActive,
+    activeListState,
     uiState.books.isEmpty(),
     uiState.statusFilter,
     uiState.genreFilter,
@@ -381,10 +413,10 @@ fun LibraryScreen(
     }
     snapshotFlow {
         val index =
-          if (isGridActive) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
+          if (isGridActive) gridState.firstVisibleItemIndex else activeListState.firstVisibleItemIndex
         val offset =
           if (isGridActive) gridState.firstVisibleItemScrollOffset
-          else listState.firstVisibleItemScrollOffset
+          else activeListState.firstVisibleItemScrollOffset
         index == 0 && offset <= topOffsetThresholdPx
       }
       .distinctUntilChanged()
@@ -401,8 +433,8 @@ fun LibraryScreen(
               gridState.firstVisibleItemIndex == 0 &&
                 gridState.firstVisibleItemScrollOffset <= topOffsetThresholdPx
             } else {
-              listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset <= topOffsetThresholdPx
+              activeListState.firstVisibleItemIndex == 0 &&
+                activeListState.firstVisibleItemScrollOffset <= topOffsetThresholdPx
             }
           if (stillAtTop && headerState == LibraryHeaderState.COLLAPSED) {
             scrollAccumulator.cooldownUntilUptimeMs = SystemClock.uptimeMillis() + HEADER_COOLDOWN_MS
@@ -539,159 +571,241 @@ fun LibraryScreen(
         },
         body = { reservedTopHeight ->
           val listTopPadding = reservedTopHeight + DipeSpacing.md
-          when {
-            uiState.totalCatalogCount == 0 -> {
-              Box(
-                modifier =
-                  Modifier.fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
+          val motion = DipeTheme.motion
+          val bodyStage =
+            when {
+              uiState.totalCatalogCount == 0 -> LibraryBodyStage.EMPTY_CATALOG
+              uiState.books.isEmpty() -> LibraryBodyStage.FILTERED_EMPTY
+              uiState.viewMode == LibraryViewMode.GRID -> LibraryBodyStage.GRID
+              uiState.viewMode == LibraryViewMode.LIST -> LibraryBodyStage.LIST
+              uiState.viewMode == LibraryViewMode.SHELF -> LibraryBodyStage.SHELF
+              else -> LibraryBodyStage.GALLERY
+            }
+
+          AnimatedContent(
+            targetState = bodyStage,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+              if (motion.reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+              } else {
+                (fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)) togetherWith
+                  fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)))
+                  .using(SizeTransform(clip = false))
+              }
+            },
+            label = "library_body_stage",
+          ) { stage ->
+            when (stage) {
+              LibraryBodyStage.EMPTY_CATALOG -> {
+                Box(
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .verticalScroll(rememberScrollState())
+                      .padding(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = listTopPadding,
+                        bottom = DipeSpacing.xxl,
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  EditorialEmptyState(
+                    illustration = DipeEditorialIllustration.CATALOGUE_BOOK,
+                    illustrationTestTag = "library_empty_catalogue_illustration",
+                    title = stringResource(R.string.library_empty_title),
+                    body = stringResource(R.string.library_empty_body),
+                    actionLabel = stringResource(R.string.library_add_book),
+                    actionTestTag = "library_empty_add_button",
+                    onAction = onOpenAddBook,
+                  )
+                }
+              }
+
+              LibraryBodyStage.FILTERED_EMPTY -> {
+                LibraryFilteredEmptyStage(
+                  isLandscape = isLandscape,
+                  topReservedPadding = reservedTopHeight,
+                  horizontalPadding = horizontalPadding,
+                  onShowAll = handleClearAllFilters,
+                )
+              }
+
+              LibraryBodyStage.GRID -> {
+                val columns =
+                  when (widthClass) {
+                    WindowWidthClass.COMPACT -> 2
+                    WindowWidthClass.MEDIUM -> 3
+                    WindowWidthClass.EXPANDED -> 4
+                  }
+
+                LazyVerticalGrid(
+                  state = gridState,
+                  columns = GridCells.Fixed(columns),
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .nestedScroll(headerNestedScrollConnection)
+                      .testTag("library_grid"),
+                  contentPadding =
+                    PaddingValues(
                       start = horizontalPadding,
                       end = horizontalPadding,
                       top = listTopPadding,
                       bottom = DipeSpacing.xxl,
                     ),
-                contentAlignment = Alignment.Center,
-              ) {
-                EditorialEmptyState(
-                  illustration = DipeEditorialIllustration.CATALOGUE_BOOK,
-                  illustrationTestTag = "library_empty_catalogue_illustration",
-                  title = stringResource(R.string.library_empty_title),
-                  body = stringResource(R.string.library_empty_body),
-                  actionLabel = stringResource(R.string.library_add_book),
-                  actionTestTag = "library_empty_add_button",
-                  onAction = onOpenAddBook,
-                )
-              }
-            }
-
-            uiState.books.isEmpty() -> {
-              LibraryFilteredEmptyStage(
-                isLandscape = isLandscape,
-                topReservedPadding = reservedTopHeight,
-                horizontalPadding = horizontalPadding,
-                onShowAll = handleClearAllFilters,
-              )
-            }
-
-            uiState.viewMode == LibraryViewMode.GRID -> {
-              val columns =
-                when (widthClass) {
-                  WindowWidthClass.COMPACT -> 2
-                  WindowWidthClass.MEDIUM -> 3
-                  WindowWidthClass.EXPANDED -> 4
-                }
-
-              LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(columns),
-                modifier =
-                  Modifier.fillMaxSize()
-                    .nestedScroll(headerNestedScrollConnection)
-                    .testTag("library_grid"),
-                contentPadding =
-                  PaddingValues(
-                    start = horizontalPadding,
-                    end = horizontalPadding,
-                    top = listTopPadding,
-                    bottom = DipeSpacing.xxl,
-                  ),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-              ) {
-                items(
-                  items = uiState.books,
-                  key = { it.id },
-                  contentType = { "grid_book" },
-                ) { book ->
-                  val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
-                  LibraryGridCard(
-                    book = book,
-                    coverProgressProvider = screenCoverProgressProvider,
-                    onClick = onBookClick,
-                  )
+                  horizontalArrangement = Arrangement.spacedBy(20.dp),
+                  verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                  items(
+                    items = uiState.books,
+                    key = { it.id },
+                    contentType = { "grid_book" },
+                  ) { book ->
+                    val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
+                    val gridItemModifier =
+                      if (motion.reduceMotion) {
+                        Modifier
+                      } else {
+                        Modifier.animateItem(
+                          fadeInSpec = motion.standardTween(160),
+                          fadeOutSpec = motion.standardTween(120),
+                          placementSpec = motion.editorialSpring(),
+                        )
+                      }
+                    LibraryGridCard(
+                      book = book,
+                      coverProgressProvider = screenCoverProgressProvider,
+                      onClick = onBookClick,
+                      modifier = gridItemModifier,
+                    )
+                  }
                 }
               }
-            }
 
-            else -> {
-              val availableShelfHeightDp =
-                (containerMaxHeight - listTopPadding - DipeSpacing.xxl).coerceAtLeast(280.dp)
-              val desiredShelfCount =
-                ((availableShelfHeightDp.value + 160f) / 286f).toInt().coerceIn(2, 6)
-              val shelfRows =
-                remember(uiState.books, spinesPerShelf, uiState.viewMode, desiredShelfCount) {
-                  if (uiState.viewMode == LibraryViewMode.SHELF) {
+              LibraryBodyStage.LIST -> {
+                LazyColumn(
+                  state = listModeState,
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .nestedScroll(headerNestedScrollConnection)
+                      .testTag("library_lazy_column"),
+                  contentPadding =
+                    PaddingValues(
+                      start = horizontalPadding,
+                      end = horizontalPadding,
+                      top = listTopPadding,
+                      bottom = DipeSpacing.xxl,
+                    ),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
+                ) {
+                  items(
+                    items = uiState.books,
+                    key = { it.id },
+                    contentType = { "list_book" },
+                  ) { book ->
+                    val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
+                    val listItemModifier =
+                      if (motion.reduceMotion) {
+                        Modifier
+                      } else {
+                        Modifier.animateItem(
+                          fadeInSpec = motion.standardTween(160),
+                          fadeOutSpec = motion.standardTween(120),
+                          placementSpec = motion.editorialSpring(),
+                        )
+                      }
+                    LibraryListRow(
+                      book = book,
+                      coverProgressProvider = screenCoverProgressProvider,
+                      onClick = onBookClick,
+                      onChangeStatus = { statusDialogBook = book },
+                      onViewDetails = onBookClick,
+                      onRemove = { deleteConfirmBook = book },
+                      modifier = listItemModifier,
+                    )
+                  }
+                }
+              }
+
+              LibraryBodyStage.SHELF -> {
+                val availableShelfHeightDp =
+                  (containerMaxHeight - listTopPadding - DipeSpacing.xxl).coerceAtLeast(280.dp)
+                val desiredShelfCount =
+                  ((availableShelfHeightDp.value + 160f) / 286f).toInt().coerceIn(2, 6)
+                val shelfRows =
+                  remember(uiState.books, spinesPerShelf, desiredShelfCount) {
                     val chunks = uiState.books.chunked(spinesPerShelf)
                     val missingRows = (desiredShelfCount - chunks.size).coerceAtLeast(0)
                     chunks + List(missingRows) { emptyList() }
-                  } else {
-                    emptyList()
+                  }
+
+                LazyColumn(
+                  state = shelfModeState,
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .nestedScroll(headerNestedScrollConnection)
+                      .testTag("library_lazy_column"),
+                  contentPadding =
+                    PaddingValues(
+                      start = horizontalPadding,
+                      end = horizontalPadding,
+                      top = listTopPadding,
+                      bottom = DipeSpacing.xxl,
+                    ),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
+                ) {
+                  itemsIndexed(
+                    items = shelfRows,
+                    key = { index, row -> row.firstOrNull()?.id ?: "empty_shelf_$index" },
+                    contentType = { _, _ -> "shelf_row" },
+                  ) { _, shelfBooks ->
+                    LibraryShelfRow(
+                      shelfBooks = shelfBooks,
+                      coverProgressProvider = screenCoverProgressProvider,
+                      onOpenBook = onOpenBook,
+                    )
                   }
                 }
+              }
 
-              LazyColumn(
-                state = listState,
-                modifier =
-                  Modifier.fillMaxSize()
-                    .nestedScroll(headerNestedScrollConnection)
-                    .testTag("library_lazy_column"),
-                contentPadding =
-                  PaddingValues(
-                    start = horizontalPadding,
-                    end = horizontalPadding,
-                    top = listTopPadding,
-                    bottom = DipeSpacing.xxl,
-                  ),
-                verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
-              ) {
-                when (uiState.viewMode) {
-                  LibraryViewMode.GRID -> Unit
-                  LibraryViewMode.LIST -> {
-                    items(
-                      items = uiState.books,
-                      key = { it.id },
-                      contentType = { "list_book" },
-                    ) { book ->
-                      val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
-                      LibraryListRow(
-                        book = book,
-                        coverProgressProvider = screenCoverProgressProvider,
-                        onClick = onBookClick,
-                        onChangeStatus = { statusDialogBook = book },
-                        onViewDetails = onBookClick,
-                        onRemove = { deleteConfirmBook = book },
-                      )
-                    }
-                  }
-
-                  LibraryViewMode.SHELF -> {
-                    itemsIndexed(
-                      items = shelfRows,
-                      key = { index, row -> row.firstOrNull()?.id ?: "empty_shelf_$index" },
-                      contentType = { _, _ -> "shelf_row" },
-                    ) { _, shelfBooks ->
-                      LibraryShelfRow(
-                        shelfBooks = shelfBooks,
-                        coverProgressProvider = screenCoverProgressProvider,
-                        onOpenBook = onOpenBook,
-                      )
-                    }
-                  }
-
-                  LibraryViewMode.GALLERY -> {
-                    items(
-                      items = uiState.books,
-                      key = { it.id },
-                      contentType = { "gallery_book" },
-                    ) { book ->
-                      val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
-                      LibraryGalleryItem(
-                        book = book,
-                        coverProgressProvider = screenCoverProgressProvider,
-                        onClick = onBookClick,
-                      )
-                    }
+              LibraryBodyStage.GALLERY -> {
+                LazyColumn(
+                  state = galleryModeState,
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .nestedScroll(headerNestedScrollConnection)
+                      .testTag("library_lazy_column"),
+                  contentPadding =
+                    PaddingValues(
+                      start = horizontalPadding,
+                      end = horizontalPadding,
+                      top = listTopPadding,
+                      bottom = DipeSpacing.xxl,
+                    ),
+                  verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
+                ) {
+                  items(
+                    items = uiState.books,
+                    key = { it.id },
+                    contentType = { "gallery_book" },
+                  ) { book ->
+                    val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
+                    val galleryItemModifier =
+                      if (motion.reduceMotion) {
+                        Modifier
+                      } else {
+                        Modifier.animateItem(
+                          fadeInSpec = motion.standardTween(160),
+                          fadeOutSpec = motion.standardTween(120),
+                          placementSpec = motion.editorialSpring(),
+                        )
+                      }
+                    LibraryGalleryItem(
+                      book = book,
+                      coverProgressProvider = screenCoverProgressProvider,
+                      onClick = onBookClick,
+                      modifier = galleryItemModifier,
+                    )
                   }
                 }
               }
@@ -699,6 +813,11 @@ fun LibraryScreen(
           }
         },
       )
+
+      var lastModePillMode by remember { mutableStateOf<LibraryViewMode?>(null) }
+      if (modePillMode != null) {
+        lastModePillMode = modePillMode
+      }
 
       AnimatedVisibility(
         visible = modePillMode != null,
@@ -713,32 +832,48 @@ fun LibraryScreen(
           Modifier.align(Alignment.BottomCenter)
             .padding(bottom = DipeSpacing.md),
       ) {
-        modePillMode?.let { activeMode ->
+        lastModePillMode?.let { activeMode ->
+          val motion = DipeTheme.motion
           Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             shadowElevation = 2.dp,
             modifier =
-              Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+              Modifier.animateContentSize(animationSpec = motion.standardTween(140))
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .testTag("library_view_mode_pill"),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.sm),
-              horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector = viewModeIcon(activeMode),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = viewModePillLabel(activeMode),
-                style = DipeTheme.typography.uiLabel,
-                maxLines = 1,
-                softWrap = false,
-              )
+            AnimatedContent(
+              targetState = activeMode,
+              transitionSpec = {
+                if (motion.reduceMotion) {
+                  EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                  (fadeIn(animationSpec = motion.microInteractionSpec()) togetherWith
+                    fadeOut(animationSpec = motion.standardTween(90)))
+                    .using(SizeTransform(clip = false))
+                }
+              },
+              label = "library_view_mode_pill_content",
+            ) { targetMode ->
+              Row(
+                modifier = Modifier.padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = viewModeIcon(targetMode),
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = viewModePillLabel(targetMode),
+                  style = DipeTheme.typography.uiLabel,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
             }
           }
         }
@@ -1243,6 +1378,8 @@ private fun LibraryStatusChipsRow(
       label = "library_chips_right_fade",
     )
 
+  val motion = DipeTheme.motion
+
   Box(modifier = Modifier.fillMaxWidth()) {
     LazyRow(
       state = statusRowState,
@@ -1256,6 +1393,16 @@ private fun LibraryStatusChipsRow(
     ) {
       if (activeGenreName != null) {
         item(key = "active_genre_chip", contentType = "genre_active") {
+          val chipModifier =
+            if (reduceMotion) {
+              Modifier
+            } else {
+              Modifier.animateItem(
+                fadeInSpec = motion.standardTween(160),
+                fadeOutSpec = motion.standardTween(120),
+                placementSpec = motion.editorialSpring(),
+              )
+            }
           LibraryFilterPill(
             label = activeGenreName,
             selected = true,
@@ -1265,12 +1412,22 @@ private fun LibraryStatusChipsRow(
             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             selectedContentColor = MaterialTheme.colorScheme.secondary,
             labelTestTag = "library_active_genre_label",
-            modifier = Modifier.testTag("library_active_genre_chip"),
+            modifier = chipModifier.testTag("library_active_genre_chip"),
           )
         }
       }
 
       item(key = "filter_all", contentType = "status_filter") {
+        val chipModifier =
+          if (reduceMotion) {
+            Modifier
+          } else {
+            Modifier.animateItem(
+              fadeInSpec = motion.standardTween(160),
+              fadeOutSpec = motion.standardTween(120),
+              placementSpec = motion.editorialSpring(),
+            )
+          }
         LibraryFilterPill(
           label = stringResource(R.string.library_filter_all),
           selected = statusFilter == null && !favoriteOnly,
@@ -1281,13 +1438,23 @@ private fun LibraryStatusChipsRow(
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
           leadingIconTestTag = "library_filter_icon_all",
           labelTestTag = "library_filter_label_all",
-          modifier = Modifier.testTag("library_filter_all"),
+          modifier = chipModifier.testTag("library_filter_all"),
         )
       }
 
       items(LibraryStatusFilterOptions, key = { it.name }, contentType = { "status_filter" }) { status ->
         val selected = !favoriteOnly && statusFilter == status
         val key = status.name.lowercase()
+        val chipModifier =
+          if (reduceMotion) {
+            Modifier
+          } else {
+            Modifier.animateItem(
+              fadeInSpec = motion.standardTween(160),
+              fadeOutSpec = motion.standardTween(120),
+              placementSpec = motion.editorialSpring(),
+            )
+          }
         LibraryFilterPill(
           label = readingStatusLabel(status),
           selected = selected,
@@ -1298,11 +1465,21 @@ private fun LibraryStatusChipsRow(
           leadingIcon = readingStatusFilterIcon(status),
           leadingIconTestTag = "library_filter_icon_$key",
           labelTestTag = "library_filter_label_$key",
-          modifier = Modifier.testTag("library_filter_$key"),
+          modifier = chipModifier.testTag("library_filter_$key"),
         )
       }
 
       item(key = "filter_favorite", contentType = "status_filter") {
+        val chipModifier =
+          if (reduceMotion) {
+            Modifier
+          } else {
+            Modifier.animateItem(
+              fadeInSpec = motion.standardTween(160),
+              fadeOutSpec = motion.standardTween(120),
+              placementSpec = motion.editorialSpring(),
+            )
+          }
         LibraryFilterPill(
           label = stringResource(R.string.library_filter_favorite),
           selected = favoriteOnly,
@@ -1316,7 +1493,7 @@ private fun LibraryStatusChipsRow(
           leadingIcon = Icons.Outlined.FavoriteBorder,
           leadingIconTestTag = "library_filter_icon_favorite",
           labelTestTag = "library_filter_label_favorite",
-          modifier = Modifier.testTag("library_filter_favorite"),
+          modifier = chipModifier.testTag("library_filter_favorite"),
         )
       }
     }
@@ -1353,22 +1530,43 @@ private fun LibraryViewModeTrigger(
   viewMode: LibraryViewMode,
   onCycleViewMode: () -> Unit,
 ) {
+  val motion = DipeTheme.motion
   val nextMode = nextViewMode(viewMode)
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+
   Surface(
     onClick = onCycleViewMode,
+    interactionSource = interactionSource,
     shape = CircleShape,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier =
       Modifier.size(48.dp)
+        .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
         .testTag("library_view_mode_trigger"),
   ) {
     Box(contentAlignment = Alignment.Center) {
-      Icon(
-        imageVector = viewModeIcon(nextMode),
-        contentDescription = stringResource(R.string.library_view_mode_cd),
-        modifier = Modifier.size(20.dp),
-      )
+      AnimatedContent(
+        targetState = nextMode,
+        transitionSpec = {
+          if (motion.reduceMotion) {
+            EnterTransition.None togetherWith ExitTransition.None
+          } else {
+            (fadeIn(animationSpec = motion.microInteractionSpec()) +
+              scaleIn(animationSpec = motion.microInteractionSpec(), initialScale = 0.84f)) togetherWith
+              (fadeOut(animationSpec = motion.standardTween(90)) +
+                scaleOut(animationSpec = motion.standardTween(90), targetScale = 0.84f))
+          }
+        },
+        label = "library_view_mode_trigger_icon",
+      ) { targetMode ->
+        Icon(
+          imageVector = viewModeIcon(targetMode),
+          contentDescription = stringResource(R.string.library_view_mode_cd),
+          modifier = Modifier.size(20.dp),
+        )
+      }
     }
   }
 }
@@ -1378,18 +1576,37 @@ private fun LibraryFiltersTrigger(
   hasActiveSheetBadge: Boolean,
   onOpenFiltersSheet: () -> Unit,
 ) {
+  val motion = DipeTheme.motion
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+
+  val containerColor by
+    animateColorAsState(
+      targetValue =
+        if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+      animationSpec = motion.standardTween(180),
+      label = "library_filters_trigger_bg",
+    )
+  val contentColor by
+    animateColorAsState(
+      targetValue =
+        if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+      animationSpec = motion.standardTween(180),
+      label = "library_filters_trigger_fg",
+    )
+
   Box(contentAlignment = Alignment.TopEnd) {
     Surface(
       onClick = onOpenFiltersSheet,
+      interactionSource = interactionSource,
       shape = CircleShape,
-      color =
-        if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-      contentColor =
-        if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+      color = containerColor,
+      contentColor = contentColor,
       modifier =
         Modifier.size(48.dp)
+          .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
           .testTag("library_sort_button"),
     ) {
       Box(contentAlignment = Alignment.Center) {
@@ -1400,13 +1617,24 @@ private fun LibraryFiltersTrigger(
         )
       }
     }
-    if (hasActiveSheetBadge) {
+    AnimatedVisibility(
+      visible = hasActiveSheetBadge,
+      enter =
+        if (motion.reduceMotion) EnterTransition.None
+        else fadeIn(animationSpec = motion.microInteractionSpec()) +
+          scaleIn(animationSpec = motion.microInteractionSpec(), initialScale = 0.5f),
+      exit =
+        if (motion.reduceMotion) ExitTransition.None
+        else fadeOut(animationSpec = motion.microInteractionSpec()) +
+          scaleOut(animationSpec = motion.microInteractionSpec(), targetScale = 0.5f),
+      modifier = Modifier.padding(top = 8.dp, end = 8.dp),
+    ) {
       Box(
         modifier =
-          Modifier.padding(top = 8.dp, end = 8.dp)
-            .size(7.dp)
+          Modifier.size(7.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondary),
+            .background(MaterialTheme.colorScheme.secondary)
+            .testTag("library_filters_active_dot"),
       )
     }
   }
@@ -1673,6 +1901,7 @@ private fun LibraryListRow(
   onChangeStatus: () -> Unit,
   onViewDetails: () -> Unit,
   onRemove: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val language = LocalAppLanguage.current
   val statusColor = readingStatusAccentColor(book.status)
@@ -1682,7 +1911,7 @@ private fun LibraryListRow(
   var menuExpanded by remember { mutableStateOf(false) }
 
   EditorialSurfaceCard(
-    modifier = Modifier.testTag("library_list_book_${book.id}"),
+    modifier = modifier.testTag("library_list_book_${book.id}"),
     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     shape = MaterialTheme.shapes.medium,
     contentPadding = PaddingValues(DipeSpacing.md),
@@ -1926,6 +2155,7 @@ private fun LibraryGalleryItem(
   book: CatalogBook,
   coverProgressProvider: () -> Float,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val language = LocalAppLanguage.current
   val pagesValue =
@@ -1938,7 +2168,7 @@ private fun LibraryGalleryItem(
       book.activeProgressPercent != null
 
   EditorialSurfaceCard(
-    modifier = Modifier.testTag("library_gallery_book_${book.id}"),
+    modifier = modifier.testTag("library_gallery_book_${book.id}"),
     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.xl),
     onClick = onClick,
