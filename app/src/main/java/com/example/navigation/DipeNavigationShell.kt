@@ -89,7 +89,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.example.BuildConfig
 import com.example.R
 import com.example.core.designsystem.DipeElevation
 import com.example.core.designsystem.DipeSpacing
@@ -101,8 +100,6 @@ import com.example.core.di.AppContainer
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
-import com.example.feature.dev.TypographyLabScreen
-import com.example.feature.dev.allo.AlloTypographyLabScreen
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryViewModel
 import com.example.feature.diary.NewDiaryEntrySheet
@@ -595,47 +592,7 @@ fun DipeNavigationShell(
                 onToggleSoundEffects = settingsViewModel::setSoundEffectsEnabled,
                 onToggleHapticFeedback = settingsViewModel::setHapticFeedbackEnabled,
                 onNavigateBack = { navController.popBackStack() },
-                onOpenTypographyLab =
-                  if (BuildConfig.DEBUG) {
-                    { navController.navigate(TypographyLabRoute) }
-                  } else {
-                    null
-                  },
-                onOpenAlloTypographyLab =
-                  if (BuildConfig.DEBUG) {
-                    { navController.navigate(AlloTypographyLabRoute) }
-                  } else {
-                    null
-                  },
               )
-            }
-
-            if (BuildConfig.DEBUG) {
-              composable<TypographyLabRoute> {
-                val initialPrefs by
-                  container.preferencesRepository.preferences.collectAsStateWithLifecycle(
-                    initialValue = null
-                  )
-                initialPrefs?.let { prefs ->
-                  TypographyLabScreen(
-                    initialThemeMode = prefs.themeMode,
-                    onNavigateBack = { navController.popBackStack() },
-                  )
-                }
-              }
-
-              composable<AlloTypographyLabRoute> {
-                val initialPrefs by
-                  container.preferencesRepository.preferences.collectAsStateWithLifecycle(
-                    initialValue = null
-                  )
-                initialPrefs?.let { prefs ->
-                  AlloTypographyLabScreen(
-                    initialThemeMode = prefs.themeMode,
-                    onNavigateBack = { navController.popBackStack() },
-                  )
-                }
-              }
             }
 
             composable<BookDetailRoute> { backStackEntry ->

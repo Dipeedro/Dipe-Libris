@@ -45,9 +45,9 @@ private fun buildEditorialFontFamily(@FontRes resId: Int): FontFamily =
 
 // Lora stays registered solely for BookBackArtwork's MINIMAL_QUIET colophon style.
 val LoraFontFamily = buildEditorialFontFamily(R.font.lora)
-// Inter stays registered solely for Dev Lab A/B comparison baselines (TypographyLab & AlloTypographyLab).
+// Inter stays registered solely for typography regression tests verifying Allo replacement.
 val InterFontFamily = buildEditorialFontFamily(R.font.inter)
-// JetBrains Mono stays registered solely for DEBUG Dev Lab comparisons (TypographyLab & AlloTypographyLab).
+// JetBrains Mono stays registered solely for typography regression tests verifying Allo replacement.
 val JetBrainsMonoFontFamily = buildEditorialFontFamily(R.font.jetbrains_mono)
 
 /**
