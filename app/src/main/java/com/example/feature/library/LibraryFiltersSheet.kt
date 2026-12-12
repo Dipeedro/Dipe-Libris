@@ -1,5 +1,7 @@
 package com.example.feature.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,7 +53,12 @@ internal fun LibraryFiltersSheet(
   onDismiss: () -> Unit,
 ) {
   val language = LocalAppLanguage.current
+  val motion = DipeTheme.motion
   val sheetChipUnselectedContainer = MaterialTheme.colorScheme.surfaceContainerLow
+  val sortSectionVisibleState =
+    remember(motion.reduceMotion) {
+      MutableTransitionState(motion.reduceMotion).apply { targetState = true }
+    }
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -156,30 +164,38 @@ internal fun LibraryFiltersSheet(
         HairlineDivider()
       }
 
-      EditorialSectionHeader(title = stringResource(R.string.library_filters_sort_section))
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      AnimatedVisibility(
+        visibleState = sortSectionVisibleState,
+        enter = libraryContentEnterTransition(motion),
+        exit = libraryContentExitTransition(motion),
       ) {
-        LibrarySortOrder.entries.forEach { order ->
-          val selected = sortOrder == order
-          val label =
-            when (order) {
-              LibrarySortOrder.RECENTLY_ADDED -> stringResource(R.string.library_sort_recent)
-              LibrarySortOrder.TITLE_ASC -> stringResource(R.string.library_sort_title)
-              LibrarySortOrder.AUTHOR_ASC -> stringResource(R.string.library_sort_author)
-              LibrarySortOrder.PROGRESS_DESC -> stringResource(R.string.library_sort_progress)
-              LibrarySortOrder.PAGES_DESC -> stringResource(R.string.library_sort_pages)
-              LibrarySortOrder.YEAR_DESC -> stringResource(R.string.library_sort_year)
+        Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.md)) {
+          EditorialSectionHeader(title = stringResource(R.string.library_filters_sort_section))
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+          ) {
+            LibrarySortOrder.entries.forEach { order ->
+              val selected = sortOrder == order
+              val label =
+                when (order) {
+                  LibrarySortOrder.RECENTLY_ADDED -> stringResource(R.string.library_sort_recent)
+                  LibrarySortOrder.TITLE_ASC -> stringResource(R.string.library_sort_title)
+                  LibrarySortOrder.AUTHOR_ASC -> stringResource(R.string.library_sort_author)
+                  LibrarySortOrder.PROGRESS_DESC -> stringResource(R.string.library_sort_progress)
+                  LibrarySortOrder.PAGES_DESC -> stringResource(R.string.library_sort_pages)
+                  LibrarySortOrder.YEAR_DESC -> stringResource(R.string.library_sort_year)
+                }
+              LibraryFilterPill(
+                label = label,
+                selected = selected,
+                onClick = { onSortOrderChange(order) },
+                leadingIcon = if (selected) Icons.Outlined.Check else null,
+                unselectedContainerColor = sheetChipUnselectedContainer,
+                modifier = Modifier.testTag("library_sort_option_${order.name.lowercase()}"),
+              )
             }
-          LibraryFilterPill(
-            label = label,
-            selected = selected,
-            onClick = { onSortOrderChange(order) },
-            leadingIcon = if (selected) Icons.Outlined.Check else null,
-            unselectedContainerColor = sheetChipUnselectedContainer,
-            modifier = Modifier.testTag("library_sort_option_${order.name.lowercase()}"),
-          )
+          }
         }
       }
     }

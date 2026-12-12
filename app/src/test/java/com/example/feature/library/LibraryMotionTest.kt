@@ -373,13 +373,14 @@ class LibraryMotionTest {
         genreFilter = sampleFantasy.id
         composeTestRule.waitForIdle()
 
-        // Active genre chip + dot badge are displayed
+        // Active genre chip is displayed and indicator dot stays absent
         composeTestRule.onNodeWithTag("library_active_genre_chip").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("library_filters_active_dot").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("library_sort_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("library_filters_active_dot").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library_grid_book_1").assertIsDisplayed()
         composeTestRule.onNodeWithTag("library_grid_book_2").assertDoesNotExist()
 
-        // Remove genre filter via active chip -> both books visible, active chip & dot gone
+        // Remove genre filter via active chip -> both books visible, active chip gone
         composeTestRule.onNodeWithTag("library_active_genre_chip").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("library_active_genre_chip").assertDoesNotExist()

@@ -46,9 +46,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,11 +89,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -131,6 +134,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeMotion.microPressScale
+import com.example.core.designsystem.DipeMotionConfig
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
@@ -166,6 +170,9 @@ private const val HEADER_COOLDOWN_MS = 350L
 private const val COVER_ENTRANCE_DURATION_MS = 600
 private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 
+private const val LIBRARY_CONTENT_ENTER_MS = 170
+private const val LIBRARY_CONTENT_EXIT_MS = 120
+
 private enum class LibraryHeaderState {
   EXPANDED,
   COLLAPSED,
@@ -179,6 +186,32 @@ private enum class LibraryBodyStage {
   SHELF,
   GALLERY,
 }
+
+private data class LibraryFilterKey(
+  val statusFilter: ReadingStatus? = null,
+  val favoriteOnly: Boolean = false,
+  val genreFilter: Long? = null,
+  val sortOrder: LibrarySortOrder = LibrarySortOrder.RECENTLY_ADDED,
+)
+
+private data class LibraryBodyContentKey(
+  val stage: LibraryBodyStage,
+  val filterKey: LibraryFilterKey,
+)
+
+internal fun libraryContentEnterTransition(motion: DipeMotionConfig): EnterTransition =
+  if (motion.reduceMotion) {
+    EnterTransition.None
+  } else {
+    fadeIn(animationSpec = motion.standardTween(LIBRARY_CONTENT_ENTER_MS))
+  }
+
+internal fun libraryContentExitTransition(motion: DipeMotionConfig): ExitTransition =
+  if (motion.reduceMotion) {
+    ExitTransition.None
+  } else {
+    fadeOut(animationSpec = motion.standardTween(LIBRARY_CONTENT_EXIT_MS))
+  }
 
 private class LibraryHeaderScrollAccumulator {
   var activeDirection: Int = 0
@@ -215,10 +248,43 @@ fun LibraryScreen(
   val reduceMotion = DipeTheme.motion.reduceMotion
   val sensory = rememberSensoryDispatcher()
   val configuration = LocalConfiguration.current
-  val gridState = rememberLazyGridState()
-  val listModeState = rememberLazyListState()
-  val shelfModeState = rememberLazyListState()
-  val galleryModeState = rememberLazyListState()
+  val bodyStage =
+    when {
+      uiState.totalCatalogCount == 0 -> LibraryBodyStage.EMPTY_CATALOG
+      uiState.books.isEmpty() -> LibraryBodyStage.FILTERED_EMPTY
+      uiState.viewMode == LibraryViewMode.GRID -> LibraryBodyStage.GRID
+      uiState.viewMode == LibraryViewMode.LIST -> LibraryBodyStage.LIST
+      uiState.viewMode == LibraryViewMode.SHELF -> LibraryBodyStage.SHELF
+      else -> LibraryBodyStage.GALLERY
+    }
+  val activeFilterKey =
+    if (
+      bodyStage == LibraryBodyStage.EMPTY_CATALOG ||
+        bodyStage == LibraryBodyStage.FILTERED_EMPTY
+    ) {
+      LibraryFilterKey()
+    } else {
+      LibraryFilterKey(
+        statusFilter = uiState.statusFilter,
+        favoriteOnly = uiState.favoriteOnly,
+        genreFilter = uiState.genreFilter,
+        sortOrder = uiState.sortOrder,
+      )
+    }
+  val latestActiveFilterKey by rememberUpdatedState(activeFilterKey)
+  val bodyContentKey = LibraryBodyContentKey(stage = bodyStage, filterKey = activeFilterKey)
+  val gridStatesByFilter = remember { mutableMapOf<LibraryFilterKey, LazyGridState>() }
+  val listStatesByFilter = remember { mutableMapOf<LibraryFilterKey, LazyListState>() }
+  val shelfStatesByFilter = remember { mutableMapOf<LibraryFilterKey, LazyListState>() }
+  val galleryStatesByFilter = remember { mutableMapOf<LibraryFilterKey, LazyListState>() }
+  val gridState =
+    remember(activeFilterKey) { gridStatesByFilter.getOrPut(activeFilterKey) { LazyGridState() } }
+  val listModeState =
+    remember(activeFilterKey) { listStatesByFilter.getOrPut(activeFilterKey) { LazyListState() } }
+  val shelfModeState =
+    remember(activeFilterKey) { shelfStatesByFilter.getOrPut(activeFilterKey) { LazyListState() } }
+  val galleryModeState =
+    remember(activeFilterKey) { galleryStatesByFilter.getOrPut(activeFilterKey) { LazyListState() } }
   val activeListState =
     when (uiState.viewMode) {
       LibraryViewMode.LIST -> listModeState
@@ -582,31 +648,21 @@ fun LibraryScreen(
           val itemFadeOutSpec = remember(motion.reduceMotion) { motion.standardTween<Float>(120) }
           val itemPlacementSpec =
             remember(motion.reduceMotion) { motion.editorialSpring<androidx.compose.ui.unit.IntOffset>() }
-          val bodyStage =
-            when {
-              uiState.totalCatalogCount == 0 -> LibraryBodyStage.EMPTY_CATALOG
-              uiState.books.isEmpty() -> LibraryBodyStage.FILTERED_EMPTY
-              uiState.viewMode == LibraryViewMode.GRID -> LibraryBodyStage.GRID
-              uiState.viewMode == LibraryViewMode.LIST -> LibraryBodyStage.LIST
-              uiState.viewMode == LibraryViewMode.SHELF -> LibraryBodyStage.SHELF
-              else -> LibraryBodyStage.GALLERY
-            }
-
           AnimatedContent(
-            targetState = bodyStage,
+            targetState = bodyContentKey,
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
               if (motion.reduceMotion) {
                 EnterTransition.None togetherWith ExitTransition.None
               } else {
-                (fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)) togetherWith
-                  fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)))
+                (libraryContentEnterTransition(motion) togetherWith
+                  libraryContentExitTransition(motion))
                   .using(SizeTransform(clip = false))
               }
             },
             label = "library_body_stage",
-          ) { stage ->
-            when (stage) {
+          ) { stageKey ->
+            when (stageKey.stage) {
               LibraryBodyStage.EMPTY_CATALOG -> {
                 Box(
                   modifier =
@@ -649,8 +705,20 @@ fun LibraryScreen(
                     WindowWidthClass.EXPANDED -> 4
                   }
 
+                val stageGridState =
+                  remember(stageKey.filterKey) {
+                    gridStatesByFilter.getOrPut(stageKey.filterKey) { LazyGridState() }
+                  }
+                DisposableEffect(stageKey.filterKey) {
+                  onDispose {
+                    if (stageKey.filterKey != latestActiveFilterKey) {
+                      gridStatesByFilter.remove(stageKey.filterKey)
+                    }
+                  }
+                }
+
                 LazyVerticalGrid(
-                  state = gridState,
+                  state = stageGridState,
                   columns = GridCells.Fixed(columns),
                   modifier =
                     Modifier.fillMaxSize()
@@ -693,8 +761,20 @@ fun LibraryScreen(
               }
 
               LibraryBodyStage.LIST -> {
+                val stageListState =
+                  remember(stageKey.filterKey) {
+                    listStatesByFilter.getOrPut(stageKey.filterKey) { LazyListState() }
+                  }
+                DisposableEffect(stageKey.filterKey) {
+                  onDispose {
+                    if (stageKey.filterKey != latestActiveFilterKey) {
+                      listStatesByFilter.remove(stageKey.filterKey)
+                    }
+                  }
+                }
+
                 LazyColumn(
-                  state = listModeState,
+                  state = stageListState,
                   modifier =
                     Modifier.fillMaxSize()
                       .nestedScroll(headerNestedScrollConnection)
@@ -749,8 +829,20 @@ fun LibraryScreen(
                     chunks + List(missingRows) { emptyList() }
                   }
 
+                val stageShelfState =
+                  remember(stageKey.filterKey) {
+                    shelfStatesByFilter.getOrPut(stageKey.filterKey) { LazyListState() }
+                  }
+                DisposableEffect(stageKey.filterKey) {
+                  onDispose {
+                    if (stageKey.filterKey != latestActiveFilterKey) {
+                      shelfStatesByFilter.remove(stageKey.filterKey)
+                    }
+                  }
+                }
+
                 LazyColumn(
-                  state = shelfModeState,
+                  state = stageShelfState,
                   modifier =
                     Modifier.fillMaxSize()
                       .nestedScroll(headerNestedScrollConnection)
@@ -779,8 +871,20 @@ fun LibraryScreen(
               }
 
               LibraryBodyStage.GALLERY -> {
+                val stageGalleryState =
+                  remember(stageKey.filterKey) {
+                    galleryStatesByFilter.getOrPut(stageKey.filterKey) { LazyListState() }
+                  }
+                DisposableEffect(stageKey.filterKey) {
+                  onDispose {
+                    if (stageKey.filterKey != latestActiveFilterKey) {
+                      galleryStatesByFilter.remove(stageKey.filterKey)
+                    }
+                  }
+                }
+
                 LazyColumn(
-                  state = galleryModeState,
+                  state = stageGalleryState,
                   modifier =
                     Modifier.fillMaxSize()
                       .nestedScroll(headerNestedScrollConnection)
@@ -1610,49 +1714,27 @@ private fun LibraryFiltersTrigger(
     )
   val contentColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
 
-  Box(contentAlignment = Alignment.TopEnd) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier =
-        Modifier.size(48.dp)
-          .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
-          .clip(CircleShape)
-          .drawBehind { drawCircle(color = containerColorState.value) }
-          .clickable(
-            interactionSource = interactionSource,
-            indication = LocalIndication.current,
-            role = androidx.compose.ui.semantics.Role.Button,
-            onClick = onOpenFiltersSheet,
-          )
-          .testTag("library_sort_button"),
-    ) {
-      Icon(
-        painter = rememberVectorPainter(Icons.Outlined.Tune),
-        tint = contentColorProducer,
-        contentDescription = stringResource(R.string.library_filters_cd),
-        modifier = Modifier.size(20.dp),
-      )
-    }
-    AnimatedVisibility(
-      visible = hasActiveSheetBadge,
-      enter =
-        if (motion.reduceMotion) EnterTransition.None
-        else fadeIn(animationSpec = motion.microInteractionSpec()) +
-          scaleIn(animationSpec = motion.microInteractionSpec(), initialScale = 0.5f),
-      exit =
-        if (motion.reduceMotion) ExitTransition.None
-        else fadeOut(animationSpec = motion.microInteractionSpec()) +
-          scaleOut(animationSpec = motion.microInteractionSpec(), targetScale = 0.5f),
-      modifier = Modifier.padding(top = 8.dp, end = 8.dp),
-    ) {
-      Box(
-        modifier =
-          Modifier.size(7.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondary)
-            .testTag("library_filters_active_dot"),
-      )
-    }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.size(48.dp)
+        .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
+        .clip(CircleShape)
+        .drawBehind { drawCircle(color = containerColorState.value) }
+        .clickable(
+          interactionSource = interactionSource,
+          indication = LocalIndication.current,
+          role = androidx.compose.ui.semantics.Role.Button,
+          onClick = onOpenFiltersSheet,
+        )
+        .testTag("library_sort_button"),
+  ) {
+    Icon(
+      painter = rememberVectorPainter(Icons.Outlined.Tune),
+      tint = contentColorProducer,
+      contentDescription = stringResource(R.string.library_filters_cd),
+      modifier = Modifier.size(20.dp),
+    )
   }
 }
 
