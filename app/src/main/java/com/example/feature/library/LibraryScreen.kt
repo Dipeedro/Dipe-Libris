@@ -147,7 +147,6 @@ import com.example.core.designsystem.components.EditorialMasthead
 import com.example.core.designsystem.components.EditorialMetadataStrip
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSurfaceCard
-import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.designsystem.components.MicroMetadataItem
 import com.example.core.designsystem.components.MinimalLanguageBadge
 import com.example.core.designsystem.components.readingStatusAccentColor
@@ -732,7 +731,7 @@ fun LibraryScreen(
                       bottom = DipeSpacing.xxl,
                     ),
                   horizontalArrangement = Arrangement.spacedBy(20.dp),
-                  verticalArrangement = Arrangement.spacedBy(24.dp),
+                  verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                   items(
                     items = uiState.books,
@@ -1200,15 +1199,12 @@ private fun LibraryPortraitHeader(
 
   Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
     // Backdrop surface whose visual bounds move cleanly up with Sticky section (zero height reflow)
-    Column(
+    Box(
       modifier =
         Modifier.matchParentSize()
           .graphicsLayer { translationY = -topOffsetPx }
           .background(MaterialTheme.colorScheme.background),
-      verticalArrangement = Arrangement.Bottom,
-    ) {
-      HairlineDivider()
-    }
+    )
 
     Column(modifier = Modifier.fillMaxWidth()) {
       // Rows 1 & 2: Title + "+ Catalogar livro" button, and "N livros · M em leitura"
@@ -1443,7 +1439,6 @@ private fun LibraryLandscapeHeader(
           onClearGenreFilter = onClearGenreFilter,
         )
       }
-      HairlineDivider(modifier = Modifier.align(Alignment.BottomCenter))
     }
   }
 }
@@ -1936,12 +1931,11 @@ private fun LibraryGridCard(
     (book.status == ReadingStatus.READING || book.status == ReadingStatus.PAUSED) &&
       book.activeProgressPercent != null
 
-  Column(
+  Box(
     modifier =
       modifier
         .clickable(onClick = onClick)
         .testTag("library_grid_book_${book.id}"),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     BookCoverArtwork(
       title = book.title,
@@ -1957,37 +1951,6 @@ private fun LibraryGridCard(
       widthHintDp = 196.dp,
       modifier = Modifier.fillMaxWidth(),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(
-        text = book.title,
-        style = DipeTheme.typography.bookCardTitle,
-        color = MaterialTheme.colorScheme.onSurface,
-        minLines = 2,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-
-      if (book.editionCount > 1 || book.pendingSuggestionsCount > 0) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (book.editionCount > 1) {
-            MicroMetadataItem(
-              icon = Icons.Outlined.Layers,
-              text = pluralStringResource(R.plurals.editions_short_count, book.editionCount, book.editionCount),
-            )
-          }
-          if (book.pendingSuggestionsCount > 0) {
-            Text(
-              text = "+${book.pendingSuggestionsCount}",
-              style = DipeTheme.typography.monoMetadataCompact,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-          }
-        }
-      }
-    }
   }
 }
 
