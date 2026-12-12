@@ -51,6 +51,16 @@ class LibraryMotionTest {
 
   @get:Rule val composeTestRule = createComposeRule()
 
+  @org.junit.Before
+  fun enableInFlightPressSemantics() {
+    DipeMotion.reportInFlightPressScaleSemantics = true
+  }
+
+  @org.junit.After
+  fun resetInFlightPressSemantics() {
+    DipeMotion.reportInFlightPressScaleSemantics = false
+  }
+
   private fun ptContext(): Context =
     LocaleManager.createLocalizedContext(
       ApplicationProvider.getApplicationContext(),

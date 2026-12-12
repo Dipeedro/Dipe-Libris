@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +66,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import coil.decode.DataSource
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
@@ -83,6 +87,7 @@ private val BookCoverShape =
 
 private val BookSpineShape = RoundedCornerShape(DipeRadii.sharp)
 private val CoverShadowColor = Color(0xFF211A14)
+private val RecentCoverMemoryKeys = LruCache<String, MemoryCache.Key>(160)
 private val WHITESPACE_SPLIT_REGEX = Regex("\\s+")
 private const val COVER_ENTRANCE_DURATION_MS = 600
 
@@ -290,17 +295,19 @@ private fun BoxScope.BookCoverShadowLayer(
           ),
     )
   } else {
-    val p = if (reduceMotion) 1f else progressProvider().coerceIn(0f, 1f)
-    val s = if (reduceMotion) 1f else smoothstep(0.35f, 1f, p)
     Box(
       modifier =
         Modifier.matchParentSize()
+          .graphicsLayer {
+            val p = if (reduceMotion) 1f else progressProvider().coerceIn(0f, 1f)
+            alpha = if (reduceMotion) 1f else smoothstep(0.35f, 1f, p)
+          }
           .shadow(
             elevation = elevation,
             shape = shape,
             clip = false,
-            ambientColor = CoverShadowColor.copy(alpha = 0.18f * s),
-            spotColor = CoverShadowColor.copy(alpha = 0.28f * s),
+            ambientColor = CoverShadowColor.copy(alpha = 0.18f),
+            spotColor = CoverShadowColor.copy(alpha = 0.28f),
           ),
     )
   }
@@ -379,32 +386,42 @@ fun BookCoverArtwork(
             raw.startsWith("/") -> File(raw)
             else -> raw
           }
+        val cacheKey = "${raw}#${targetWidthPx}x${targetHeightPx}"
+        val fallbackCachedKey = RecentCoverMemoryKeys.get(raw)
         ImageRequest.Builder(context)
           .data(data)
           .size(targetWidthPx, targetHeightPx)
           .precision(Precision.INEXACT)
+          .memoryCacheKey(cacheKey)
+          .apply {
+            if (fallbackCachedKey != null && fallbackCachedKey.key != cacheKey) {
+              placeholderMemoryCacheKey(fallbackCachedKey)
+            }
+          }
           .crossfade(false)
           .build()
       }
     }
   val painter = imageRequest?.let { rememberAsyncImagePainter(model = it) }
   val painterState = painter?.state
+  // Google Books placeholder artwork is rejected asynchronously off the UI thread by the Coil
+  // Interceptor in DipeLibrisApplication. Keep only an O(1) intrinsic-dimension guard here.
   val isInvalidRemotePlaceholder =
     if (painterState is AsyncImagePainter.State.Success && activeUri?.startsWith("http") == true) {
       val drawable = painterState.result.drawable
       val w = drawable.intrinsicWidth
       val h = drawable.intrinsicHeight
-      (w in 1..48) ||
-        (h in 1..48) ||
-        (CoverPlaceholderDetector.isGoogleBooksHost(activeUri) &&
-          runCatching { CoverPlaceholderDetector.isKnownGooglePlaceholderDrawable(drawable) }
-            .getOrDefault(false))
+      (w in 1..48) || (h in 1..48)
     } else {
       false
     }
 
   LaunchedEffect(activeUri, painterState, isInvalidRemotePlaceholder) {
-    if (activeUri != null && (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)) {
+    if (activeUri != null && painterState is AsyncImagePainter.State.Success && !isInvalidRemotePlaceholder) {
+      painterState.result.memoryCacheKey?.let { key ->
+        RecentCoverMemoryKeys.put(activeUri, key)
+      }
+    } else if (activeUri != null && (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)) {
       if (activeUri !in rejectedUris) {
         rejectedUris = rejectedUris + activeUri
       }
@@ -471,15 +488,22 @@ fun BookCoverArtwork(
     }
   }
 
-  val wasInitiallyLoaded = remember(activeUri) { hasLoadedPhoto }
+  val loadedFromMemoryCache =
+    (painterState as? AsyncImagePainter.State.Success)?.result?.dataSource == DataSource.MEMORY_CACHE
+  val wasInitiallyCached =
+    remember(imageRequest, context) {
+      val key = imageRequest?.memoryCacheKey ?: return@remember false
+      context.imageLoader.memoryCache?.get(key) != null
+    }
+  val wasInitiallyLoaded = remember(activeUri) { hasLoadedPhoto || wasInitiallyCached }
   val photoAlpha =
     remember(activeUri, reduceMotion) {
       Animatable(if (reduceMotion || wasInitiallyLoaded) 1f else 0f)
     }
 
-  LaunchedEffect(activeUri, hasLoadedPhoto, reduceMotion) {
+  LaunchedEffect(activeUri, hasLoadedPhoto, loadedFromMemoryCache, reduceMotion) {
     if (hasLoadedPhoto && photoAlpha.value < 1f) {
-      if (reduceMotion || wasInitiallyLoaded) {
+      if (reduceMotion || wasInitiallyLoaded || loadedFromMemoryCache) {
         photoAlpha.snapTo(1f)
       } else {
         photoAlpha.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
@@ -561,6 +585,7 @@ fun BookCoverArtwork(
       )
     }
 
+    val loadingBackdropColor = MaterialTheme.colorScheme.surfaceContainerLow
     Box(
       modifier =
         Modifier.matchParentSize()
@@ -575,13 +600,15 @@ fun BookCoverArtwork(
           )
           .clip(shape)
           .then(
-            when {
-              showTypographicCloth ->
-                Modifier.background(palette.clothColor)
-                  .border(0.75.dp, borderColor, shape)
-              isPhotoLoading || (hasLoadedPhoto && photoAlpha.value < 1f) ->
-                Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
-              else -> Modifier
+            if (showTypographicCloth) {
+              Modifier.background(palette.clothColor)
+                .border(0.75.dp, borderColor, shape)
+            } else {
+              Modifier.drawBehind {
+                if (isPhotoLoading || (hasLoadedPhoto && photoAlpha.value < 1f)) {
+                  drawRect(color = loadingBackdropColor)
+                }
+              }
             }
           ),
       contentAlignment = Alignment.Center,
@@ -965,27 +992,38 @@ fun BookSpineTile(
           Box(modifier = Modifier.width(14.dp).height(1.dp).background(palette.ruleColor))
         }
 
-        BoxWithConstraints(
+        val topIndicatorHeight =
+          when {
+            isFavorite -> 3.dp
+            hasActiveReading -> 6.dp
+            else -> 1.dp
+          }
+        val bottomIndicatorHeight = if (hasMultipleCopies) 4.dp else 1.dp
+        val innerSpineWidth = (width - 12.dp).coerceAtLeast(0.dp)
+        val innerSpineHeight =
+          (height - (DipeSpacing.sm * 2) - (DipeSpacing.xs * 2) - topIndicatorHeight - bottomIndicatorHeight)
+            .coerceAtLeast(0.dp)
+        val charLen = title.trim().length
+        val maxLineCount = if (charLen > 34 && innerSpineWidth >= 34.dp) 3 else 2
+        val adaptiveStyle =
+          remember(typography.bookSpineTitle, charLen, innerSpineHeight, innerSpineWidth) {
+            when {
+              charLen <= 18 && innerSpineHeight >= 150.dp ->
+                typography.bookSpineTitle.copy(fontSize = 12.5.sp, lineHeight = 14.5.sp)
+              charLen <= 28 ->
+                typography.bookSpineTitle.copy(fontSize = 11.5.sp, lineHeight = 13.5.sp)
+              else ->
+                typography.bookSpineTitle.copy(
+                  fontSize = 10.5.sp,
+                  lineHeight = 12.sp,
+                  letterSpacing = 0.1.sp,
+                )
+            }
+          }
+        Box(
           modifier = Modifier.weight(1f).fillMaxWidth(),
           contentAlignment = Alignment.Center,
         ) {
-          val charLen = title.trim().length
-          val maxLineCount = if (charLen > 34 && maxWidth >= 34.dp) 3 else 2
-          val adaptiveStyle =
-            remember(typography.bookSpineTitle, charLen, maxHeight, maxWidth) {
-              when {
-                charLen <= 18 && maxHeight >= 150.dp ->
-                  typography.bookSpineTitle.copy(fontSize = 12.5.sp, lineHeight = 14.5.sp)
-                charLen <= 28 ->
-                  typography.bookSpineTitle.copy(fontSize = 11.5.sp, lineHeight = 13.5.sp)
-                else ->
-                  typography.bookSpineTitle.copy(
-                    fontSize = 10.5.sp,
-                    lineHeight = 12.sp,
-                    letterSpacing = 0.1.sp,
-                  )
-              }
-            }
           Text(
             text = title,
             style = adaptiveStyle,

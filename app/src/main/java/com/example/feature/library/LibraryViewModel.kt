@@ -76,9 +76,13 @@ class LibraryViewModel(
   private val coverUpgradeCoordinator: CoverUpgradeCoordinator? = null,
 ) : ViewModel() {
 
+  private data class PrimaryFilter(
+    val status: ReadingStatus? = null,
+    val favoriteOnly: Boolean = false,
+  )
+
   private val searchQuery = MutableStateFlow("")
-  private val statusFilter = MutableStateFlow<ReadingStatus?>(null)
-  private val favoriteOnly = MutableStateFlow(false)
+  private val primaryFilter = MutableStateFlow(PrimaryFilter())
   private val genreFilter = MutableStateFlow<Long?>(null)
   private val sortOrder = MutableStateFlow(LibrarySortOrder.RECENTLY_ADDED)
   private val activeViewModeOverride = MutableStateFlow<ViewModeOverride?>(null)
@@ -101,52 +105,57 @@ class LibraryViewModel(
     }
   }
 
-  private data class FilterSortPrefsTuple(
+  private data class FilterSortTuple(
     val query: String,
     val status: ReadingStatus?,
     val favoriteOnly: Boolean,
     val genreId: Long?,
     val sort: LibrarySortOrder,
-    val langAndMode: Pair<AppLanguage, LibraryViewMode>,
+    val language: AppLanguage,
   )
 
-  private val filterSortPrefsFlow =
+  private val languageFlow =
+    preferencesRepository.preferences.map { it.language }.distinctUntilChanged()
+
+  private val viewModeFlow =
+    combine(
+        preferencesRepository.preferences.map { it.defaultLibraryViewMode }.distinctUntilChanged(),
+        activeViewModeOverride,
+      ) { defaultMode, override ->
+        latestDefaultViewMode.value = defaultMode
+        if (override != null && override.baseDefault == defaultMode) {
+          override.mode
+        } else {
+          defaultMode
+        }
+      }
+      .distinctUntilChanged()
+
+  private val filterSortFlow =
     combine(
       searchQuery,
-      combine(statusFilter, favoriteOnly) { st, fav -> st to fav },
+      primaryFilter,
       genreFilter,
       sortOrder,
-      combine(preferencesRepository.preferences, activeViewModeOverride) { prefs, override ->
-          latestDefaultViewMode.value = prefs.defaultLibraryViewMode
-          val effectiveViewMode =
-            if (override != null && override.baseDefault == prefs.defaultLibraryViewMode) {
-              override.mode
-            } else {
-              prefs.defaultLibraryViewMode
-            }
-          prefs.language to effectiveViewMode
-        }
-        .distinctUntilChanged(),
-    ) { q, stFav, gen, sort, lm ->
-      FilterSortPrefsTuple(
+      languageFlow,
+    ) { q, primary, gen, sort, language ->
+      FilterSortTuple(
         query = q,
-        status = stFav.first,
-        favoriteOnly = stFav.second,
+        status = primary.status,
+        favoriteOnly = primary.favoriteOnly,
         genreId = gen,
         sort = sort,
-        langAndMode = lm,
+        language = language,
       )
     }
 
-  val uiState: StateFlow<LibraryUiState> =
+  private val baseLibraryState =
     combine(
         libraryRepository.observeAllBooks(),
         libraryRepository.observeGenres(),
-        filterSortPrefsFlow,
-        isCheckingUpdates,
-      ) { allBooks, genres, fsp, checkingUpdates ->
-        val language = fsp.langAndMode.first
-        val viewMode = fsp.langAndMode.second
+        filterSortFlow,
+      ) { allBooks, genres, fsp ->
+        val language = fsp.language
         val query = fsp.query
         val filter = fsp.status
         val favOnly = fsp.favoriteOnly
@@ -253,12 +262,15 @@ class LibraryViewModel(
           genreFilter = selectedGenreId,
           availableGenres = displayGenres,
           sortOrder = sort,
-          viewMode = viewMode,
-          isCheckingUpdates = checkingUpdates,
           totalPendingSuggestionsCount = allBooks.sumOf { it.pendingSuggestionsCount },
         )
       }
       .flowOn(Dispatchers.Default)
+
+  val uiState: StateFlow<LibraryUiState> =
+    combine(baseLibraryState, viewModeFlow, isCheckingUpdates) { base, viewMode, checkingUpdates ->
+        base.copy(viewMode = viewMode, isCheckingUpdates = checkingUpdates)
+      }
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -270,15 +282,16 @@ class LibraryViewModel(
   }
 
   fun setStatusFilter(status: ReadingStatus?) {
-    statusFilter.value = status
-    favoriteOnly.value = false
+    primaryFilter.value = PrimaryFilter(status = status, favoriteOnly = false)
   }
 
   fun setFavoriteFilter(enabled: Boolean) {
-    favoriteOnly.value = enabled
-    if (enabled) {
-      statusFilter.value = null
-    }
+    val current = primaryFilter.value
+    primaryFilter.value =
+      PrimaryFilter(
+        status = if (enabled) null else current.status,
+        favoriteOnly = enabled,
+      )
   }
 
   fun setGenreFilter(genreId: Long?) {

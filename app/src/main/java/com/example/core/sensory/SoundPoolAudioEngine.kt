@@ -1,10 +1,14 @@
 package com.example.core.sensory
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import androidx.annotation.RawRes
+import androidx.core.content.ContextCompat
 import com.example.R
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -12,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 enum class SoundAsset(
@@ -55,17 +60,29 @@ class SoundPoolAudioEngine(
     runCatching { appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
 
   private val preloadStarted = AtomicBoolean(false)
+  private val ringerReceiverRegistered = AtomicBoolean(false)
   private val released = AtomicBoolean(false)
   private val soundIds = ConcurrentHashMap<SoundAsset, Int>()
   private val loadedSampleIds = ConcurrentHashMap<Int, Boolean>()
 
-  @Volatile
-  private var soundPool: SoundPool? = null
+  @Volatile private var soundPool: SoundPool? = null
+  @Volatile private var cachedRingerAllowed: Boolean = true
+
+  private val ringerModeReceiver =
+    object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        if (intent?.action != AudioManager.RINGER_MODE_CHANGED_ACTION) return
+        val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, AudioManager.RINGER_MODE_NORMAL)
+        cachedRingerAllowed = mode == AudioManager.RINGER_MODE_NORMAL
+      }
+    }
 
   override fun preload() {
     if (released.get() || !preloadStarted.compareAndSet(false, true)) return
     scope.launch {
       if (released.get()) return@launch
+      registerRingerReceiver()
+      refreshRingerAllowed()
       val pool =
         runCatching {
             val attrs =
@@ -100,8 +117,7 @@ class SoundPoolAudioEngine(
   }
 
   override fun play(asset: SoundAsset): Boolean {
-    if (released.get()) return false
-    if (!isSystemAudioPermitted()) return false
+    if (released.get() || !cachedRingerAllowed) return false
     val pool =
       soundPool ?: run {
         preload()
@@ -110,30 +126,59 @@ class SoundPoolAudioEngine(
     val sampleId = soundIds[asset] ?: return false
     if (loadedSampleIds[sampleId] != true) return false
 
-    return runCatching {
-        val streamId =
-          pool.play(
-            sampleId,
-            asset.volume,
-            asset.volume,
-            asset.priority,
-            0,
-            1.0f,
-          )
-        streamId != 0
+    // Dispatch AudioManager check and SoundPool playback off the Main thread to avoid
+    // synchronous Binder IPC during the initial animation frame of a tap.
+    scope.launch {
+      if (released.get() || !isSystemAudioPermitted()) return@launch
+      runCatching {
+        pool.play(
+          sampleId,
+          asset.volume,
+          asset.volume,
+          asset.priority,
+          0,
+          1.0f,
+        )
       }
-      .getOrDefault(false)
+    }
+    return true
+  }
+
+  private fun registerRingerReceiver() {
+    if (!ringerReceiverRegistered.compareAndSet(false, true)) return
+    runCatching {
+      ContextCompat.registerReceiver(
+        appContext,
+        ringerModeReceiver,
+        IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+      )
+    }.onFailure {
+      ringerReceiverRegistered.set(false)
+    }
+  }
+
+  private fun refreshRingerAllowed(): Boolean {
+    val manager = audioManager ?: return true
+    val allowed =
+      runCatching { manager.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(true)
+    cachedRingerAllowed = allowed
+    return allowed
   }
 
   private fun isSystemAudioPermitted(): Boolean {
     val manager = audioManager ?: return true
-    val ringerAllowed = runCatching { manager.ringerMode == AudioManager.RINGER_MODE_NORMAL }.getOrDefault(true)
+    val ringerAllowed = refreshRingerAllowed()
     val callModeNormal = runCatching { manager.mode == AudioManager.MODE_NORMAL }.getOrDefault(true)
     return ringerAllowed && callModeNormal
   }
 
   override fun release() {
     if (!released.compareAndSet(false, true)) return
+    if (ringerReceiverRegistered.compareAndSet(true, false)) {
+      runCatching { appContext.unregisterReceiver(ringerModeReceiver) }
+    }
+    scope.cancel()
     loadedSampleIds.clear()
     soundIds.clear()
     runCatching { soundPool?.release() }

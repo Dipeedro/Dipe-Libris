@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.decode.DataSource
 import coil.disk.DiskCache
 import coil.intercept.Interceptor
 import coil.memory.MemoryCache
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DipeLibrisApplication : Application(), ImageLoaderFactory {
   lateinit var container: AppContainer
@@ -47,11 +49,14 @@ class DipeLibrisApplication : Application(), ImageLoaderFactory {
           Interceptor { chain ->
             val result: ImageResult = chain.proceed(chain.request)
             val dataUrl = chain.request.data as? String
-            if (
+            val isPlaceholder =
               result is SuccessResult &&
+                result.dataSource != DataSource.MEMORY_CACHE &&
                 CoverPlaceholderDetector.isGoogleBooksHost(dataUrl) &&
-                CoverPlaceholderDetector.isKnownGooglePlaceholderDrawable(result.drawable)
-            ) {
+                withContext(Dispatchers.Default) {
+                  CoverPlaceholderDetector.isKnownGooglePlaceholderDrawable(result.drawable)
+                }
+            if (isPlaceholder) {
               ErrorResult(
                 drawable = null,
                 request = chain.request,

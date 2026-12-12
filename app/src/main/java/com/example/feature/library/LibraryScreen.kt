@@ -21,6 +21,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -99,10 +100,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -235,7 +239,7 @@ fun LibraryScreen(
   var deleteConfirmBook by remember { mutableStateOf<CatalogBook?>(null) }
 
   var modePillMode by remember { mutableStateOf<LibraryViewMode?>(null) }
-  var modePillTrigger by remember { mutableIntStateOf(0) }
+  var pendingUserViewModeChange by remember { mutableStateOf(false) }
 
   var initialCoverEntranceDone by rememberSaveable { mutableStateOf(reduceMotion) }
   val screenCoverProgress =
@@ -252,10 +256,13 @@ fun LibraryScreen(
       initialCoverEntranceDone = true
     }
   }
-  val screenCoverProgressProvider: () -> Float = { screenCoverProgress.value }
+  val screenCoverProgressProvider: () -> Float =
+    remember(screenCoverProgress) { { screenCoverProgress.value } }
 
-  LaunchedEffect(modePillTrigger) {
-    if (modePillTrigger > 0) {
+  LaunchedEffect(uiState.viewMode) {
+    if (pendingUserViewModeChange) {
+      pendingUserViewModeChange = false
+      modePillMode = uiState.viewMode
       delay(VIEW_MODE_PILL_DURATION_MS)
       modePillMode = null
     }
@@ -501,16 +508,15 @@ fun LibraryScreen(
   val handleCycleViewMode: () -> Unit = {
     val nextMode = nextViewMode(uiState.viewMode)
     sensory(SensoryEvent.FilterChipToggled)
+    pendingUserViewModeChange = true
     onViewModeChange(nextMode)
-    modePillMode = nextMode
-    modePillTrigger++
   }
 
   val handleClearAllFilters: () -> Unit = {
-    onSearchChange("")
-    onStatusFilterChange(null)
-    onFavoriteFilterChange(false)
-    onGenreFilterChange(null)
+    if (uiState.searchQuery.isNotEmpty()) onSearchChange("")
+    if (uiState.favoriteOnly) onFavoriteFilterChange(false)
+    if (uiState.statusFilter != null) onStatusFilterChange(null)
+    if (uiState.genreFilter != null) onGenreFilterChange(null)
   }
 
   BoxWithConstraints(
@@ -572,6 +578,10 @@ fun LibraryScreen(
         body = { reservedTopHeight ->
           val listTopPadding = reservedTopHeight + DipeSpacing.md
           val motion = DipeTheme.motion
+          val itemFadeInSpec = remember(motion.reduceMotion) { motion.standardTween<Float>(160) }
+          val itemFadeOutSpec = remember(motion.reduceMotion) { motion.standardTween<Float>(120) }
+          val itemPlacementSpec =
+            remember(motion.reduceMotion) { motion.editorialSpring<androidx.compose.ui.unit.IntOffset>() }
           val bodyStage =
             when {
               uiState.totalCatalogCount == 0 -> LibraryBodyStage.EMPTY_CATALOG
@@ -667,9 +677,9 @@ fun LibraryScreen(
                         Modifier
                       } else {
                         Modifier.animateItem(
-                          fadeInSpec = motion.standardTween(160),
-                          fadeOutSpec = motion.standardTween(120),
-                          placementSpec = motion.editorialSpring(),
+                          fadeInSpec = itemFadeInSpec,
+                          fadeOutSpec = itemFadeOutSpec,
+                          placementSpec = itemPlacementSpec,
                         )
                       }
                     LibraryGridCard(
@@ -709,9 +719,9 @@ fun LibraryScreen(
                         Modifier
                       } else {
                         Modifier.animateItem(
-                          fadeInSpec = motion.standardTween(160),
-                          fadeOutSpec = motion.standardTween(120),
-                          placementSpec = motion.editorialSpring(),
+                          fadeInSpec = itemFadeInSpec,
+                          fadeOutSpec = itemFadeOutSpec,
+                          placementSpec = itemPlacementSpec,
                         )
                       }
                     LibraryListRow(
@@ -795,9 +805,9 @@ fun LibraryScreen(
                         Modifier
                       } else {
                         Modifier.animateItem(
-                          fadeInSpec = motion.standardTween(160),
-                          fadeOutSpec = motion.standardTween(120),
-                          placementSpec = motion.editorialSpring(),
+                          fadeInSpec = itemFadeInSpec,
+                          fadeOutSpec = itemFadeOutSpec,
+                          placementSpec = itemPlacementSpec,
                         )
                       }
                     LibraryGalleryItem(
@@ -1432,8 +1442,8 @@ private fun LibraryStatusChipsRow(
           label = stringResource(R.string.library_filter_all),
           selected = statusFilter == null && !favoriteOnly,
           onClick = {
-            onFavoriteFilterChange(false)
-            onStatusFilterChange(null)
+            if (favoriteOnly) onFavoriteFilterChange(false)
+            if (statusFilter != null) onStatusFilterChange(null)
           },
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
           leadingIconTestTag = "library_filter_icon_all",
@@ -1459,8 +1469,9 @@ private fun LibraryStatusChipsRow(
           label = readingStatusLabel(status),
           selected = selected,
           onClick = {
-            onFavoriteFilterChange(false)
-            onStatusFilterChange(if (selected) null else status)
+            val nextStatus = if (selected) null else status
+            if (favoriteOnly) onFavoriteFilterChange(false)
+            if (statusFilter != nextStatus) onStatusFilterChange(nextStatus)
           },
           leadingIcon = readingStatusFilterIcon(status),
           leadingIconTestTag = "library_filter_icon_$key",
@@ -1486,7 +1497,7 @@ private fun LibraryStatusChipsRow(
           onClick = {
             val next = !favoriteOnly
             onFavoriteFilterChange(next)
-            if (next) {
+            if (next && statusFilter != null) {
               onStatusFilterChange(null)
             }
           },
@@ -1571,6 +1582,7 @@ private fun LibraryViewModeTrigger(
   }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryFiltersTrigger(
   hasActiveSheetBadge: Boolean,
@@ -1580,7 +1592,7 @@ private fun LibraryFiltersTrigger(
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
 
-  val containerColor by
+  val containerColorState =
     animateColorAsState(
       targetValue =
         if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondaryContainer
@@ -1588,7 +1600,7 @@ private fun LibraryFiltersTrigger(
       animationSpec = motion.standardTween(180),
       label = "library_filters_trigger_bg",
     )
-  val contentColor by
+  val contentColorState =
     animateColorAsState(
       targetValue =
         if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondary
@@ -1596,26 +1608,30 @@ private fun LibraryFiltersTrigger(
       animationSpec = motion.standardTween(180),
       label = "library_filters_trigger_fg",
     )
+  val contentColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
 
   Box(contentAlignment = Alignment.TopEnd) {
-    Surface(
-      onClick = onOpenFiltersSheet,
-      interactionSource = interactionSource,
-      shape = CircleShape,
-      color = containerColor,
-      contentColor = contentColor,
+    Box(
+      contentAlignment = Alignment.Center,
       modifier =
         Modifier.size(48.dp)
           .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
+          .clip(CircleShape)
+          .drawBehind { drawCircle(color = containerColorState.value) }
+          .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClick = onOpenFiltersSheet,
+          )
           .testTag("library_sort_button"),
     ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector = Icons.Outlined.Tune,
-          contentDescription = stringResource(R.string.library_filters_cd),
-          modifier = Modifier.size(20.dp),
-        )
-      }
+      Icon(
+        painter = rememberVectorPainter(Icons.Outlined.Tune),
+        tint = contentColorProducer,
+        contentDescription = stringResource(R.string.library_filters_cd),
+        modifier = Modifier.size(20.dp),
+      )
     }
     AnimatedVisibility(
       visible = hasActiveSheetBadge,
@@ -1855,7 +1871,8 @@ private fun LibraryGridCard(
       entranceKey = "lib_grid_${book.id}",
       entranceProgress = coverProgressProvider,
       bottomProgressPercent = if (showActiveProgress) book.activeProgressPercent else null,
-      widthHintDp = 160.dp,
+      // Match Gallery widthHintDp so GRID <-> GALLERY shares decoded Coil memory-cache entries.
+      widthHintDp = 196.dp,
       modifier = Modifier.fillMaxWidth(),
     )
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

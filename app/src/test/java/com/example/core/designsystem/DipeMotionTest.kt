@@ -285,4 +285,9 @@ class DipeMotionTest {
       0.001f,
     )
   }
+
+  @Test
+  fun inFlightPressScaleSemanticsPublishingIsDisabledByDefault() {
+    org.junit.Assert.assertFalse(DipeMotion.reportInFlightPressScaleSemantics)
+  }
 }

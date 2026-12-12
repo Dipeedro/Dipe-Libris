@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,17 +13,17 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,8 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,10 +49,12 @@ import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 
 /**
- * Shared filter pill for Library filter controls. Keeps uniform icon-to-label spacing,
- * vertical centering, balanced padding with or without icons, smooth Editorial Motion transitions,
- * and semantic colors across themes while respecting reduceMotion.
+ * Shared filter pill for Library filter controls. Defers animated container and content color
+ * reads to the draw phase to avoid per-frame recomposition during selection transitions, and uses
+ * a single horizontal visibility animation for optional leading icons while preserving spacing,
+ * accessibility semantics, theme tokens, and reduceMotion behavior.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryFilterPill(
   label: String,
@@ -73,30 +76,22 @@ internal fun LibraryFilterPill(
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
 
-  val containerColor by
+  val containerColorState =
     animateColorAsState(
       targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
       animationSpec = motion.standardTween(180),
       label = "filter_pill_container_color",
     )
-  val contentColor by
+  val contentColorState =
     animateColorAsState(
       targetValue = if (selected) selectedContentColor else unselectedContentColor,
       animationSpec = motion.standardTween(180),
       label = "filter_pill_content_color",
     )
-  val startPadding by
-    animateDpAsState(
-      targetValue = if (leadingIcon != null) 12.dp else 16.dp,
-      animationSpec = motion.standardTween(160),
-      label = "filter_pill_start_padding",
-    )
-  val endPadding by
-    animateDpAsState(
-      targetValue = if (trailingIcon != null) 12.dp else 16.dp,
-      animationSpec = motion.standardTween(160),
-      label = "filter_pill_end_padding",
-    )
+  val contentColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
+
+  val startPadding = if (leadingIcon != null) 12.dp else 16.dp
+  val endPadding = if (trailingIcon != null) 12.dp else 16.dp
 
   var lastLeadingIcon by remember { mutableStateOf(leadingIcon) }
   if (leadingIcon != null) {
@@ -104,32 +99,36 @@ internal fun LibraryFilterPill(
   }
 
   val iconEnter =
-    if (motion.reduceMotion) {
-      EnterTransition.None
-    } else {
-      fadeIn(animationSpec = motion.microInteractionSpec()) +
-        expandHorizontally(
-          animationSpec = motion.standardTween(160),
-          expandFrom = Alignment.Start,
-        ) +
-        scaleIn(
-          animationSpec = motion.microInteractionSpec(),
-          initialScale = 0.8f,
-        )
+    remember(motion.reduceMotion) {
+      if (motion.reduceMotion) {
+        EnterTransition.None
+      } else {
+        fadeIn(animationSpec = motion.microInteractionSpec()) +
+          expandHorizontally(
+            animationSpec = motion.standardTween(160),
+            expandFrom = Alignment.Start,
+          ) +
+          scaleIn(
+            animationSpec = motion.microInteractionSpec(),
+            initialScale = 0.8f,
+          )
+      }
     }
   val iconExit =
-    if (motion.reduceMotion) {
-      ExitTransition.None
-    } else {
-      fadeOut(animationSpec = motion.microInteractionSpec()) +
-        shrinkHorizontally(
-          animationSpec = motion.standardTween(140),
-          shrinkTowards = Alignment.Start,
-        ) +
-        scaleOut(
-          animationSpec = motion.microInteractionSpec(),
-          targetScale = 0.8f,
-        )
+    remember(motion.reduceMotion) {
+      if (motion.reduceMotion) {
+        ExitTransition.None
+      } else {
+        fadeOut(animationSpec = motion.microInteractionSpec()) +
+          shrinkHorizontally(
+            animationSpec = motion.standardTween(140),
+            shrinkTowards = Alignment.Start,
+          ) +
+          scaleOut(
+            animationSpec = motion.microInteractionSpec(),
+            targetScale = 0.8f,
+          )
+      }
     }
 
   Box(
@@ -150,23 +149,21 @@ internal fun LibraryFilterPill(
         ),
     contentAlignment = Alignment.Center,
   ) {
-    Surface(
-      shape = CircleShape,
-      color = containerColor,
-      contentColor = contentColor,
-      modifier = Modifier.defaultMinSize(minHeight = 32.dp),
+    Box(
+      modifier =
+        Modifier.defaultMinSize(minHeight = 32.dp)
+          .clip(CircleShape)
+          .drawBehind { drawRect(color = containerColorState.value) },
+      contentAlignment = Alignment.Center,
     ) {
       Row(
         modifier =
-          Modifier
-            .animateContentSize(animationSpec = motion.standardTween(160))
-            .padding(
-              start = startPadding,
-              end = endPadding,
-              top = 6.dp,
-              bottom = 6.dp,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+          Modifier.padding(
+            start = startPadding,
+            end = endPadding,
+            top = 6.dp,
+            bottom = 6.dp,
+          ),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         AnimatedVisibility(
@@ -175,21 +172,24 @@ internal fun LibraryFilterPill(
           exit = iconExit,
         ) {
           lastLeadingIcon?.let { iconVector ->
-            Icon(
-              imageVector = iconVector,
-              contentDescription = null,
-              tint = contentColor,
-              modifier =
-                Modifier.size(16.dp).let { base ->
-                  if (leadingIconTestTag != null) base.testTag(leadingIconTestTag) else base
-                },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                painter = rememberVectorPainter(iconVector),
+                tint = contentColorProducer,
+                contentDescription = null,
+                modifier =
+                  Modifier.size(16.dp).let { base ->
+                    if (leadingIconTestTag != null) base.testTag(leadingIconTestTag) else base
+                  },
+              )
+              Spacer(modifier = Modifier.width(DipeSpacing.sm))
+            }
           }
         }
-        Text(
+        BasicText(
           text = label,
           style = DipeTheme.typography.uiLabel,
-          color = contentColor,
+          color = contentColorProducer,
           maxLines = 1,
           softWrap = false,
           overflow = TextOverflow.Ellipsis,
@@ -199,10 +199,11 @@ internal fun LibraryFilterPill(
             },
         )
         if (trailingIcon != null) {
+          Spacer(modifier = Modifier.width(DipeSpacing.sm))
           Icon(
-            imageVector = trailingIcon,
+            painter = rememberVectorPainter(trailingIcon),
+            tint = contentColorProducer,
             contentDescription = trailingIconContentDescription,
-            tint = contentColor,
             modifier = Modifier.size(14.dp),
           )
         }
