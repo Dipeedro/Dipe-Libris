@@ -818,19 +818,11 @@ private fun EditorialBottomNavBar(
             animationSpec = motion.standardTween(180),
             label = "nav_tab_indicator_${dest.routeKey}",
           )
-        val iconColor by
-          animateColorAsState(
-            targetValue =
-              if (selected) DipeTheme.colors.bottomNavContent
-              else DipeTheme.colors.bottomNavContentMuted,
-            animationSpec = motion.standardTween(180),
-            label = "nav_tab_icon_color_${dest.routeKey}",
-          )
-        val filledAlphaState =
+        val selectionProgressState =
           animateFloatAsState(
             targetValue = if (selected) 1f else 0f,
             animationSpec = motion.standardTween(180),
-            label = "nav_tab_filled_alpha_${dest.routeKey}",
+            label = "nav_tab_selection_progress_${dest.routeKey}",
           )
 
         Column(
@@ -871,8 +863,10 @@ private fun EditorialBottomNavBar(
             Icon(
               imageVector = dest.unselectedIcon,
               contentDescription = label,
-              tint = iconColor,
-              modifier = Modifier.size(24.dp),
+              tint = DipeTheme.colors.bottomNavContentMuted,
+              modifier =
+                Modifier.size(24.dp)
+                  .graphicsLayer { alpha = (1f - selectionProgressState.value).coerceIn(0f, 1f) },
             )
             Icon(
               imageVector = dest.selectedIcon,
@@ -880,7 +874,7 @@ private fun EditorialBottomNavBar(
               tint = DipeTheme.colors.bottomNavContent,
               modifier =
                 Modifier.size(24.dp)
-                  .graphicsLayer { alpha = filledAlphaState.value },
+                  .graphicsLayer { alpha = selectionProgressState.value.coerceIn(0f, 1f) },
             )
           }
         }

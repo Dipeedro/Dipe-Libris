@@ -5,8 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
@@ -50,7 +48,7 @@ enum class TopLevelDestination(
     routeKey = "home",
     labelRes = R.string.nav_home,
     selectedIcon = Icons.Filled.AutoStories,
-    unselectedIcon = Icons.Outlined.AutoStories,
+    unselectedIcon = DipeIcons.AutoStoriesOutlined,
   ),
   LIBRARY(
     route = LibraryRoute,
@@ -64,7 +62,7 @@ enum class TopLevelDestination(
     routeKey = "statistics",
     labelRes = R.string.nav_statistics,
     selectedIcon = Icons.Filled.BarChart,
-    unselectedIcon = Icons.Outlined.BarChart,
+    unselectedIcon = DipeIcons.BarChartOutlined,
   ),
   PROFILE(
     route = ProfileRoute,
