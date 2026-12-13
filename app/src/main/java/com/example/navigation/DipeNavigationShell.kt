@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -817,9 +818,20 @@ private fun EditorialBottomNavBar(
             animationSpec = motion.standardTween(180),
             label = "nav_tab_indicator_${dest.routeKey}",
           )
-        val iconColor =
-          if (selected) DipeTheme.colors.bottomNavContent
-          else DipeTheme.colors.bottomNavContentMuted
+        val iconColor by
+          animateColorAsState(
+            targetValue =
+              if (selected) DipeTheme.colors.bottomNavContent
+              else DipeTheme.colors.bottomNavContentMuted,
+            animationSpec = motion.standardTween(180),
+            label = "nav_tab_icon_color_${dest.routeKey}",
+          )
+        val filledAlphaState =
+          animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = motion.standardTween(180),
+            label = "nav_tab_filled_alpha_${dest.routeKey}",
+          )
 
         Column(
           modifier =
@@ -852,12 +864,25 @@ private fun EditorialBottomNavBar(
               )
             }
           }
-          Icon(
-            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-            contentDescription = label,
-            tint = iconColor,
+          Box(
             modifier = Modifier.size(24.dp),
-          )
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = dest.unselectedIcon,
+              contentDescription = label,
+              tint = iconColor,
+              modifier = Modifier.size(24.dp),
+            )
+            Icon(
+              imageVector = dest.selectedIcon,
+              contentDescription = null,
+              tint = DipeTheme.colors.bottomNavContent,
+              modifier =
+                Modifier.size(24.dp)
+                  .graphicsLayer { alpha = filledAlphaState.value },
+            )
+          }
         }
       }
     }
