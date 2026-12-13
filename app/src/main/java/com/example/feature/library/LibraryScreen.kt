@@ -65,15 +65,12 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.AlertDialog
@@ -84,6 +81,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,6 +119,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -2079,16 +2078,27 @@ private fun LibraryListRow(
             )
           }
 
+          val menuContainerColor = Color(0xFFE8DEC6)
+          val menuContentColor = Color(0xFF7B6E5D)
+          val menuItemColors =
+            MenuDefaults.itemColors(
+              textColor = menuContentColor,
+              leadingIconColor = menuContentColor,
+            )
+
           DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            containerColor = DipeTheme.colors.surfaceElevated,
+            shape = MaterialTheme.shapes.large,
+            containerColor = menuContainerColor,
           ) {
             DropdownMenuItem(
+              colors = menuItemColors,
               leadingIcon = {
                 Icon(
-                  imageVector = Icons.Outlined.SwapHoriz,
+                  painter = painterResource(R.drawable.ic_menu_status),
                   contentDescription = null,
+                  tint = menuContentColor,
                   modifier = Modifier.size(18.dp),
                 )
               },
@@ -2096,6 +2106,7 @@ private fun LibraryListRow(
                 Text(
                   text = stringResource(R.string.library_row_action_status),
                   style = DipeTheme.typography.uiLabel,
+                  color = menuContentColor,
                 )
               },
               onClick = {
@@ -2105,10 +2116,12 @@ private fun LibraryListRow(
               modifier = Modifier.testTag("library_list_action_status_${book.id}"),
             )
             DropdownMenuItem(
+              colors = menuItemColors,
               leadingIcon = {
                 Icon(
-                  imageVector = Icons.Outlined.Info,
+                  painter = painterResource(R.drawable.ic_menu_details),
                   contentDescription = null,
+                  tint = menuContentColor,
                   modifier = Modifier.size(18.dp),
                 )
               },
@@ -2116,6 +2129,7 @@ private fun LibraryListRow(
                 Text(
                   text = stringResource(R.string.library_row_action_details),
                   style = DipeTheme.typography.uiLabel,
+                  color = menuContentColor,
                 )
               },
               onClick = {
@@ -2125,11 +2139,12 @@ private fun LibraryListRow(
               modifier = Modifier.testTag("library_list_action_details_${book.id}"),
             )
             DropdownMenuItem(
+              colors = menuItemColors,
               leadingIcon = {
                 Icon(
-                  imageVector = Icons.Outlined.DeleteOutline,
+                  painter = painterResource(R.drawable.ic_menu_remove),
                   contentDescription = null,
-                  tint = MaterialTheme.colorScheme.error,
+                  tint = menuContentColor,
                   modifier = Modifier.size(18.dp),
                 )
               },
@@ -2137,7 +2152,7 @@ private fun LibraryListRow(
                 Text(
                   text = stringResource(R.string.library_row_action_remove),
                   style = DipeTheme.typography.uiLabel,
-                  color = MaterialTheme.colorScheme.error,
+                  color = menuContentColor,
                 )
               },
               onClick = {
