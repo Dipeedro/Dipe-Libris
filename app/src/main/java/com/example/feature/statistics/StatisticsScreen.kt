@@ -88,7 +88,7 @@ fun StatisticsScreen(
         PaddingValues(
           start = horizontalPadding,
           end = horizontalPadding,
-          top = DipeSpacing.md + tabletTopSpacing,
+          top = tabletTopSpacing,
           bottom = DipeSpacing.xxl,
         ),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xl),
