@@ -640,7 +640,8 @@ fun LibraryScreen(
           }
         },
         body = { reservedTopHeight ->
-          val listTopPadding = reservedTopHeight + DipeSpacing.md
+          val listTopPadding =
+            reservedTopHeight + if (isLandscape) DipeSpacing.md else 11.dp
           val motion = DipeTheme.motion
           val itemFadeInSpec = remember(motion.reduceMotion) { motion.standardTween<Float>(160) }
           val itemFadeOutSpec = remember(motion.reduceMotion) { motion.standardTween<Float>(120) }
@@ -1257,8 +1258,8 @@ private fun LibraryPortraitHeader(
         modifier =
           Modifier.fillMaxWidth()
             .graphicsLayer { translationY = -topOffsetPx }
-            .padding(top = DipeSpacing.xs, bottom = DipeSpacing.xs),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+            .padding(top = DipeSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
       ) {
         // Row 3: Search pill + [Mode] + [Filters] (+ circular [+] appearing on collapse)
         Box(
@@ -1544,6 +1545,8 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != null) onStatusFilterChange(null)
           },
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
+          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
           leadingIconTestTag = "library_filter_icon_all",
           labelTestTag = "library_filter_label_all",
           modifier = chipModifier.testTag("library_filter_all"),
@@ -1572,6 +1575,8 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != nextStatus) onStatusFilterChange(nextStatus)
           },
           leadingIcon = readingStatusFilterIcon(status),
+          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
           leadingIconTestTag = "library_filter_icon_$key",
           labelTestTag = "library_filter_label_$key",
           modifier = chipModifier.testTag("library_filter_$key"),
@@ -1600,6 +1605,8 @@ private fun LibraryStatusChipsRow(
             }
           },
           leadingIcon = Icons.Outlined.FavoriteBorder,
+          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
           leadingIconTestTag = "library_filter_icon_favorite",
           labelTestTag = "library_filter_label_favorite",
           modifier = chipModifier.testTag("library_filter_favorite"),
