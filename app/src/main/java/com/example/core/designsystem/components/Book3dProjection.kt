@@ -4,6 +4,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.BookCoverBackShape
+import com.example.core.designsystem.BookCoverFrontShape
+import com.example.core.designsystem.DipeRadii
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -14,11 +17,11 @@ import kotlin.math.sin
  * Standard configuration constants and reusable default easing curves and shapes for 3D book presentations.
  */
 object Book3dDefaults {
-  val FrontShape: RoundedCornerShape =
-    RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+  val FORE_CORNER_RADIUS_DP: Dp = DipeRadii.coverForeEdge
 
-  val BackShape: RoundedCornerShape =
-    RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 2.dp, bottomEnd = 2.dp)
+  val FrontShape: RoundedCornerShape = BookCoverFrontShape
+
+  val BackShape: RoundedCornerShape = BookCoverBackShape
 
   val FlipRevealEasing: CubicBezierEasing = CubicBezierEasing(0.24f, 0.0f, 0.16f, 1.0f)
   val FlipReturnEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0.0f, 0.14f, 1.0f)

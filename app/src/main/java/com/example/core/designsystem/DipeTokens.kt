@@ -42,6 +42,8 @@ object DipeSpacing {
 object DipeRadii {
   val none: Dp = 0.dp
   val sharp: Dp = 2.dp
+  val coverSpine: Dp = 4.dp
+  val coverForeEdge: Dp = 8.dp
   val control: Dp = 10.dp
   val surface: Dp = 16.dp
 
@@ -50,6 +52,22 @@ object DipeRadii {
   val card: Dp = control
   val sheet: Dp = surface
 }
+
+val BookCoverFrontShape: RoundedCornerShape =
+  RoundedCornerShape(
+    topStart = DipeRadii.coverSpine,
+    bottomStart = DipeRadii.coverSpine,
+    topEnd = DipeRadii.coverForeEdge,
+    bottomEnd = DipeRadii.coverForeEdge,
+  )
+
+val BookCoverBackShape: RoundedCornerShape =
+  RoundedCornerShape(
+    topStart = DipeRadii.coverForeEdge,
+    bottomStart = DipeRadii.coverForeEdge,
+    topEnd = DipeRadii.coverSpine,
+    bottomEnd = DipeRadii.coverSpine,
+  )
 
 object DipeElevation {
   val flat: Dp = 0.dp

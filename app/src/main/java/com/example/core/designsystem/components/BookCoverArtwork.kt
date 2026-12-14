@@ -73,6 +73,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
 import com.example.core.data.local.media.CoverPlaceholderDetector
+import com.example.core.designsystem.BookCoverFrontShape
 import com.example.core.designsystem.DipeRadii
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
@@ -82,8 +83,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
-private val BookCoverShape =
-  RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+private val BookCoverShape: Shape = BookCoverFrontShape
 
 private val BookSpineShape = RoundedCornerShape(DipeRadii.sharp)
 private val CoverShadowColor = Color(0xFF211A14)

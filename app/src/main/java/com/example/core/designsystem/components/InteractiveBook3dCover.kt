@@ -345,7 +345,7 @@ fun InteractiveBook3dCover(
     isPriorityTile || isPressed || isHoldingFlip || accessibilityInspected || isSelected
 
   val liftOffsetMaxPx = remember(density) { with(density) { 1.6.dp.toPx() } }
-  val foreCornerRadiusPx = remember(density) { with(density) { 6.dp.toPx() } }
+  val foreCornerRadiusPx = remember(density) { with(density) { Book3dDefaults.FORE_CORNER_RADIUS_DP.toPx() } }
   val boardOverhangPx = remember(density) { with(density) { 2.2.dp.toPx() } }
   val frontBoardTargetPx =
     remember(density, thicknessSpec) {
