@@ -42,8 +42,8 @@ object DipeSpacing {
 object DipeRadii {
   val none: Dp = 0.dp
   val sharp: Dp = 2.dp
-  val coverSpine: Dp = 4.dp
-  val coverForeEdge: Dp = 8.dp
+  val coverSpine: Dp = 8.dp
+  val coverForeEdge: Dp = 16.dp
   val control: Dp = 10.dp
   val surface: Dp = 16.dp
 
