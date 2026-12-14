@@ -209,10 +209,10 @@ private val PaperLibraryControlsPalette =
 
 private val InkLibraryControlsPalette =
   LibraryControlsPalette(
-    controlAccentColor = Color(0xFF1A1815),
+    controlAccentColor = Color(0xFFB8A38C),
     filterUnselectedContainer = Color(0xFF1A1815),
-    filterUnselectedText = Color(0xFF1A1815),
-    filterUnselectedIcon = Color(0xFF1A1815),
+    filterUnselectedText = Color(0xFFB8A38C),
+    filterUnselectedIcon = Color(0xFFB8A38C),
     filterSelectedContainer = Color(0xFF5B3423),
     filterSelectedText = Color(0xFFFAF8F3),
     filterSelectedIcon = Color(0xFFFAF8F3),
