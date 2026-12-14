@@ -203,6 +203,7 @@ fun CompactEditorialSearchPill(
   trailingInsetPx: (() -> Float)? = null,
   placeholderOverflowClip: Boolean = false,
   placeholderColor: Color? = null,
+  searchIconColor: Color? = null,
 ) {
   var isFocused by remember { mutableStateOf(false) }
   val motion = DipeTheme.motion
@@ -250,6 +251,7 @@ fun CompactEditorialSearchPill(
         trailingInsetPx = null,
         placeholderOverflowClip = placeholderOverflowClip,
         placeholderColor = placeholderColor,
+        searchIconColor = searchIconColor,
       )
     }
   } else {
@@ -299,6 +301,7 @@ fun CompactEditorialSearchPill(
         trailingInsetPx = trailingInsetPx,
         placeholderOverflowClip = placeholderOverflowClip,
         placeholderColor = placeholderColor,
+        searchIconColor = searchIconColor,
       )
     }
   }
@@ -319,13 +322,15 @@ private fun CompactEditorialSearchPillContent(
   trailingInsetPx: (() -> Float)?,
   placeholderOverflowClip: Boolean,
   placeholderColor: Color?,
+  searchIconColor: Color?,
 ) {
   val motion = DipeTheme.motion
   val searchIconTint by
     animateColorAsState(
       targetValue =
-        if (isFocused) MaterialTheme.colorScheme.secondary
-        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        searchIconColor
+          ?: if (isFocused) MaterialTheme.colorScheme.secondary
+          else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
       animationSpec = motion.standardTween(160),
       label = "search_pill_icon_tint",
     )

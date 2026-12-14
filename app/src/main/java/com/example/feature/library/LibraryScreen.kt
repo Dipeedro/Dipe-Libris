@@ -171,6 +171,12 @@ private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 private const val LIBRARY_CONTENT_ENTER_MS = 170
 private const val LIBRARY_CONTENT_EXIT_MS = 120
 private val LibraryControlContentColor = Color(0xFFB8A38C)
+private val LibraryFilterUnselectedContainerColor = Color(0xFFF5EFE0)
+private val LibraryFilterUnselectedTextColor = Color(0xFFFAF8F3)
+private val LibraryFilterUnselectedIconColor = Color(0xFFB8A38C)
+private val LibraryFilterSelectedContainerColor = Color(0xFFB8A38C)
+private val LibraryFilterSelectedTextColor = Color(0xFFFAF8F3)
+private val LibraryFilterSelectedIconColor = Color(0xFFFAF8F3)
 
 private enum class LibraryHeaderState {
   EXPANDED,
@@ -1279,6 +1285,7 @@ private fun LibraryPortraitHeader(
             trailingInsetPx = { twoButtonsSlotPx + (collapseFraction * addSlotPx) },
             placeholderOverflowClip = isCompactSearch,
             placeholderColor = LibraryControlContentColor,
+            searchIconColor = LibraryFilterUnselectedIconColor,
             modifier = Modifier.fillMaxWidth(),
           )
 
@@ -1407,6 +1414,7 @@ private fun LibraryLandscapeHeader(
               leadingInsetPx = { (1f - collapseFraction) * titleSlotWidthPx.toFloat() },
               placeholderOverflowClip = isCompactSearch,
               placeholderColor = LibraryControlContentColor,
+              searchIconColor = LibraryFilterUnselectedIconColor,
               modifier = Modifier.fillMaxWidth(),
             )
           }
@@ -1521,8 +1529,9 @@ private fun LibraryStatusChipsRow(
             onClick = onClearGenreFilter,
             trailingIcon = Icons.Outlined.Close,
             trailingIconContentDescription = stringResource(R.string.library_filters_clear),
-            selectedContainerColor = MaterialTheme.colorScheme.background,
-            selectedContentColor = LibraryControlContentColor,
+            selectedContainerColor = LibraryFilterSelectedContainerColor,
+            selectedContentColor = LibraryFilterSelectedTextColor,
+            selectedIconColor = LibraryFilterSelectedIconColor,
             labelTestTag = "library_active_genre_label",
             modifier = chipModifier.testTag("library_active_genre_chip"),
           )
@@ -1548,10 +1557,12 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != null) onStatusFilterChange(null)
           },
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
-          selectedContainerColor = MaterialTheme.colorScheme.background,
-          selectedContentColor = LibraryControlContentColor,
-          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = LibraryControlContentColor,
+          selectedContainerColor = LibraryFilterSelectedContainerColor,
+          selectedContentColor = LibraryFilterSelectedTextColor,
+          selectedIconColor = LibraryFilterSelectedIconColor,
+          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
+          unselectedContentColor = LibraryFilterUnselectedTextColor,
+          unselectedIconColor = LibraryFilterUnselectedIconColor,
           leadingIconTestTag = "library_filter_icon_all",
           labelTestTag = "library_filter_label_all",
           modifier = chipModifier.testTag("library_filter_all"),
@@ -1580,10 +1591,12 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != nextStatus) onStatusFilterChange(nextStatus)
           },
           leadingIcon = readingStatusFilterIcon(status),
-          selectedContainerColor = MaterialTheme.colorScheme.background,
-          selectedContentColor = LibraryControlContentColor,
-          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = LibraryControlContentColor,
+          selectedContainerColor = LibraryFilterSelectedContainerColor,
+          selectedContentColor = LibraryFilterSelectedTextColor,
+          selectedIconColor = LibraryFilterSelectedIconColor,
+          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
+          unselectedContentColor = LibraryFilterUnselectedTextColor,
+          unselectedIconColor = LibraryFilterUnselectedIconColor,
           leadingIconTestTag = "library_filter_icon_$key",
           labelTestTag = "library_filter_label_$key",
           modifier = chipModifier.testTag("library_filter_$key"),
@@ -1612,10 +1625,12 @@ private fun LibraryStatusChipsRow(
             }
           },
           leadingIcon = Icons.Outlined.FavoriteBorder,
-          selectedContainerColor = MaterialTheme.colorScheme.background,
-          selectedContentColor = LibraryControlContentColor,
-          unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = LibraryControlContentColor,
+          selectedContainerColor = LibraryFilterSelectedContainerColor,
+          selectedContentColor = LibraryFilterSelectedTextColor,
+          selectedIconColor = LibraryFilterSelectedIconColor,
+          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
+          unselectedContentColor = LibraryFilterUnselectedTextColor,
+          unselectedIconColor = LibraryFilterUnselectedIconColor,
           leadingIconTestTag = "library_filter_icon_favorite",
           labelTestTag = "library_filter_label_favorite",
           modifier = chipModifier.testTag("library_filter_favorite"),

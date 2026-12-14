@@ -68,6 +68,8 @@ internal fun LibraryFilterPill(
   selectedContentColor: Color = DipeTheme.colors.filterPillSelectedContent,
   unselectedContainerColor: Color = DipeTheme.colors.filterPillContainer,
   unselectedContentColor: Color = DipeTheme.colors.filterPillContent,
+  selectedIconColor: Color = selectedContentColor,
+  unselectedIconColor: Color = unselectedContentColor,
   leadingIconTestTag: String? = null,
   labelTestTag: String? = null,
 ) {
@@ -89,6 +91,13 @@ internal fun LibraryFilterPill(
       label = "filter_pill_content_color",
     )
   val contentColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
+  val iconColorState =
+    animateColorAsState(
+      targetValue = if (selected) selectedIconColor else unselectedIconColor,
+      animationSpec = motion.standardTween(180),
+      label = "filter_pill_icon_color",
+    )
+  val iconColorProducer = remember(iconColorState) { ColorProducer { iconColorState.value } }
 
   val startPadding = if (leadingIcon != null) 12.dp else 16.dp
   val endPadding = if (trailingIcon != null) 12.dp else 16.dp
@@ -175,7 +184,7 @@ internal fun LibraryFilterPill(
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 painter = rememberVectorPainter(iconVector),
-                tint = contentColorProducer,
+                tint = iconColorProducer,
                 contentDescription = null,
                 modifier =
                   Modifier.size(16.dp).let { base ->
@@ -202,7 +211,7 @@ internal fun LibraryFilterPill(
           Spacer(modifier = Modifier.width(DipeSpacing.sm))
           Icon(
             painter = rememberVectorPainter(trailingIcon),
-            tint = contentColorProducer,
+            tint = iconColorProducer,
             contentDescription = trailingIconContentDescription,
             modifier = Modifier.size(14.dp),
           )
