@@ -88,6 +88,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,6 +137,8 @@ import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeMotionConfig
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
+import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.BookSpineTile
@@ -170,13 +173,62 @@ private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 
 private const val LIBRARY_CONTENT_ENTER_MS = 170
 private const val LIBRARY_CONTENT_EXIT_MS = 120
-private val LibraryControlContentColor = Color(0xFFB8A38C)
-private val LibraryFilterUnselectedContainerColor = Color(0xFFF5EFE0)
-private val LibraryFilterUnselectedTextColor = Color(0xFFB8A38C)
-private val LibraryFilterUnselectedIconColor = Color(0xFFB8A38C)
-private val LibraryFilterSelectedContainerColor = Color(0xFFB8A38C)
-private val LibraryFilterSelectedTextColor = Color(0xFFFAF8F3)
-private val LibraryFilterSelectedIconColor = Color(0xFFFAF8F3)
+
+@Immutable
+private data class LibraryControlsPalette(
+  val controlAccentColor: Color,
+  val filterUnselectedContainer: Color,
+  val filterUnselectedText: Color,
+  val filterUnselectedIcon: Color,
+  val filterSelectedContainer: Color,
+  val filterSelectedText: Color,
+  val filterSelectedIcon: Color,
+)
+
+private val SepiaLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFFB8A38C),
+    filterUnselectedContainer = Color(0xFFF5EFE0),
+    filterUnselectedText = Color(0xFFB8A38C),
+    filterUnselectedIcon = Color(0xFFB8A38C),
+    filterSelectedContainer = Color(0xFFB8A38C),
+    filterSelectedText = Color(0xFFFAF8F3),
+    filterSelectedIcon = Color(0xFFFAF8F3),
+  )
+
+private val PaperLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFFBCB7AA),
+    filterUnselectedContainer = Color(0xFFEDEAE3),
+    filterUnselectedText = Color(0xFFBCB7AA),
+    filterUnselectedIcon = Color(0xFFBCB7AA),
+    filterSelectedContainer = Color(0xFFBCB7AA),
+    filterSelectedText = Color(0xFFEDEAE3),
+    filterSelectedIcon = Color(0xFFEDEAE3),
+  )
+
+private val InkLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFF1A1815),
+    filterUnselectedContainer = Color(0xFF1A1815),
+    filterUnselectedText = Color(0xFF1A1815),
+    filterUnselectedIcon = Color(0xFF1A1815),
+    filterSelectedContainer = Color(0xFF5B3423),
+    filterSelectedText = Color(0xFFFAF8F3),
+    filterSelectedIcon = Color(0xFFFAF8F3),
+  )
+
+@Composable
+private fun rememberLibraryControlsPalette(): LibraryControlsPalette {
+  val background = MaterialTheme.colorScheme.background
+  return remember(background) {
+    when (background) {
+      InkColorScheme.background -> InkLibraryControlsPalette
+      SepiaColorScheme.background -> SepiaLibraryControlsPalette
+      else -> PaperLibraryControlsPalette
+    }
+  }
+}
 
 private enum class LibraryHeaderState {
   EXPANDED,
@@ -1275,6 +1327,7 @@ private fun LibraryPortraitHeader(
               .padding(horizontal = horizontalPadding),
           contentAlignment = Alignment.CenterStart,
         ) {
+          val controlsPalette = rememberLibraryControlsPalette()
           CompactEditorialSearchPill(
             query = searchQuery,
             onQueryChange = onSearchChange,
@@ -1284,8 +1337,8 @@ private fun LibraryPortraitHeader(
             imeAction = ImeAction.Done,
             trailingInsetPx = { twoButtonsSlotPx + (collapseFraction * addSlotPx) },
             placeholderOverflowClip = isCompactSearch,
-            placeholderColor = LibraryControlContentColor,
-            searchIconColor = LibraryFilterUnselectedIconColor,
+            placeholderColor = controlsPalette.controlAccentColor,
+            searchIconColor = controlsPalette.controlAccentColor,
             modifier = Modifier.fillMaxWidth(),
           )
 
@@ -1404,6 +1457,7 @@ private fun LibraryLandscapeHeader(
                   },
             )
 
+            val controlsPalette = rememberLibraryControlsPalette()
             CompactEditorialSearchPill(
               query = searchQuery,
               onQueryChange = onSearchChange,
@@ -1413,8 +1467,8 @@ private fun LibraryLandscapeHeader(
               imeAction = ImeAction.Done,
               leadingInsetPx = { (1f - collapseFraction) * titleSlotWidthPx.toFloat() },
               placeholderOverflowClip = isCompactSearch,
-              placeholderColor = LibraryControlContentColor,
-              searchIconColor = LibraryFilterUnselectedIconColor,
+              placeholderColor = controlsPalette.controlAccentColor,
+              searchIconColor = controlsPalette.controlAccentColor,
               modifier = Modifier.fillMaxWidth(),
             )
           }
@@ -1482,6 +1536,7 @@ private fun LibraryStatusChipsRow(
 ) {
   val reduceMotion = DipeTheme.motion.reduceMotion
   val fadeBackgroundColor = MaterialTheme.colorScheme.background
+  val controlsPalette = rememberLibraryControlsPalette()
 
   val statusRowState = rememberLazyListState()
   LaunchedEffect(activeGenreName) {
@@ -1529,9 +1584,9 @@ private fun LibraryStatusChipsRow(
             onClick = onClearGenreFilter,
             trailingIcon = Icons.Outlined.Close,
             trailingIconContentDescription = stringResource(R.string.library_filters_clear),
-            selectedContainerColor = LibraryFilterSelectedContainerColor,
-            selectedContentColor = LibraryFilterSelectedTextColor,
-            selectedIconColor = LibraryFilterSelectedIconColor,
+            selectedContainerColor = controlsPalette.filterSelectedContainer,
+            selectedContentColor = controlsPalette.filterSelectedText,
+            selectedIconColor = controlsPalette.filterSelectedIcon,
             labelTestTag = "library_active_genre_label",
             modifier = chipModifier.testTag("library_active_genre_chip"),
           )
@@ -1557,12 +1612,12 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != null) onStatusFilterChange(null)
           },
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
-          selectedContainerColor = LibraryFilterSelectedContainerColor,
-          selectedContentColor = LibraryFilterSelectedTextColor,
-          selectedIconColor = LibraryFilterSelectedIconColor,
-          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
-          unselectedContentColor = LibraryFilterUnselectedTextColor,
-          unselectedIconColor = LibraryFilterUnselectedIconColor,
+          selectedContainerColor = controlsPalette.filterSelectedContainer,
+          selectedContentColor = controlsPalette.filterSelectedText,
+          selectedIconColor = controlsPalette.filterSelectedIcon,
+          unselectedContainerColor = controlsPalette.filterUnselectedContainer,
+          unselectedContentColor = controlsPalette.filterUnselectedText,
+          unselectedIconColor = controlsPalette.filterUnselectedIcon,
           leadingIconTestTag = "library_filter_icon_all",
           labelTestTag = "library_filter_label_all",
           modifier = chipModifier.testTag("library_filter_all"),
@@ -1591,12 +1646,12 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != nextStatus) onStatusFilterChange(nextStatus)
           },
           leadingIcon = readingStatusFilterIcon(status),
-          selectedContainerColor = LibraryFilterSelectedContainerColor,
-          selectedContentColor = LibraryFilterSelectedTextColor,
-          selectedIconColor = LibraryFilterSelectedIconColor,
-          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
-          unselectedContentColor = LibraryFilterUnselectedTextColor,
-          unselectedIconColor = LibraryFilterUnselectedIconColor,
+          selectedContainerColor = controlsPalette.filterSelectedContainer,
+          selectedContentColor = controlsPalette.filterSelectedText,
+          selectedIconColor = controlsPalette.filterSelectedIcon,
+          unselectedContainerColor = controlsPalette.filterUnselectedContainer,
+          unselectedContentColor = controlsPalette.filterUnselectedText,
+          unselectedIconColor = controlsPalette.filterUnselectedIcon,
           leadingIconTestTag = "library_filter_icon_$key",
           labelTestTag = "library_filter_label_$key",
           modifier = chipModifier.testTag("library_filter_$key"),
@@ -1625,12 +1680,12 @@ private fun LibraryStatusChipsRow(
             }
           },
           leadingIcon = Icons.Outlined.FavoriteBorder,
-          selectedContainerColor = LibraryFilterSelectedContainerColor,
-          selectedContentColor = LibraryFilterSelectedTextColor,
-          selectedIconColor = LibraryFilterSelectedIconColor,
-          unselectedContainerColor = LibraryFilterUnselectedContainerColor,
-          unselectedContentColor = LibraryFilterUnselectedTextColor,
-          unselectedIconColor = LibraryFilterUnselectedIconColor,
+          selectedContainerColor = controlsPalette.filterSelectedContainer,
+          selectedContentColor = controlsPalette.filterSelectedText,
+          selectedIconColor = controlsPalette.filterSelectedIcon,
+          unselectedContainerColor = controlsPalette.filterUnselectedContainer,
+          unselectedContentColor = controlsPalette.filterUnselectedText,
+          unselectedIconColor = controlsPalette.filterUnselectedIcon,
           leadingIconTestTag = "library_filter_icon_favorite",
           labelTestTag = "library_filter_label_favorite",
           modifier = chipModifier.testTag("library_filter_favorite"),
@@ -1671,6 +1726,7 @@ private fun LibraryViewModeTrigger(
   onCycleViewMode: () -> Unit,
 ) {
   val motion = DipeTheme.motion
+  val controlsPalette = rememberLibraryControlsPalette()
   val nextMode = nextViewMode(viewMode)
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
@@ -1680,7 +1736,7 @@ private fun LibraryViewModeTrigger(
     interactionSource = interactionSource,
     shape = CircleShape,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentColor = LibraryControlContentColor,
+    contentColor = controlsPalette.controlAccentColor,
     modifier =
       Modifier.size(48.dp)
         .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
@@ -1703,7 +1759,7 @@ private fun LibraryViewModeTrigger(
       ) { targetMode ->
         Icon(
           imageVector = viewModeIcon(targetMode),
-          tint = LibraryControlContentColor,
+          tint = controlsPalette.controlAccentColor,
           contentDescription = stringResource(R.string.library_view_mode_cd),
           modifier = Modifier.size(20.dp),
         )
@@ -1719,6 +1775,7 @@ private fun LibraryFiltersTrigger(
   onOpenFiltersSheet: () -> Unit,
 ) {
   val motion = DipeTheme.motion
+  val controlsPalette = rememberLibraryControlsPalette()
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -1734,7 +1791,7 @@ private fun LibraryFiltersTrigger(
     animateColorAsState(
       targetValue =
         if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondary
-        else LibraryControlContentColor,
+        else controlsPalette.controlAccentColor,
       animationSpec = motion.standardTween(180),
       label = "library_filters_trigger_fg",
     )
