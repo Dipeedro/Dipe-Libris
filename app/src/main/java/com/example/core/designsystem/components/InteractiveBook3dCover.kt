@@ -770,6 +770,7 @@ fun InteractiveBook3dCover(
           onCoverVisualAnalysisChanged = { coverVisualAnalysis = it },
           prioritizeAnalysis = prioritizeAnalysis,
           lazyAnalysisStaggerMs = lazyAnalysisStaggerMs,
+          showPhotoSpineShade = true,
         )
 
         frontOverlay?.invoke(this, isShowingBack)

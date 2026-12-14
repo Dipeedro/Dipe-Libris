@@ -338,6 +338,7 @@ fun BookCoverArtwork(
   onCoverVisualAnalysisChanged: ((BookCoverVisualAnalysis?) -> Unit)? = null,
   prioritizeAnalysis: Boolean = false,
   lazyAnalysisStaggerMs: Long = 0L,
+  showPhotoSpineShade: Boolean = false,
 ) {
   val coverTokens = LocalDipeCoverTokens.current
   val typography = LocalDipeTypography.current
@@ -623,18 +624,22 @@ fun BookCoverArtwork(
               alpha = if (reduceMotion) 1f else photoAlpha.value
             },
         )
-        if (hasLoadedPhoto) {
+        if (hasLoadedPhoto && (showPhotoSpineShade || isFavorite)) {
           Spacer(
             modifier =
               Modifier.fillMaxSize().drawWithCache {
                 val spineGradient =
-                  Brush.horizontalGradient(
-                    0.0f to Color(0x42000000),
-                    0.05f to Color(0x1EFFFFFF),
-                    0.09f to Color.Transparent,
-                    startX = 0f,
-                    endX = size.width,
-                  )
+                  if (showPhotoSpineShade) {
+                    Brush.horizontalGradient(
+                      0.0f to Color(0x42000000),
+                      0.05f to Color(0x1EFFFFFF),
+                      0.09f to Color.Transparent,
+                      startX = 0f,
+                      endX = size.width,
+                    )
+                  } else {
+                    null
+                  }
                 val ribbonPath =
                   if (isFavorite) {
                     val isTiny = compact || size.width < 92.dp.toPx()
@@ -657,7 +662,9 @@ fun BookCoverArtwork(
                     null
                   }
                 onDrawBehind {
-                  drawRect(brush = spineGradient)
+                  if (spineGradient != null) {
+                    drawRect(brush = spineGradient)
+                  }
                   if (ribbonPath != null) {
                     drawPath(path = ribbonPath, color = coverTokens.favoriteRibbon)
                   }
