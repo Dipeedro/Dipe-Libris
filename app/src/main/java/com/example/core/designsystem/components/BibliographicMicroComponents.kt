@@ -202,6 +202,7 @@ fun CompactEditorialSearchPill(
   leadingInsetPx: (() -> Float)? = null,
   trailingInsetPx: (() -> Float)? = null,
   placeholderOverflowClip: Boolean = false,
+  placeholderColor: Color? = null,
 ) {
   var isFocused by remember { mutableStateOf(false) }
   val motion = DipeTheme.motion
@@ -248,6 +249,7 @@ fun CompactEditorialSearchPill(
         leadingInsetPx = null,
         trailingInsetPx = null,
         placeholderOverflowClip = placeholderOverflowClip,
+        placeholderColor = placeholderColor,
       )
     }
   } else {
@@ -296,6 +298,7 @@ fun CompactEditorialSearchPill(
         leadingInsetPx = leadingInsetPx,
         trailingInsetPx = trailingInsetPx,
         placeholderOverflowClip = placeholderOverflowClip,
+        placeholderColor = placeholderColor,
       )
     }
   }
@@ -315,6 +318,7 @@ private fun CompactEditorialSearchPillContent(
   leadingInsetPx: (() -> Float)?,
   trailingInsetPx: (() -> Float)?,
   placeholderOverflowClip: Boolean,
+  placeholderColor: Color?,
 ) {
   val motion = DipeTheme.motion
   val searchIconTint by
@@ -365,9 +369,10 @@ private fun CompactEditorialSearchPillContent(
           text = placeholder,
           style = DipeTheme.typography.uiBody,
           color =
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(
-              alpha = if (isFocused) 0.62f else 0.82f,
-            ),
+            placeholderColor
+              ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                alpha = if (isFocused) 0.62f else 0.82f,
+              ),
           maxLines = 1,
           softWrap = false,
           overflow = if (placeholderOverflowClip) TextOverflow.Clip else TextOverflow.Ellipsis,

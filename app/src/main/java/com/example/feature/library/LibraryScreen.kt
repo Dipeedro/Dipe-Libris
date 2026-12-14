@@ -170,6 +170,7 @@ private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 
 private const val LIBRARY_CONTENT_ENTER_MS = 170
 private const val LIBRARY_CONTENT_EXIT_MS = 120
+private val LibraryControlContentColor = Color(0xFFB8A38C)
 
 private enum class LibraryHeaderState {
   EXPANDED,
@@ -1277,6 +1278,7 @@ private fun LibraryPortraitHeader(
             imeAction = ImeAction.Done,
             trailingInsetPx = { twoButtonsSlotPx + (collapseFraction * addSlotPx) },
             placeholderOverflowClip = isCompactSearch,
+            placeholderColor = LibraryControlContentColor,
             modifier = Modifier.fillMaxWidth(),
           )
 
@@ -1404,6 +1406,7 @@ private fun LibraryLandscapeHeader(
               imeAction = ImeAction.Done,
               leadingInsetPx = { (1f - collapseFraction) * titleSlotWidthPx.toFloat() },
               placeholderOverflowClip = isCompactSearch,
+              placeholderColor = LibraryControlContentColor,
               modifier = Modifier.fillMaxWidth(),
             )
           }
@@ -1518,8 +1521,8 @@ private fun LibraryStatusChipsRow(
             onClick = onClearGenreFilter,
             trailingIcon = Icons.Outlined.Close,
             trailingIconContentDescription = stringResource(R.string.library_filters_clear),
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            selectedContentColor = MaterialTheme.colorScheme.secondary,
+            selectedContainerColor = MaterialTheme.colorScheme.background,
+            selectedContentColor = LibraryControlContentColor,
             labelTestTag = "library_active_genre_label",
             modifier = chipModifier.testTag("library_active_genre_chip"),
           )
@@ -1545,8 +1548,10 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != null) onStatusFilterChange(null)
           },
           leadingIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
+          selectedContainerColor = MaterialTheme.colorScheme.background,
+          selectedContentColor = LibraryControlContentColor,
           unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          unselectedContentColor = LibraryControlContentColor,
           leadingIconTestTag = "library_filter_icon_all",
           labelTestTag = "library_filter_label_all",
           modifier = chipModifier.testTag("library_filter_all"),
@@ -1575,8 +1580,10 @@ private fun LibraryStatusChipsRow(
             if (statusFilter != nextStatus) onStatusFilterChange(nextStatus)
           },
           leadingIcon = readingStatusFilterIcon(status),
+          selectedContainerColor = MaterialTheme.colorScheme.background,
+          selectedContentColor = LibraryControlContentColor,
           unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          unselectedContentColor = LibraryControlContentColor,
           leadingIconTestTag = "library_filter_icon_$key",
           labelTestTag = "library_filter_label_$key",
           modifier = chipModifier.testTag("library_filter_$key"),
@@ -1605,8 +1612,10 @@ private fun LibraryStatusChipsRow(
             }
           },
           leadingIcon = Icons.Outlined.FavoriteBorder,
+          selectedContainerColor = MaterialTheme.colorScheme.background,
+          selectedContentColor = LibraryControlContentColor,
           unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+          unselectedContentColor = LibraryControlContentColor,
           leadingIconTestTag = "library_filter_icon_favorite",
           labelTestTag = "library_filter_label_favorite",
           modifier = chipModifier.testTag("library_filter_favorite"),
@@ -1656,7 +1665,7 @@ private fun LibraryViewModeTrigger(
     interactionSource = interactionSource,
     shape = CircleShape,
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    contentColor = LibraryControlContentColor,
     modifier =
       Modifier.size(48.dp)
         .microPressScale(isPressed = isPressed, scaleDown = 0.94f)
@@ -1679,6 +1688,7 @@ private fun LibraryViewModeTrigger(
       ) { targetMode ->
         Icon(
           imageVector = viewModeIcon(targetMode),
+          tint = LibraryControlContentColor,
           contentDescription = stringResource(R.string.library_view_mode_cd),
           modifier = Modifier.size(20.dp),
         )
@@ -1709,7 +1719,7 @@ private fun LibraryFiltersTrigger(
     animateColorAsState(
       targetValue =
         if (hasActiveSheetBadge) MaterialTheme.colorScheme.secondary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        else LibraryControlContentColor,
       animationSpec = motion.standardTween(180),
       label = "library_filters_trigger_fg",
     )
