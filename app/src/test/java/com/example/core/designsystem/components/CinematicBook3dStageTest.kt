@@ -1,0 +1,831 @@
+package com.example.core.designsystem.components
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import coil.Coil
+import coil.ImageLoader
+import com.example.core.designsystem.DefaultCoverTokens
+import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.PaperColorScheme
+import com.example.core.designsystem.SepiaColorScheme
+import com.example.core.model.AppThemeMode
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CinematicBook3dStageTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private val tempFiles = mutableListOf<File>()
+
+  @After
+  fun cleanup() {
+    tempFiles.forEach { runCatching { it.delete() } }
+    tempFiles.clear()
+    Coil.reset()
+  }
+
+  private fun createQuadrantCoverPng(
+    context: Context,
+    width: Int = 360,
+    height: Int = 540,
+  ): File {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    val paint = Paint()
+    val halfW = width / 2f
+    val halfH = height / 2f
+    paint.color = AndroidColor.rgb(215, 42, 42)
+    canvas.drawRect(0f, 0f, halfW, halfH, paint)
+    paint.color = AndroidColor.rgb(32, 82, 224)
+    canvas.drawRect(halfW, 0f, width.toFloat(), halfH, paint)
+    paint.color = AndroidColor.rgb(36, 178, 72)
+    canvas.drawRect(halfW, halfH, width.toFloat(), height.toFloat(), paint)
+    paint.color = AndroidColor.rgb(228, 192, 34)
+    canvas.drawRect(0f, halfH, halfW, height.toFloat(), paint)
+
+    val file = File(context.cacheDir, "stage1b2_cover_${width}x${height}_${System.nanoTime()}.png")
+    FileOutputStream(file).use { out ->
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+    bitmap.recycle()
+    tempFiles.add(file)
+    return file
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun installTestImageLoader(context: Context) {
+    val loader =
+      ImageLoader.Builder(context)
+        .allowHardware(false)
+        .dispatcher(Dispatchers.Unconfined)
+        .build()
+    Coil.setImageLoader(loader)
+  }
+
+  private fun captureHostRegionBitmap(
+    hostView: View,
+    boundsInRoot: Rect,
+  ): Bitmap {
+    lateinit var cropped: Bitmap
+    composeTestRule.runOnUiThread {
+      val w = hostView.width.coerceAtLeast(1)
+      val h = hostView.height.coerceAtLeast(1)
+      val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+      val canvas = AndroidCanvas(full)
+      hostView.draw(canvas)
+      val left = boundsInRoot.left.roundToInt().coerceIn(0, w - 1)
+      val top = boundsInRoot.top.roundToInt().coerceIn(0, h - 1)
+      val cropW = boundsInRoot.width.roundToInt().coerceIn(1, w - left)
+      val cropH = boundsInRoot.height.roundToInt().coerceIn(1, h - top)
+      cropped = Bitmap.createBitmap(full, left, top, cropW, cropH)
+      full.recycle()
+    }
+    return cropped
+  }
+
+  private fun mapLocalPoint(
+    matrix: Matrix,
+    x: Float,
+    y: Float,
+  ): Offset {
+    val pts = floatArrayOf(x, y)
+    matrix.mapPoints(pts)
+    return Offset(pts[0], pts[1])
+  }
+
+  private fun samplePixel(bitmap: Bitmap, pt: Offset): Int {
+    val px = pt.x.roundToInt().coerceIn(0, bitmap.width - 1)
+    val py = pt.y.roundToInt().coerceIn(0, bitmap.height - 1)
+    return bitmap.getPixel(px, py)
+  }
+
+  private fun argbLuminance(argb: Int): Float {
+    val r = AndroidColor.red(argb) / 255f
+    val g = AndroidColor.green(argb) / 255f
+    val b = AndroidColor.blue(argb) / 255f
+    return 0.2126f * r + 0.7152f * g + 0.0722f * b
+  }
+
+  @Test
+  fun materialsAndDirectionalLightingRespectAllThemesAndFrontCoverFidelity() {
+    val entry = DefaultCoverTokens.paletteFor("Dom Casmurro", "Machado de Assis")
+    val analysis = BookCoverAnalyzer.analyzeTypographicCover(entry, "Dom Casmurro", "Machado de Assis")
+
+    assertEquals(BookStageThemeTone.PAPER, resolveBookStageThemeTone(PaperColorScheme))
+    assertEquals(BookStageThemeTone.SEPIA, resolveBookStageThemeTone(SepiaColorScheme))
+    assertEquals(BookStageThemeTone.INK, resolveBookStageThemeTone(InkColorScheme))
+
+    val paperMat = resolveBookStageMaterialPalette(analysis, entry, BookStageThemeTone.PAPER)
+    val sepiaMat = resolveBookStageMaterialPalette(analysis, entry, BookStageThemeTone.SEPIA)
+    val inkMat = resolveBookStageMaterialPalette(analysis, entry, BookStageThemeTone.INK)
+
+    assertTrue("Ink paper tone must stay calmer than bright Paper", inkMat.paperBaseColor.luminance() < paperMat.paperBaseColor.luminance())
+    assertTrue("Paper theme page block must stay lighter/neutral than Sepia", paperMat.paperBaseColor.luminance() > sepiaMat.paperBaseColor.luminance())
+    assertTrue(
+      "Sepia paper must carry distinctly warmer aged tone than Paper",
+      (sepiaMat.paperBaseColor.red - sepiaMat.paperBaseColor.blue) >
+        (paperMat.paperBaseColor.red - paperMat.paperBaseColor.blue),
+    )
+    assertTrue("Ink theme must expose subtle ambient rim highlight", inkMat.rimHighlightAlpha > 0f)
+    assertEquals("Light themes must keep zero Ink rim highlight", 0f, paperMat.rimHighlightAlpha, 1e-4f)
+    assertTrue("Sepia paper must carry warm hue", sepiaMat.paperBaseColor.red > sepiaMat.paperBaseColor.blue)
+    assertTrue("Ink contact shadow needs strong contrast", inkMat.contactShadowMaxAlpha > paperMat.contactShadowMaxAlpha)
+
+    val frontLight = BookStage3dLighting.directionalLuminance(StageVec3(0f, 0f, -1f))
+    val topLight = BookStage3dLighting.directionalLuminance(StageVec3(0f, -1f, 0f))
+    val bottomLight = BookStage3dLighting.directionalLuminance(StageVec3(0f, +1f, 0f))
+    assertTrue("Top edge must receive stronger key illumination than bottom edge", topLight > bottomLight)
+    assertTrue("Front face luminance must be well lit", frontLight > 0.65f)
+
+    val directFrontVeil =
+      BookStage3dLighting.coverGrazingShadeAlpha(
+        facingRatio = 0.99f,
+        normal3d = StageVec3(0f, 0f, -1f),
+        isFrontCover = true,
+      )
+    val steepFrontVeil =
+      BookStage3dLighting.coverGrazingShadeAlpha(
+        facingRatio = 0.12f,
+        normal3d = StageVec3(+0.98f, 0f, -0.18f),
+        isFrontCover = true,
+      )
+    assertEquals("Direct front cover should have zero darkening veil", 0f, directFrontVeil, 0.01f)
+    assertTrue("Steep angle must remain subtle (<0.18)", steepFrontVeil in 0.05f..0.18f)
+  }
+
+  @Test
+  fun full360RotationWithPhotoCoverRendersAllFacesContinuouslyIncluding90TransitionAndShadow() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context, 360, 540)
+    val bgColor = Color(0xFFFAF8F3)
+    val bgArgb = AndroidColor.rgb(0xFA, 0xF8, 0xF3)
+
+    var activePose by mutableStateOf(BookStage3dPose(0f, 0f))
+    var activePages by mutableStateOf<Int?>(480)
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedStageWPx = 0f
+    var capturedStageHPx = 0f
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      val stageSizeDp = 320.dp
+      val coverWidthDp = 152.dp
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = capturedStageWPx
+
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(bgColor)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = coverFile.absolutePath,
+            publisherText = "Companhia das Letras",
+            publicationYear = 1956,
+            totalPages = activePages,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            testTag = "stage_photo_test",
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.waitForIdle()
+      latestMetrics?.renderedPhotoFrontCover == true
+    }
+
+    val hostView = requireNotNull(hostViewRef)
+
+    // 1. 0° / 0° & 360° / 0°: faithful front cover quadrants + contact shadow
+    for (pose in listOf(BookStage3dPose(0f, 0f), BookStage3dPose(360f, 0f))) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+
+      val m = requireNotNull(latestMetrics)
+      assertTrue(m.isFrontHomographyValid)
+      assertFalse(m.isBackHomographyValid)
+      assertTrue(BookStageFaceRole.FRONT_COVER in m.visibleFaceRoles)
+
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = capturedCoverWPx,
+          heightPx = capturedCoverHPx,
+          thicknessPx = m.thicknessPx,
+          pose = pose,
+          centerX = capturedStageWPx * 0.5f,
+          centerY = capturedStageHPx * 0.47f,
+        )
+      val matrix = Matrix()
+      assertTrue(
+        computeStageFaceHomography(
+          sourceWidth = capturedCoverWPx,
+          sourceHeight = capturedCoverHPx,
+          quad = proj.frontFace.quad,
+          outMatrix = matrix,
+          srcScratch = FloatArray(8),
+          dstScratch = FloatArray(8),
+          matrixValuesScratch = FloatArray(9),
+        ),
+      )
+
+      val rendered = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val tl = samplePixel(rendered, mapLocalPoint(matrix, capturedCoverWPx * 0.20f, capturedCoverHPx * 0.20f))
+        val tr = samplePixel(rendered, mapLocalPoint(matrix, capturedCoverWPx * 0.80f, capturedCoverHPx * 0.20f))
+        assertTrue("Front TL must remain clean Red", AndroidColor.red(tl) > 170 && AndroidColor.blue(tl) < 80)
+        assertTrue("Front TR must remain clean Blue", AndroidColor.blue(tr) > 170 && AndroidColor.red(tr) < 80)
+
+        // Verify NO sharp triangular spine-corner ears stick outside the 8dp rounded spine corners at 0°
+        val outsideSpineTopLeft = samplePixel(rendered, mapLocalPoint(matrix, 1f, 1f))
+        val outsideSpineBotLeft = samplePixel(rendered, mapLocalPoint(matrix, 1f, capturedCoverHPx - 1f))
+        assertTrue(
+          "Spine top-left outer corner at 0° must stay clean background (no triangular ear), got=${Integer.toHexString(outsideSpineTopLeft)}",
+          abs(AndroidColor.red(outsideSpineTopLeft) - AndroidColor.red(bgArgb)) <= 16 &&
+            abs(AndroidColor.blue(outsideSpineTopLeft) - AndroidColor.blue(bgArgb)) <= 16,
+        )
+        val botR = AndroidColor.red(outsideSpineBotLeft)
+        val botG = AndroidColor.green(outsideSpineBotLeft)
+        val botB = AndroidColor.blue(outsideSpineBotLeft)
+        assertTrue(
+          "Spine bottom-left outer corner at 0° must stay neutral bg/shadow (no triangular ear or yellow bleed), got=${Integer.toHexString(outsideSpineBotLeft)}",
+          botR > 180 && botG > 180 && botB > 180 && abs(botR - botB) <= 18,
+        )
+
+        // Contact shadow sits below book bottom and dims paper background slightly
+        val shadowY = proj.shadow.groundY.roundToInt().coerceIn(0, rendered.height - 1)
+        val shadowX = (proj.shadow.centerX + proj.shadow.contactBiasX).roundToInt().coerceIn(0, rendered.width - 1)
+        val shadowSample = rendered.getPixel(shadowX, shadowY)
+        assertTrue(
+          "Contact shadow pixel must be noticeably darker than Paper bg",
+          argbLuminance(shadowSample) < argbLuminance(bgArgb) - 0.03f,
+        )
+      } finally {
+        rendered.recycle()
+      }
+    }
+
+    // 2. -28° / +15°: Front + Crowned Spine + Top Edge Pages
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(-28f, 15f) }
+    composeTestRule.waitForIdle()
+    val threeQuarterLeft = requireNotNull(latestMetrics)
+    assertTrue(threeQuarterLeft.isFrontHomographyValid)
+    assertTrue(BookStageFaceRole.SPINE in threeQuarterLeft.visibleFaceRoles)
+    assertTrue(BookStageFaceRole.TOP_EDGE_PAGES in threeQuarterLeft.visibleFaceRoles)
+    assertTrue(threeQuarterLeft.visibleSpineSegmentCount >= 4)
+
+    // Verify rounded 16dp top-right corner of front cover does NOT have a protruding square rim horn
+    val projLeft34 =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = threeQuarterLeft.thicknessPx,
+        pose = BookStage3dPose(-28f, 15f),
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+      )
+    val leftMatrix = Matrix()
+    assertTrue(
+      computeStageFaceHomography(
+        capturedCoverWPx,
+        capturedCoverHPx,
+        projLeft34.frontFace.quad,
+        leftMatrix,
+        FloatArray(8),
+        FloatArray(8),
+        FloatArray(9),
+      ),
+    )
+    val renderedLeft34 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // Sample right at the unrounded bounding corner (outside the 16dp corner arc)
+      val outsideRoundedCorner =
+        samplePixel(renderedLeft34, mapLocalPoint(leftMatrix, capturedCoverWPx - 1f, 1f))
+      assertTrue(
+        "Unrounded fore-edge corner tip must stay clean background (rounded shell continuity), got=${Integer.toHexString(outsideRoundedCorner)}",
+        abs(AndroidColor.red(outsideRoundedCorner) - AndroidColor.red(bgArgb)) <= 22 &&
+          abs(AndroidColor.blue(outsideRoundedCorner) - AndroidColor.blue(bgArgb)) <= 22,
+      )
+    } finally {
+      renderedLeft34.recycle()
+    }
+
+    // 3. +35° / -15°: Fore-Edge Pages + Bottom Edge Pages + Front Cover + Contact bias right
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(35f, -15f) }
+    composeTestRule.waitForIdle()
+    val threeQuarterRight = requireNotNull(latestMetrics)
+    assertTrue(BookStageFaceRole.FORE_EDGE_PAGES in threeQuarterRight.visibleFaceRoles)
+    assertTrue(BookStageFaceRole.BOTTOM_EDGE_PAGES in threeQuarterRight.visibleFaceRoles)
+    assertTrue(threeQuarterRight.isFrontHomographyValid)
+    assertTrue(
+      "Shadow contactBiasX should differ across -28° vs +35°",
+      abs(threeQuarterRight.shadowMetrics.contactBiasX - threeQuarterLeft.shadowMetrics.contactBiasX) > 2f ||
+        threeQuarterRight.shadowMetrics.centerX != threeQuarterLeft.shadowMetrics.centerX,
+    )
+
+    // Verify NO sharp fore-edge board horns stick past 16dp cover corners in +35° / -15°
+    val projRight34 =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = threeQuarterRight.thicknessPx,
+        pose = BookStage3dPose(35f, -15f),
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+      )
+    val rightMatrix = Matrix()
+    assertTrue(
+      computeStageFaceHomography(
+        capturedCoverWPx,
+        capturedCoverHPx,
+        projRight34.frontFace.quad,
+        rightMatrix,
+        FloatArray(8),
+        FloatArray(8),
+        FloatArray(9),
+      ),
+    )
+    val renderedRight34 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val outsideTopFore = samplePixel(renderedRight34, mapLocalPoint(rightMatrix, capturedCoverWPx - 1f, 1f))
+      val outsideBotFore = samplePixel(renderedRight34, mapLocalPoint(rightMatrix, capturedCoverWPx - 1f, capturedCoverHPx - 1f))
+      assertTrue(
+        "Top fore-edge corner outside 16dp arc must stay background (no sharp rim horn), got=${Integer.toHexString(outsideTopFore)}",
+        abs(AndroidColor.red(outsideTopFore) - AndroidColor.red(bgArgb)) <= 22 &&
+          abs(AndroidColor.blue(outsideTopFore) - AndroidColor.blue(bgArgb)) <= 22,
+      )
+      val botR = AndroidColor.red(outsideBotFore)
+      val botG = AndroidColor.green(outsideBotFore)
+      val botB = AndroidColor.blue(outsideBotFore)
+      assertTrue(
+        "Bottom fore-edge corner outside 16dp arc must stay neutral bg/shadow (no sharp rim horn), got=${Integer.toHexString(outsideBotFore)}",
+        botR > 180 && botG > 180 && botB > 180 && abs(botR - botB) <= 18,
+      )
+    } finally {
+      renderedRight34.recycle()
+    }
+
+    // 4. Smooth transition around 90° (88° -> 90° -> 92°): Fore-edge pages & board rims always intact
+    for (yaw in listOf(88f, 89.5f, 90f, 90.5f, 92f)) {
+      composeTestRule.runOnUiThread { activePose = BookStage3dPose(yaw, 4f) }
+      composeTestRule.waitForIdle()
+      val m = requireNotNull(latestMetrics)
+      assertTrue("Fore-edge pages must stay visible at yaw=$yaw", BookStageFaceRole.FORE_EDGE_PAGES in m.visibleFaceRoles)
+      assertTrue("Front board fore rim must stay visible at yaw=$yaw", BookStageFaceRole.FRONT_BOARD_FORE_RIM in m.visibleFaceRoles)
+      assertTrue("Back board fore rim must stay visible at yaw=$yaw", BookStageFaceRole.BACK_BOARD_FORE_RIM in m.visibleFaceRoles)
+
+      val rendered90 = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val midPixel = rendered90.getPixel(rendered90.width / 2, (rendered90.height * 0.47f).roundToInt())
+        assertTrue(
+          "Book edge at yaw=$yaw must render visible non-background pixels at center",
+          abs(AndroidColor.red(midPixel) - AndroidColor.red(bgArgb)) > 6 ||
+            abs(AndroidColor.blue(midPixel) - AndroidColor.blue(bgArgb)) > 6,
+        )
+      } finally {
+        rendered90.recycle()
+      }
+    }
+
+    // 5. 180° / 0°: Back cover active with BookBackDesignRenderer + Front culled
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(180f, 0f) }
+    composeTestRule.waitForIdle()
+    val backMetrics = requireNotNull(latestMetrics)
+    assertFalse(backMetrics.isFrontHomographyValid)
+    assertTrue(backMetrics.isBackHomographyValid)
+    assertTrue(BookStageFaceRole.BACK_COVER in backMetrics.visibleFaceRoles)
+
+    val rendered180 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val backCenter = rendered180.getPixel(rendered180.width / 2, (rendered180.height * 0.47f).roundToInt())
+      assertTrue(
+        "Back cover center must paint distinct book surface rather than Paper bg",
+        abs(AndroidColor.red(backCenter) - AndroidColor.red(bgArgb)) > 12 ||
+          abs(AndroidColor.green(backCenter) - AndroidColor.green(bgArgb)) > 12 ||
+          abs(AndroidColor.blue(backCenter) - AndroidColor.blue(bgArgb)) > 12,
+      )
+    } finally {
+      rendered180.recycle()
+    }
+
+    // 6. 270° / 0°: Spine faces camera cleanly; front & back culled; ground shadow stays tightly seated
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(270f, 0f) }
+    composeTestRule.waitForIdle()
+    val spineMetrics = requireNotNull(latestMetrics)
+    assertFalse(spineMetrics.isFrontHomographyValid)
+    assertFalse(spineMetrics.isBackHomographyValid)
+    assertTrue(BookStageFaceRole.SPINE in spineMetrics.visibleFaceRoles)
+    assertTrue(spineMetrics.visibleSpineSegmentCount >= 4)
+
+    val rendered270 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val contactX = (spineMetrics.shadowMetrics.centerX + spineMetrics.shadowMetrics.contactBiasX).roundToInt().coerceIn(0, rendered270.width - 1)
+      val contactY = (spineMetrics.shadowMetrics.bookBottomY + 2f).roundToInt().coerceIn(0, rendered270.height - 1)
+      val contactSample = rendered270.getPixel(contactX, contactY)
+      assertTrue(
+        "Contact shadow at 270° must engage immediately below book bottom without a floating gap",
+        argbLuminance(contactSample) < argbLuminance(bgArgb) - 0.02f,
+      )
+    } finally {
+      rendered270.recycle()
+    }
+  }
+
+  @Test
+  fun pageCountsProduceMonotonicVisualThicknessFrom60To950AndValidFallbackForNull() {
+    var activePages by mutableStateOf<Int?>(60)
+    var latestMetrics: BookStage3dMetrics? = null
+
+    composeTestRule.setContent {
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+        CinematicBook3dStage(
+          title = "Os Sertões",
+          author = "Euclides da Cunha",
+          totalPages = activePages,
+          pose = BookStage3dPose(90f, 0f),
+          coverWidthDp = 152.dp,
+          modifier = Modifier.size(300.dp),
+          onMetricsUpdated = { latestMetrics = it },
+        )
+      }
+    }
+
+    val recordedThickness = mutableMapOf<Int?, Float>()
+    for (pages in listOf(60, 250, 600, 950, null)) {
+      composeTestRule.runOnUiThread { activePages = pages }
+      composeTestRule.waitForIdle()
+      val m = requireNotNull(latestMetrics)
+      assertTrue(m.thicknessPx.isFinite() && m.thicknessPx > 4f)
+      recordedThickness[pages] = m.thicknessPx
+    }
+
+    assertTrue("60p < 250p", recordedThickness[60]!! < recordedThickness[250]!!)
+    assertTrue("250p < 600p", recordedThickness[250]!! < recordedThickness[600]!!)
+    assertTrue("600p < 950p", recordedThickness[600]!! < recordedThickness[950]!!)
+    val nullThickness = recordedThickness[null]!!
+    assertTrue(
+      "null pages fallback should sit safely within catalog bounds",
+      nullThickness in recordedThickness[60]!!..recordedThickness[950]!!,
+    )
+  }
+
+  @Test
+  fun typographicCoverThemesAndHarnessControlsSwitchStatesWithoutArtifacts() {
+    var hostViewRef: View? = null
+    var stageBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      Box(modifier = Modifier.onGloballyPositioned { stageBounds = it.boundsInRoot() }) {
+        CinematicBook3dStageHarness()
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("cinematic_book_3d_stage").assertIsDisplayed()
+
+    // Test interactive theme switches: Sepia -> Ink -> Paper
+    composeTestRule.onNodeWithText("Sepia").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Ink").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Paper").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Test page count controls: 60p -> 950p -> null -> 600p
+    composeTestRule.onNodeWithText("60p").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("950p").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("null").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Test back-cover edition seed variation switches back artwork families deterministically
+    composeTestRule.onNodeWithText("180° / 0°").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Edição B").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Edição C").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("yaw=180°", substring = true).performScrollTo().assertIsDisplayed()
+
+    // Test angle sweep including 90° and 270°
+    listOf("0° / 0°", "+35° / -15°", "90° / 0°", "270° / 0°", "-28° / +15°").forEach { label ->
+      composeTestRule.onNodeWithText(label).performScrollTo().performClick()
+      composeTestRule.waitForIdle()
+    }
+    composeTestRule.onNodeWithTag("harness_metrics_summary").performScrollTo().assertIsDisplayed()
+
+    val rendered = captureHostRegionBitmap(requireNotNull(hostViewRef), stageBounds)
+    try {
+      assertTrue(rendered.width > 120 && rendered.height > 120)
+    } finally {
+      rendered.recycle()
+    }
+  }
+
+  @Test
+  fun continuousSpineR22HasNoDoubleTextureSeamsSilhouetteFrayingOrEndCapHolesAcrossAnglesAndThemes() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context, 360, 540)
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(270f, 0f))
+    var activeCoverUri by mutableStateOf<String?>(null)
+    var activePages by mutableStateOf<Int?>(600)
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedStageWPx = 0f
+    var capturedStageHPx = 0f
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      val stageSizeDp = 320.dp
+      val coverWidthDp = 152.dp
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = capturedStageWPx
+
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeCoverUri,
+            publisherText = "Companhia das Letras",
+            publicationYear = 1956,
+            totalPages = activePages,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun colorDistToBg(argb: Int, bgArgb: Int): Int {
+      return abs(AndroidColor.red(argb) - AndroidColor.red(bgArgb)) +
+        abs(AndroidColor.green(argb) - AndroidColor.green(bgArgb)) +
+        abs(AndroidColor.blue(argb) - AndroidColor.blue(bgArgb))
+    }
+
+    fun bgArgbFor(theme: AppThemeMode): Int =
+      when (theme) {
+        AppThemeMode.PAPER, AppThemeMode.SYSTEM -> AndroidColor.rgb(0xFA, 0xF8, 0xF3)
+        AppThemeMode.SEPIA -> AndroidColor.rgb(0xF4, 0xEC, 0xDC)
+        AppThemeMode.INK -> AndroidColor.rgb(0x14, 0x13, 0x11)
+      }
+
+    // 1. 270°/0° spine face-on: verify no dark double-textured horizontal seam at body<->corner junction & clean 8dp corner silhouette
+    val paperBgArgb = bgArgbFor(AppThemeMode.PAPER)
+    composeTestRule.runOnUiThread {
+      activeTheme = AppThemeMode.PAPER
+      activeCoverUri = null
+      activePose = BookStage3dPose(270f, 0f)
+    }
+    composeTestRule.waitForIdle()
+    val m270 = requireNotNull(latestMetrics)
+    val proj270 =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = m270.thicknessPx,
+        pose = BookStage3dPose(270f, 0f),
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+      )
+    val bmp270 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // Sample spine body<->corner seam at top and bottom (above/below decorative rule): should stay smooth with no dark band
+      val bodyTopSeamSeg = proj270.curvedSpineBodySegments[8]
+      val cornerTopAdjacent = proj270.spineTopCornerQuads[8 * BookStage3dDefaults.CORNER_CURVE_STEPS]
+      val seamY = ((bodyTopSeamSeg.quad.topLeft.y + bodyTopSeamSeg.quad.topRight.y) * 0.5f).roundToInt()
+      val bodyInsideY = seamY + 5
+      val cornerInsideY = ((cornerTopAdjacent.quad.topLeft.y + cornerTopAdjacent.quad.topRight.y) * 0.5f).roundToInt()
+      val centerX270 = ((bodyTopSeamSeg.quad.topLeft.x + bodyTopSeamSeg.quad.topRight.x) * 0.5f).roundToInt()
+
+      val lumSeam = argbLuminance(bmp270.getPixel(centerX270, seamY))
+      val lumBody = argbLuminance(bmp270.getPixel(centerX270, bodyInsideY))
+      val lumCorner = argbLuminance(bmp270.getPixel(centerX270, cornerInsideY))
+      assertTrue(
+        "Spine body/corner seam ($lumSeam) must not show a dark double-texture stripe compared to neighbors ($lumBody, $lumCorner)",
+        abs(lumSeam - (lumBody + lumCorner) * 0.5f) < 0.045f,
+      )
+
+      // Outer background left & right of 270° spine must have ZERO protruding 'fiapos'
+      val leftOuterX = (proj270.boundsLeft - 3f).roundToInt().coerceIn(0, bmp270.width - 1)
+      val rightOuterX = (proj270.boundsRight + 3f).roundToInt().coerceIn(0, bmp270.width - 1)
+      for (yFrac in listOf(0.20f, 0.35f, 0.50f, 0.70f, 0.85f)) {
+        val py = (proj270.boundsTop + (proj270.boundsBottom - proj270.boundsTop) * yFrac).roundToInt().coerceIn(0, bmp270.height - 1)
+        assertTrue(
+          "270° left outer silhouette must stay clean background (no fiapos) at yFrac=$yFrac",
+          colorDistToBg(bmp270.getPixel(leftOuterX, py), paperBgArgb) <= 24,
+        )
+        assertTrue(
+          "270° right outer silhouette must stay clean background (no fiapos) at yFrac=$yFrac",
+          colorDistToBg(bmp270.getPixel(rightOuterX, py), paperBgArgb) <= 24,
+        )
+      }
+    } finally {
+      bmp270.recycle()
+    }
+
+    // 2. Bottom & Top spine-to-board/page junctions: verify zero background hole inside end-cap closures
+    val endCapAngles =
+      listOf(
+        BookStage3dPose(-32f, -16f),
+        BookStage3dPose(-28f, 15f),
+        BookStage3dPose(35f, -15f),
+        BookStage3dPose(215f, -15f),
+      )
+    for (pose in endCapAngles) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val m = requireNotNull(latestMetrics)
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = capturedCoverWPx,
+          heightPx = capturedCoverHPx,
+          thicknessPx = m.thicknessPx,
+          pose = pose,
+          centerX = capturedStageWPx * 0.5f,
+          centerY = capturedStageHPx * 0.47f,
+        )
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        for (endCap in listOf(proj.spineTopEndCap, proj.spineBottomEndCap)) {
+          if (!endCap.isVisible) continue
+          for (q3 in endCap.quads) {
+            if (!q3.isVisible || q3.quad.signedScreenArea() < 2.0f) continue
+            val cx = ((q3.quad.topLeft.x + q3.quad.topRight.x + q3.quad.bottomRight.x + q3.quad.bottomLeft.x) * 0.25f)
+              .roundToInt().coerceIn(0, bmp.width - 1)
+            val cy = ((q3.quad.topLeft.y + q3.quad.topRight.y + q3.quad.bottomRight.y + q3.quad.bottomLeft.y) * 0.25f)
+              .roundToInt().coerceIn(0, bmp.height - 1)
+            val px = bmp.getPixel(cx, cy)
+            assertTrue(
+              "EndCap ${q3.partKind} (isTop=${q3.isTop}) at pose=$pose must fill solidly without leaking Paper bg at ($cx,$cy), color=${Integer.toHexString(px)}",
+              colorDistToBg(px, paperBgArgb) > 18,
+            )
+          }
+        }
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // 3. Grazing angle ordering & decoupled curved spine continuity: 355° -> 0° -> 2° and 178° -> 180° -> 185°
+    for (pose in listOf(
+      BookStage3dPose(355f, 0f),
+      BookStage3dPose(0f, 0f),
+      BookStage3dPose(2f, 0f),
+      BookStage3dPose(178f, 0f),
+      BookStage3dPose(180f, 0f),
+      BookStage3dPose(185f, 0f),
+    )) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val m = requireNotNull(latestMetrics)
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = capturedCoverWPx,
+          heightPx = capturedCoverHPx,
+          thicknessPx = m.thicknessPx,
+          pose = pose,
+          centerX = capturedStageWPx * 0.5f,
+          centerY = capturedStageHPx * 0.47f,
+        )
+      assertTrue("Curved spine mesh remains continuously defined at grazing pose=$pose", proj.hasVisibleCurvedSpine)
+      if (pose.normalizedYawDeg == 355f) {
+        assertTrue("355° spine must render after front cover", proj.spineRendersAfterFrontCover)
+      }
+      if (pose.normalizedYawDeg == 185f) {
+        assertTrue("185° spine must render after back cover", proj.spineRendersAfterBackCover)
+      }
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val midPx = bmp.getPixel((capturedStageWPx * 0.5f).roundToInt(), (capturedStageHPx * 0.47f).roundToInt())
+        assertTrue("Book center remains solid at grazing pose=$pose", colorDistToBg(midPx, paperBgArgb) > 20)
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // 4. All 3 themes (Paper, Sepia, Ink) with Coil photo cover + back cover
+    composeTestRule.runOnUiThread {
+      activePose = BookStage3dPose(-28f, 15f)
+      activeCoverUri = coverFile.absolutePath
+    }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.waitForIdle()
+      latestMetrics?.renderedPhotoFrontCover == true
+    }
+    for (theme in listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)) {
+      for (pose in listOf(BookStage3dPose(-28f, 15f), BookStage3dPose(215f, -15f))) {
+        composeTestRule.runOnUiThread {
+          activeTheme = theme
+          activePose = pose
+        }
+        composeTestRule.waitForIdle()
+        val bmp = captureHostRegionBitmap(hostView, boxBounds)
+        try {
+          val bgArgb = bgArgbFor(theme)
+          val topCornerBg = bmp.getPixel(4, 4)
+          assertTrue(
+            "Top-left stage padding stays true $theme background",
+            colorDistToBg(topCornerBg, bgArgb) <= 12,
+          )
+        } finally {
+          bmp.recycle()
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,657 @@
+package com.example.core.designsystem.components
+
+import android.graphics.drawable.Drawable
+import android.util.LruCache
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.memory.MemoryCache
+import coil.request.ImageRequest
+import coil.size.Precision
+import com.example.R
+import com.example.core.designsystem.DipeRadii
+import com.example.core.designsystem.LibronFontFamily
+import com.example.core.designsystem.LocalDipeCoverTokens
+import com.example.core.designsystem.LocalDipeTypography
+import com.example.core.designsystem.LoraFontFamily
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private val StageRecentCoverKeys = LruCache<String, MemoryCache.Key>(64)
+
+@Immutable
+data class BookStage3dMetrics(
+  val pose: BookStage3dPose,
+  val thicknessPx: Float,
+  val visibleFaceRoles: Set<BookStageFaceRole>,
+  val isFrontHomographyValid: Boolean,
+  val isBackHomographyValid: Boolean,
+  val visibleSpineSegmentCount: Int,
+  val shadowMetrics: BookStageShadowMetrics,
+  val renderedPhotoFrontCover: Boolean,
+  val renderedTypographicFrontCover: Boolean,
+  val backArtworkFamily: BackArtworkDesignFamily,
+)
+
+/**
+ * Isolated Stage 1B.2 cinematic closed-hardcover 3D book renderer.
+ *
+ * Reuses Stage 1A rigid-body projection ([BookStage3dProjection]), Stage 1B.1 homography mapping,
+ * Libris cover artwork/analysis, and Libris back-cover design synthesis while maintaining full
+ * independence from the Search 3D cover engine (`InteractiveBook3dCover` / `Book3dProjection`).
+ *
+ * Do NOT integrate into Book Detail yet.
+ */
+@Composable
+fun CinematicBook3dStage(
+  title: String,
+  author: String,
+  modifier: Modifier = Modifier,
+  coverUri: String? = null,
+  fallbackCoverUris: List<String> = emptyList(),
+  publisherText: String? = null,
+  publicationYear: Int? = null,
+  totalPages: Int? = 320,
+  isFavorite: Boolean = false,
+  pose: BookStage3dPose = BookStage3dPose(),
+  coverWidthDp: Dp = 156.dp,
+  contentScale: ContentScale = ContentScale.Crop,
+  backArtworkKey: String? = null,
+  testTag: String? = null,
+  showWireframeOverlay: Boolean = false,
+  onMetricsUpdated: ((BookStage3dMetrics) -> Unit)? = null,
+) {
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val colorScheme = MaterialTheme.colorScheme
+  val coverTokens = LocalDipeCoverTokens.current
+  val typography = LocalDipeTypography.current
+  val textMeasurer = rememberTextMeasurer()
+  val coverCd = stringResource(R.string.cd_book_cover, title)
+  val pagesLabel = totalPages?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.pages_count, it, it) }
+
+  val themeTone = remember(colorScheme) { resolveBookStageThemeTone(colorScheme) }
+  val loadingBackdropColor = colorScheme.surfaceContainerLow
+  val coverPaletteEntry =
+    remember(title, author, coverTokens) {
+      coverTokens.paletteFor(title = title, author = author)
+    }
+
+  val candidateUris =
+    remember(coverUri, fallbackCoverUris) {
+      (listOfNotNull(coverUri?.takeIf { it.isNotBlank() }) + fallbackCoverUris.filter { it.isNotBlank() })
+        .distinct()
+    }
+  var rejectedUris by remember(candidateUris.firstOrNull()) { mutableStateOf(emptySet<String>()) }
+  val activeUri = candidateUris.firstOrNull { it !in rejectedUris }
+
+  val targetWidthPx =
+    remember(coverWidthDp, density) {
+      with(density) { coverWidthDp.roundToPx() }.coerceIn(120, 1600)
+    }
+  val targetHeightPx = (targetWidthPx * 3) / 2
+
+  val imageRequest =
+    remember(activeUri, context, targetWidthPx, targetHeightPx) {
+      activeUri?.let { raw ->
+        val data: Any =
+          when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("content://") ||
+              raw.startsWith("file://") ||
+              raw.startsWith("android.resource://") -> android.net.Uri.parse(raw)
+            raw.startsWith("/") -> File(raw)
+            else -> raw
+          }
+        val cacheKey = "${raw}#${targetWidthPx}x${targetHeightPx}"
+        val fallbackCachedKey = StageRecentCoverKeys.get(raw)
+        ImageRequest.Builder(context)
+          .data(data)
+          .size(targetWidthPx, targetHeightPx)
+          .precision(Precision.INEXACT)
+          .memoryCacheKey(cacheKey)
+          .apply {
+            if (fallbackCachedKey != null && fallbackCachedKey.key != cacheKey) {
+              placeholderMemoryCacheKey(fallbackCachedKey)
+            }
+          }
+          .crossfade(false)
+          .build()
+      }
+    }
+  val painter = imageRequest?.let { rememberAsyncImagePainter(model = it) }
+  val painterState = painter?.state
+  val isInvalidRemotePlaceholder =
+    if (painterState is AsyncImagePainter.State.Success && activeUri?.startsWith("http") == true) {
+      val drawable = painterState.result.drawable
+      val w = drawable.intrinsicWidth
+      val h = drawable.intrinsicHeight
+      (w in 1..48) || (h in 1..48)
+    } else {
+      false
+    }
+
+  LaunchedEffect(activeUri, painterState, isInvalidRemotePlaceholder) {
+    if (activeUri != null && painterState is AsyncImagePainter.State.Success && !isInvalidRemotePlaceholder) {
+      painterState.result.memoryCacheKey?.let { key ->
+        StageRecentCoverKeys.put(activeUri, key)
+      }
+    } else if (activeUri != null && (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)) {
+      if (activeUri !in rejectedUris) {
+        rejectedUris = rejectedUris + activeUri
+      }
+    }
+  }
+
+  val loadedDrawable: Drawable? =
+    if (painterState is AsyncImagePainter.State.Success && !isInvalidRemotePlaceholder) {
+      painterState.result.drawable
+    } else {
+      null
+    }
+  val isPhotoLoading =
+    activeUri != null &&
+      (painterState is AsyncImagePainter.State.Empty || painterState is AsyncImagePainter.State.Loading)
+  val showTypographicFront = activeUri == null || (!isPhotoLoading && loadedDrawable == null)
+
+  val typographicAnalysis =
+    remember(coverPaletteEntry, title, author) {
+      BookCoverAnalyzer.analyzeTypographicCover(
+        paletteEntry = coverPaletteEntry,
+        title = title,
+        author = author,
+      )
+    }
+
+  var resolvedAnalysis by remember(activeUri, typographicAnalysis) {
+    mutableStateOf(typographicAnalysis)
+  }
+  LaunchedEffect(activeUri, loadedDrawable, typographicAnalysis) {
+    resolvedAnalysis =
+      if (loadedDrawable != null && activeUri != null) {
+        val signature = BookCoverAnalyzer.signatureForDrawable(loadedDrawable)
+        BookCoverAnalyzer.getCached(activeUri, signature)
+          ?: BookCoverAnalyzer.analyzeDrawableBounded(
+            cacheKey = activeUri,
+            drawable = loadedDrawable,
+            prioritize = true,
+            lazyStaggerMs = 0L,
+          )
+          ?: typographicAnalysis
+      } else {
+        typographicAnalysis
+      }
+  }
+
+  val materialPalette =
+    remember(resolvedAnalysis, coverPaletteEntry, themeTone, loadedDrawable) {
+      resolveBookStageMaterialPalette(
+        analysis = resolvedAnalysis,
+        coverPaletteEntry = coverPaletteEntry,
+        themeTone = themeTone,
+        hasPhotoFrontCover = loadedDrawable != null,
+      )
+    }
+
+  val coverAspectRatio =
+    remember(loadedDrawable, contentScale) {
+      if (contentScale == ContentScale.Fit && loadedDrawable != null) {
+        val w = loadedDrawable.intrinsicWidth
+        val h = loadedDrawable.intrinsicHeight
+        if (w > 0 && h > 0) (w.toFloat() / h.toFloat()).coerceIn(0.35f, 2.0f) else 2f / 3f
+      } else {
+        2f / 3f
+      }
+    }
+
+  val scratch = remember { StageDrawScratch() }
+  val spineRadiusPx = remember(density) { with(density) { DipeRadii.coverSpine.toPx() } }
+  val foreRadiusPx = remember(density) { with(density) { DipeRadii.coverForeEdge.toPx() } }
+  val effectiveBackSeedKey = backArtworkKey ?: "${title.trim()}|${author.trim()}"
+
+  BoxWithConstraints(
+    modifier =
+      modifier
+        .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+        .semantics { contentDescription = coverCd },
+    contentAlignment = Alignment.Center,
+  ) {
+    val coverW = with(density) { coverWidthDp.toPx() }.coerceAtLeast(1f)
+    val coverH = (coverW / coverAspectRatio).coerceAtLeast(1f)
+    val thicknessPx =
+      remember(coverW, totalPages, density) {
+        calculateStageBookThicknessPx(
+          coverWidthPx = coverW,
+          totalPages = totalPages,
+          densityScale = density.density,
+        )
+      }
+
+    val stageW =
+      if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
+        constraints.maxWidth.toFloat()
+      } else {
+        coverW * 1.55f
+      }
+    val stageH =
+      if (constraints.hasBoundedHeight && constraints.maxHeight > 0) {
+        constraints.maxHeight.toFloat()
+      } else {
+        coverH * 1.38f
+      }
+
+    val boardOverhangPx = remember(density) { with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() } }
+    val frontBoardTargetPx = remember(density) { with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() } }
+    val backBoardTargetPx = remember(density) { with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() } }
+    val shadowGapPx = remember(density) { with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() } }
+
+    val projection =
+      remember(
+        coverW,
+        coverH,
+        thicknessPx,
+        pose,
+        stageW,
+        stageH,
+        boardOverhangPx,
+        frontBoardTargetPx,
+        backBoardTargetPx,
+        shadowGapPx,
+        spineRadiusPx,
+        foreRadiusPx,
+      ) {
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thicknessPx,
+          pose = pose,
+          centerX = stageW * 0.5f,
+          centerY = stageH * 0.47f,
+          boardOverhangPx = boardOverhangPx,
+          frontBoardTargetPx = frontBoardTargetPx,
+          backBoardTargetPx = backBoardTargetPx,
+          shadowGapPx = shadowGapPx,
+          spineRadiusPx = spineRadiusPx,
+          foreRadiusPx = foreRadiusPx,
+        )
+      }
+
+    val frontLayouts =
+      remember(
+        showTypographicFront,
+        title,
+        author,
+        coverW,
+        coverH,
+        thicknessPx,
+        typography,
+        density,
+      ) {
+        val spineMaxW = (coverH * 0.72f).roundToInt().coerceAtLeast(1)
+        val spineTitleStyle =
+          when {
+            thicknessPx >= with(density) { 36.dp.toPx() } ->
+              typography.bookSpineTitle.copy(fontSize = 11.5.sp, lineHeight = 13.sp)
+            else ->
+              typography.bookSpineTitle.copy(fontSize = 9.5.sp, lineHeight = 11.sp, letterSpacing = 0.1.sp)
+          }
+        val spineLayout =
+          textMeasurer.measure(
+            text = AnnotatedString(title),
+            style = spineTitleStyle,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+            constraints = Constraints(maxWidth = spineMaxW),
+          )
+        if (!showTypographicFront) {
+          StageTypographicFrontLayouts(
+            titleLayout = spineLayout,
+            authorLayout = spineLayout,
+            monogramLayout = null,
+            spineTitleLayout = spineLayout,
+          )
+        } else {
+          val padStart = coverW * 0.14f
+          val padEnd = coverW * 0.11f
+          val textMaxW = (coverW - padStart - padEnd).roundToInt().coerceAtLeast(1)
+          val titleStyle =
+            if (coverW < with(density) { 140.dp.toPx() }) {
+              typography.bookCoverTitle.copy(fontSize = 13.5.sp, lineHeight = 17.sp)
+            } else {
+              typography.bookCoverTitle
+            }
+          val authorStyle =
+            if (coverW < with(density) { 140.dp.toPx() }) {
+              typography.bookCoverAuthor.copy(fontSize = 8.5.sp, letterSpacing = 0.9.sp)
+            } else {
+              typography.bookCoverAuthor
+            }
+          StageTypographicFrontLayouts(
+            titleLayout =
+              textMeasurer.measure(
+                text = AnnotatedString(title),
+                style = titleStyle,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 4,
+                constraints = Constraints(maxWidth = textMaxW),
+              ),
+            authorLayout =
+              textMeasurer.measure(
+                text = AnnotatedString(author.uppercase()),
+                style = authorStyle,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                constraints = Constraints(maxWidth = textMaxW),
+              ),
+            monogramLayout = null,
+            spineTitleLayout = spineLayout,
+          )
+        }
+      }
+
+    val backPrepared =
+      remember(
+        resolvedAnalysis,
+        materialPalette,
+        effectiveBackSeedKey,
+        publisherText,
+        publicationYear,
+        pagesLabel,
+        author,
+        coverW,
+        coverH,
+        typography,
+        density,
+      ) {
+        val backPalette = materialPalette.backRenderPalette
+        val compSpec =
+          BookCoverAnalyzer.resolveCompositionSpec(
+            analysis = resolvedAnalysis,
+            stableBookKey = effectiveBackSeedKey,
+          )
+        val dpPx = { dpVal: Float -> dpVal * density.density }
+        val baseBrush =
+          when {
+            compSpec.family == BackArtworkDesignFamily.MONOCHROMATIC ->
+              Brush.verticalGradient(
+                0.0f to lerp(backPalette.midFieldColor, backPalette.lightSupportColor, 0.12f),
+                0.58f to backPalette.midFieldColor,
+                1.0f to lerp(backPalette.midFieldColor, backPalette.darkContrastColor, 0.10f),
+                startY = 0f,
+                endY = coverH,
+              )
+            resolvedAnalysis.spatial.leftVsRightContrast > resolvedAnalysis.spatial.topVsBottomContrast * 1.18f -> {
+              val leftTone = lerp(backPalette.topFieldColor, resolvedAnalysis.spatial.leftColor, 0.35f)
+              val rightTone = lerp(backPalette.bottomFieldColor, resolvedAnalysis.spatial.rightColor, 0.35f)
+              Brush.linearGradient(
+                0.0f to leftTone,
+                0.55f to backPalette.midFieldColor,
+                1.0f to rightTone,
+                start = Offset(0f, 0f),
+                end = Offset(coverW, coverH),
+              )
+            }
+            else ->
+              Brush.verticalGradient(
+                0.0f to backPalette.topFieldColor,
+                0.52f to backPalette.midFieldColor,
+                1.0f to backPalette.bottomFieldColor,
+                startY = 0f,
+                endY = coverH,
+              )
+          }
+        val preparedGeom =
+          BookBackDesignRenderer.prepareGeometry(
+            w = coverW,
+            h = coverH,
+            dpToPx = dpPx,
+            analysis = resolvedAnalysis,
+            spec = compSpec,
+            palette = backPalette,
+          )
+        val upperCushionBrush =
+          if (backPalette.textCushionAlpha > 0.01f) {
+            Brush.verticalGradient(
+              0.0f to backPalette.textCushionColor.copy(alpha = backPalette.textCushionAlpha),
+              0.28f to backPalette.textCushionColor.copy(alpha = backPalette.textCushionAlpha * 0.45f),
+              0.38f to Color.Transparent,
+              startY = 0f,
+              endY = coverH,
+            )
+          } else null
+        val isDarkSurface = materialPalette.isDarkBackSurface
+        val spineCreaseBrush =
+          Brush.horizontalGradient(
+            0.955f to Color.Transparent,
+            0.980f to backPalette.darkContrastColor.copy(alpha = if (isDarkSurface) 0.16f else 0.08f),
+            1.0f to backPalette.darkContrastColor.copy(alpha = if (isDarkSurface) 0.22f else 0.12f),
+            startX = 0f,
+            endX = coverW,
+          )
+
+        val primaryFont =
+          when (compSpec.typographyStyle) {
+            BackTypographyStyle.EDITORIAL_SERIF,
+            BackTypographyStyle.DECORATIVE_BADGE,
+            -> typography.displayFontFamily
+            BackTypographyStyle.GEOMETRIC_SANS -> typography.bodyFontFamily
+            BackTypographyStyle.MINIMAL_QUIET -> LoraFontFamily
+          }
+        val primaryLabelText = publisherText ?: author.trim().takeIf { it.isNotEmpty() }
+        val isMinimalText = compSpec.typographyStyle == BackTypographyStyle.MINIMAL_QUIET
+        val showHeader =
+          publisherText != null &&
+            (compSpec.typographyStyle == BackTypographyStyle.EDITORIAL_SERIF ||
+              compSpec.typographyStyle == BackTypographyStyle.DECORATIVE_BADGE)
+        val textMaxW = max(1, (coverW - dpPx(22f)).roundToInt())
+
+        val primaryLayout =
+          primaryLabelText?.let { txt ->
+            textMeasurer.measure(
+              text = AnnotatedString(txt),
+              style =
+                TextStyle(
+                  fontFamily = primaryFont,
+                  fontWeight =
+                    if (isMinimalText || primaryFont == LibronFontFamily) FontWeight.Normal
+                    else FontWeight.Medium,
+                  fontSize = if (isMinimalText) 10.5.sp else 11.5.sp,
+                  lineHeight = if (isMinimalText) 12.5.sp else 13.5.sp,
+                  letterSpacing =
+                    when (compSpec.typographyStyle) {
+                      BackTypographyStyle.GEOMETRIC_SANS -> 0.1.sp
+                      BackTypographyStyle.MINIMAL_QUIET -> 0.25.sp
+                      else -> (-0.1).sp
+                    },
+                ),
+              overflow = TextOverflow.Ellipsis,
+              maxLines = 2,
+              constraints = Constraints(maxWidth = textMaxW),
+            )
+          }
+        val yearLayout =
+          publicationYear?.let { yr ->
+            val useLargeYear = primaryLayout == null
+            textMeasurer.measure(
+              text = AnnotatedString(yr.toString()),
+              style =
+                TextStyle(
+                  fontFamily = if (useLargeYear) primaryFont else typography.bodyFontFamily,
+                  fontWeight =
+                    if (useLargeYear && primaryFont == LibronFontFamily) FontWeight.Normal
+                    else FontWeight.Medium,
+                  fontSize =
+                    when {
+                      useLargeYear -> 12.sp
+                      isMinimalText -> 9.5.sp
+                      else -> 10.sp
+                    },
+                  lineHeight = if (useLargeYear) 14.sp else 12.sp,
+                  fontFeatureSettings = "tnum",
+                ),
+              overflow = TextOverflow.Ellipsis,
+              maxLines = 1,
+              constraints = Constraints(maxWidth = textMaxW),
+            )
+          }
+        val pagesLayout =
+          pagesLabel?.let { pg ->
+            val standalone = primaryLayout == null && yearLayout == null
+            textMeasurer.measure(
+              text = AnnotatedString(pg),
+              style =
+                TextStyle(
+                  fontFamily = typography.bodyFontFamily,
+                  fontWeight = if (standalone) FontWeight.Medium else FontWeight.Normal,
+                  fontSize =
+                    when {
+                      standalone -> 10.5.sp
+                      isMinimalText -> 9.sp
+                      else -> 9.5.sp
+                    },
+                  lineHeight = if (standalone) 13.sp else 11.5.sp,
+                  fontFeatureSettings = "tnum",
+                ),
+              overflow = TextOverflow.Ellipsis,
+              maxLines = 1,
+              constraints = Constraints(maxWidth = textMaxW),
+            )
+          }
+
+        StageBackCoverPreparedData(
+          compositionSpec = compSpec,
+          preparedGeometry = preparedGeom,
+          baseBrush = baseBrush,
+          upperCushionBrush = upperCushionBrush,
+          spineCreaseBrush = spineCreaseBrush,
+          primaryLabelLayout = primaryLayout,
+          yearLayout = yearLayout,
+          pagesLayout = pagesLayout,
+          showDecorativeHeader = showHeader,
+          isDecorativeBadge = compSpec.typographyStyle == BackTypographyStyle.DECORATIVE_BADGE,
+          ruleWidthPx = dpPx(if (isMinimalText) 12f else 16f),
+        )
+      }
+
+    // Metrics telemetry for verification/harness without allocating per draw
+    LaunchedEffect(
+      projection,
+      loadedDrawable,
+      showTypographicFront,
+      backPrepared,
+    ) {
+      if (onMetricsUpdated != null) {
+        val scratchSrc = FloatArray(8)
+        val scratchDst = FloatArray(8)
+        val scratchMatVals = FloatArray(9)
+        val scratchMatrix = android.graphics.Matrix()
+        val frontOk =
+          projection.frontFace.isVisible &&
+            computeStageFaceHomography(
+              sourceWidth = coverW,
+              sourceHeight = coverH,
+              quad = projection.frontFace.quad,
+              outMatrix = scratchMatrix,
+              srcScratch = scratchSrc,
+              dstScratch = scratchDst,
+              matrixValuesScratch = scratchMatVals,
+            )
+        val backOk =
+          projection.backFace.isVisible &&
+            computeStageFaceHomography(
+              sourceWidth = coverW,
+              sourceHeight = coverH,
+              quad = projection.backFace.quad,
+              outMatrix = scratchMatrix,
+              srcScratch = scratchSrc,
+              dstScratch = scratchDst,
+              matrixValuesScratch = scratchMatVals,
+            )
+        onMetricsUpdated.invoke(
+          BookStage3dMetrics(
+            pose = projection.pose,
+            thicknessPx = projection.thicknessPx,
+            visibleFaceRoles = projection.visibleOrderedFaces.map { it.role }.toSet(),
+            isFrontHomographyValid = frontOk,
+            isBackHomographyValid = backOk,
+            visibleSpineSegmentCount = projection.spineSegments.count { it.isVisible },
+            shadowMetrics = projection.shadow,
+            renderedPhotoFrontCover = frontOk && loadedDrawable != null,
+            renderedTypographicFrontCover = frontOk && loadedDrawable == null && showTypographicFront,
+            backArtworkFamily = backPrepared.compositionSpec.family,
+          ),
+        )
+      }
+    }
+
+    Canvas(
+      modifier =
+        with(density) {
+          Modifier.width(stageW.toDp()).height(stageH.toDp())
+        },
+    ) {
+      renderCinematicBookStage(
+        projection = projection,
+        material = materialPalette,
+        coverW = coverW,
+        coverH = coverH,
+        spineRadiusPx = spineRadiusPx,
+        foreRadiusPx = foreRadiusPx,
+        loadedDrawable = loadedDrawable,
+        isPhotoLoading = isPhotoLoading,
+        loadingBackdropColor = loadingBackdropColor,
+        contentScale = contentScale,
+        coverPaletteEntry = coverPaletteEntry,
+        favoriteRibbonColor = coverTokens.favoriteRibbon,
+        isFavorite = isFavorite,
+        pageEdgeLight = coverTokens.pageEdgeLight,
+        pageEdgeShadow = coverTokens.pageEdgeShadow,
+        frontLayouts = frontLayouts,
+        backPrepared = backPrepared,
+        scratch = scratch,
+      )
+      if (showWireframeOverlay) {
+        renderStageGeometryWireframeOverlay(
+          projection = projection,
+          scratch = scratch,
+        )
+      }
+    }
+  }
+}

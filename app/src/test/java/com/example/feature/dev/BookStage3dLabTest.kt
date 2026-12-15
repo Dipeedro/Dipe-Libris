@@ -1,0 +1,666 @@
+package com.example.feature.dev
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import coil.Coil
+import coil.ImageLoader
+import com.example.R
+import com.example.core.data.local.db.DipeLibrisDatabase
+import com.example.core.data.local.preferences.UserPreferences
+import com.example.core.data.repository.RoomLibraryRepository
+import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.components.BookStage3dPose
+import com.example.core.dev.DevToolsBridge
+import com.example.core.model.AppThemeMode
+import com.example.core.model.CopyMediaType
+import com.example.core.model.EditionFormat
+import com.example.core.model.ReadingStatus
+import com.example.feature.settings.SettingsScreen
+import com.example.navigation.TopLevelDestination
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class BookStage3dLabTest {
+
+  @get:Rule val composeTestRule = createComposeRule()
+
+  private lateinit var context: Context
+  private lateinit var db: DipeLibrisDatabase
+  private lateinit var libraryRepo: RoomLibraryRepository
+  private val tempFiles = mutableListOf<File>()
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Before
+  fun setup() {
+    context = ApplicationProvider.getApplicationContext()
+    db =
+      Room.inMemoryDatabaseBuilder(context, DipeLibrisDatabase::class.java)
+        .allowMainThreadQueries()
+        .build()
+    libraryRepo =
+      RoomLibraryRepository(
+        bookDao = db.bookDao(),
+        shelfDao = db.shelfDao(),
+        editionDao = db.editionDao(),
+        copyDao = db.copyDao(),
+        readingJourneyDao = db.readingJourneyDao(),
+        database = db,
+      )
+    Coil.setImageLoader(
+      ImageLoader.Builder(context)
+        .allowHardware(false)
+        .dispatcher(Dispatchers.Unconfined)
+        .build()
+    )
+  }
+
+  @After
+  fun tearDown() {
+    db.close()
+    tempFiles.forEach { runCatching { it.delete() } }
+    tempFiles.clear()
+    Coil.reset()
+  }
+
+  private fun sampleResourceUri(): String =
+    "android.resource://${context.packageName}/${R.drawable.img_dev_lab_photo_cover}"
+
+  private fun createSolidCoverFile(
+    r: Int,
+    g: Int,
+    b: Int,
+    width: Int = 240,
+    height: Int = 360,
+  ): File {
+    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(bmp)
+    val p = Paint().apply { color = AndroidColor.rgb(r, g, b) }
+    c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+    val file = File(context.cacheDir, "lab_test_cover_${System.nanoTime()}.png")
+    FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+    bmp.recycle()
+    tempFiles.add(file)
+    return file
+  }
+
+  private fun captureRegionBitmap(
+    hostView: View,
+    boundsInRoot: Rect,
+  ): Bitmap {
+    lateinit var cropped: Bitmap
+    composeTestRule.runOnUiThread {
+      val w = hostView.width.coerceAtLeast(1)
+      val h = hostView.height.coerceAtLeast(1)
+      val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+      hostView.draw(AndroidCanvas(full))
+      val left = boundsInRoot.left.roundToInt().coerceIn(0, w - 1)
+      val top = boundsInRoot.top.roundToInt().coerceIn(0, h - 1)
+      val cropW = boundsInRoot.width.roundToInt().coerceIn(1, w - left)
+      val cropH = boundsInRoot.height.roundToInt().coerceIn(1, h - top)
+      cropped = Bitmap.createBitmap(full, left, top, cropW, cropH)
+      full.recycle()
+    }
+    return cropped
+  }
+
+  private fun countDiffPixels(a: Bitmap, b: Bitmap): Int {
+    val w = minOf(a.width, b.width)
+    val h = minOf(a.height, b.height)
+    var diffs = 0
+    for (y in 0 until h step 2) {
+      for (x in 0 until w step 2) {
+        if (a.getPixel(x, y) != b.getPixel(x, y)) diffs++
+      }
+    }
+    return diffs
+  }
+
+  @Test
+  fun singleFingerOrbitRotatesFreelyAcross360DegreesAndPitchWithoutInversion() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    val cameraState = BookStage3dLabCameraState()
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(390.dp, 780.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+            cameraState = cameraState,
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Initial pose matches default 3/4 view (332° yaw, +15° pitch)
+    assertEquals(332f, cameraState.yawDeg, 0.1f)
+    assertEquals(15f, cameraState.pitchDeg, 0.1f)
+
+    // Drag across more than 360 degrees horizontally to confirm no 180-degree limit and clean wrap
+    val yawTrail = mutableListOf(cameraState.yawDeg)
+    repeat(10) {
+      composeTestRule.onNodeWithTag("lab_3d_viewport").performTouchInput {
+        down(center)
+        moveBy(Offset(-140f, 0f))
+        up()
+      }
+      composeTestRule.waitForIdle()
+      yawTrail.add(cameraState.yawDeg)
+    }
+    val reachedBackQuarter = yawTrail.any { it in 140f..220f }
+    val reachedSpineQuarter = yawTrail.any { it in 230f..310f }
+    val reachedForeQuarter = yawTrail.any { it in 40f..130f }
+    assertTrue("Expected yaw trail to visit fore-edge region: $yawTrail", reachedForeQuarter)
+    assertTrue("Expected yaw trail to visit back-cover region: $yawTrail", reachedBackQuarter)
+    assertTrue("Expected yaw trail to visit spine region: $yawTrail", reachedSpineQuarter)
+
+    // Rotate to back view (~180°) and verify vertical pitch drag works identically without inversion
+    cameraState.snapReset()
+    composeTestRule.waitForIdle()
+    // Apply direct drag to reach back cover (~180°)
+    composeTestRule.onNodeWithTag("lab_3d_viewport").performTouchInput {
+      down(center)
+      moveBy(Offset(320f, 0f))
+      up()
+    }
+    composeTestRule.waitForIdle()
+    val pitchBeforeDownDrag = cameraState.pitchDeg
+    composeTestRule.onNodeWithTag("lab_3d_viewport").performTouchInput {
+      down(center)
+      moveBy(Offset(0f, -120f))
+      up()
+    }
+    composeTestRule.waitForIdle()
+    assertTrue(
+      "Dragging up should lower pitch cleanly even near back/side angles ($pitchBeforeDownDrag -> ${cameraState.pitchDeg})",
+      cameraState.pitchDeg < pitchBeforeDownDrag,
+    )
+    assertTrue(cameraState.pitchDeg in BookStage3dPose.MIN_PITCH_DEG..BookStage3dPose.MAX_PITCH_DEG)
+
+    // Verify finger release stops immediately with zero drift after waiting
+    val yawAtRelease = cameraState.yawDeg
+    val pitchAtRelease = cameraState.pitchDeg
+    composeTestRule.mainClock.advanceTimeBy(300L)
+    composeTestRule.waitForIdle()
+    assertEquals(yawAtRelease, cameraState.yawDeg, 0.001f)
+    assertEquals(pitchAtRelease, cameraState.pitchDeg, 0.001f)
+  }
+
+  @Test
+  fun twoFingerPinchZoomPanAndLiftTransitionProduceNoJump() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    val cameraState = BookStage3dLabCameraState()
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(400.dp, 800.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+            cameraState = cameraState,
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Pinch out to zoom in + pan centroid simultaneously
+    composeTestRule.onNodeWithTag("lab_3d_viewport").performTouchInput {
+      val p0Start = Offset(centerX - 45f, centerY)
+      val p1Start = Offset(centerX + 45f, centerY)
+      down(0, p0Start)
+      down(1, p1Start)
+      moveTo(0, Offset(centerX - 135f, centerY - 20f))
+      moveTo(1, Offset(centerX + 135f, centerY - 20f))
+      // Lift pointer 1 (2 -> 1 transition): must NOT cause an orbit yaw/pitch spike
+      up(1)
+      moveTo(0, Offset(centerX - 135f, centerY - 20f))
+      up(0)
+    }
+    composeTestRule.waitForIdle()
+
+    assertTrue("Expected pinch to zoom in above 1.5x, was ${cameraState.zoom}", cameraState.zoom > 1.5f)
+    assertTrue("Zoom must respect max bound", cameraState.zoom <= BookStage3dLabCameraState.MAX_ZOOM)
+    assertEquals(
+      "2->1 finger lift must preserve yaw without jumping",
+      BookStage3dLabCameraState.DEFAULT_YAW_DEG,
+      cameraState.yawDeg,
+      0.5f,
+    )
+
+    // Verify telemetry readout reflects updated zoom
+    composeTestRule
+      .onNodeWithTag("lab_telemetry_zoom")
+      .assertIsDisplayed()
+
+    // Verify pan clamping via model math even under extreme pan deltas
+    cameraState.applyPinchPan(
+      zoomFactor = 10f,
+      panDelta = Offset(9999f, -9999f),
+      centroid = Offset(200f, 400f),
+      viewportSize = IntSize(400, 800),
+    )
+    assertEquals(BookStage3dLabCameraState.MAX_ZOOM, cameraState.zoom, 0.001f)
+    assertTrue(abs(cameraState.panX) <= 400f * 1.4f)
+    assertTrue(abs(cameraState.panY) <= 800f * 1.4f)
+
+    // Pinch in beyond lower limit clamps cleanly at MIN_ZOOM and re-centers pan
+    cameraState.applyPinchPan(
+      zoomFactor = 0.05f,
+      panDelta = Offset(100f, 100f),
+      centroid = Offset(200f, 400f),
+      viewportSize = IntSize(400, 800),
+    )
+    assertEquals(BookStage3dLabCameraState.MIN_ZOOM, cameraState.zoom, 0.001f)
+    assertEquals(0f, cameraState.panX, 0.001f)
+    assertEquals(0f, cameraState.panY, 0.001f)
+
+    // Reset button restores default 3/4 pose and 1.0x zoom
+    cameraState.applyOrbitDrag(deltaPx = Offset(120f, 80f), density = 1f)
+    composeTestRule.onNodeWithTag("lab_reset_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(BookStage3dLabCameraState.DEFAULT_YAW_DEG, cameraState.yawDeg, 0.01f)
+    assertEquals(BookStage3dLabCameraState.DEFAULT_PITCH_DEG, cameraState.pitchDeg, 0.01f)
+    assertEquals(BookStage3dLabCameraState.DEFAULT_ZOOM, cameraState.zoom, 0.01f)
+    assertEquals(0f, cameraState.panX, 0.01f)
+    assertEquals(0f, cameraState.panY, 0.01f)
+  }
+
+  @Test
+  fun modelSwitchingLoadsTypographicPhotoAndRealLibraryBookEditionsReadOnly() {
+    val edition1Cover = createSolidCoverFile(r = 185, g = 45, b = 45)
+    val edition2Cover = createSolidCoverFile(r = 30, g = 92, b = 195)
+
+    val workWithEditionsId: Long
+    val edition2Id: Long
+    val workWithoutCoverId: Long
+    runBlocking {
+      workWithEditionsId =
+        libraryRepo.addBook(
+          title = "Memórias Póstumas de Brás Cubas",
+          author = "Machado de Assis",
+          totalPages = 320,
+          publicationYear = 1881,
+          editionNote = "Editora Ática",
+          status = ReadingStatus.READING,
+          coverUri = edition1Cover.toURI().toString(),
+          format = EditionFormat.HARDCOVER,
+          copyMediaType = CopyMediaType.PHYSICAL,
+        )
+      edition2Id =
+        libraryRepo.addEdition(
+          workId = workWithEditionsId,
+          publisherOrNote = "Penguin Companhia",
+          publicationYear = 2014,
+          totalPages = 512,
+          isbn = "9788563560919",
+          coverUri = edition2Cover.toURI().toString(),
+          language = "pt",
+          format = EditionFormat.PAPERBACK,
+          translator = null,
+          setAsPrimary = false,
+          alsoCreateCopy = false,
+        )
+      workWithoutCoverId =
+        libraryRepo.addBook(
+          title = "Dom Casmurro Sem Capa",
+          author = "Machado de Assis",
+          totalPages = 256,
+          publicationYear = 1899,
+          editionNote = "Domínio Público",
+          status = ReadingStatus.UNREAD,
+          coverUri = null,
+        )
+    }
+
+    val initialCount = runBlocking { libraryRepo.observeAllBooks().first().size }
+    assertEquals(2, initialCount)
+
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      DipeLibrisTheme(themeMode = AppThemeMode.SEPIA, userReduceMotion = true) {
+        Box(modifier = Modifier.size(412.dp, 840.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Starts on Typographic model
+    composeTestRule.onNodeWithText("Grande Sertão: Veredas").assertIsDisplayed()
+
+    // Switch to Photographic sample (loads drawable via Coil)
+    composeTestRule.onNodeWithTag("lab_model_photo").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("O Mapa das Sombras").assertIsDisplayed()
+    assertEquals(sampleResourceUri(), vm.uiState.value.activeBook.coverUri)
+
+    // Switch to Real Library Book -> picks first real book in library
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      vm.uiState.value.libraryBooks.size == 2
+    }
+    composeTestRule.onNodeWithTag("lab_model_library").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      composeTestRule.onAllNodesWithTag("lab_choose_book_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("lab_choose_book_button").performClick()
+    composeTestRule.waitForIdle()
+
+    // Pick work with multiple editions, then pick edition 2 (512 pages)
+    composeTestRule.onNodeWithTag("lab_picker_book_$workWithEditionsId").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      composeTestRule.onAllNodesWithTag("lab_picker_edition_$edition2Id").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("lab_picker_edition_$edition2Id").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      vm.uiState.value.activeBook.totalPages == 512
+    }
+    composeTestRule.waitForIdle()
+
+    val activeAfterEdition2 = vm.uiState.value.activeBook
+    assertEquals("Memórias Póstumas de Brás Cubas", activeAfterEdition2.title)
+    assertEquals(512, activeAfterEdition2.totalPages)
+    assertEquals(edition2Cover.toURI().toString(), activeAfterEdition2.coverUri)
+    assertFalse(activeAfterEdition2.hasMissingLibraryCover)
+
+    // Pick book without cover image -> gracefully falls back to typographic cover
+    composeTestRule.onNodeWithTag("lab_choose_book_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_picker_book_$workWithoutCoverId").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      vm.uiState.value.activeBook.title == "Dom Casmurro Sem Capa"
+    }
+    composeTestRule.onNodeWithTag("lab_picker_close_button").performClick()
+    composeTestRule.waitForIdle()
+
+    val activeWithoutCover = vm.uiState.value.activeBook
+    assertEquals("Dom Casmurro Sem Capa", activeWithoutCover.title)
+    assertTrue(activeWithoutCover.hasMissingLibraryCover)
+    composeTestRule.onNodeWithTag("lab_cinematic_book_3d_stage").assertIsDisplayed()
+
+    // Confirm Lab is strictly read-only and did not insert/modify library works
+    val finalCount = runBlocking { libraryRepo.observeAllBooks().first().size }
+    assertEquals(initialCount, finalCount)
+  }
+
+  @Test
+  fun emptyLibraryShowsHelpfulFallbackAndMissingCoverRendersSafely() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(390.dp, 780.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("lab_model_library").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 3_000L) {
+      composeTestRule.onAllNodesWithTag("lab_empty_library_card").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("lab_empty_library_card").assertIsDisplayed()
+
+    // Can still switch cleanly back to photographic sample
+    composeTestRule.onNodeWithTag("lab_model_photo").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_cinematic_book_3d_stage").assertIsDisplayed()
+  }
+
+  @Test
+  fun controlsHideRestoreAndWireframeOverlayRenderContinuouslyAcrossAngles() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    val cameraState = BookStage3dLabCameraState()
+    lateinit var hostView: View
+    var stageBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      hostView = LocalView.current
+      DipeLibrisTheme(themeMode = AppThemeMode.INK, userReduceMotion = true) {
+        Box(modifier = Modifier.size(400.dp, 720.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+            cameraState = cameraState,
+            modifier =
+              Modifier.onGloballyPositioned { coords ->
+                stageBounds = coords.boundsInRoot()
+              },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Switch to photographic model so Coil loads the real asset in debug res
+    composeTestRule.onNodeWithTag("lab_model_photo").performClick()
+    composeTestRule.waitForIdle()
+
+    // Hide all controls -> only book stage + restore button remain
+    composeTestRule.onNodeWithTag("lab_hide_controls_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("lab_reset_button").fetchSemanticsNodes().size)
+    composeTestRule.onNodeWithTag("lab_show_controls_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("lab_cinematic_book_3d_stage").assertIsDisplayed()
+
+    val cleanBookOnlyBitmap = captureRegionBitmap(hostView, stageBounds)
+
+    // Restore controls and enable wireframe overlay
+    composeTestRule.onNodeWithTag("lab_show_controls_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_reset_button").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("lab_wireframe_toggle").performClick()
+    composeTestRule.waitForIdle()
+    val wireframeBitmap = captureRegionBitmap(hostView, stageBounds)
+    assertTrue(
+      "Wireframe overlay should visually annotate geometry without breaking rendering",
+      countDiffPixels(cleanBookOnlyBitmap, wireframeBitmap) > 20,
+    )
+
+    // Verify rendering stays healthy at front (0°), fore (90°), back (180°), spine (270°)
+    listOf(0f, 90f, 180f, 270f).forEach { targetYaw ->
+      cameraState.snapReset()
+      val delta = ((332f - targetYaw) / 0.72f)
+      cameraState.applyOrbitDrag(deltaPx = Offset(delta, 0f), density = 1f)
+      composeTestRule.waitForIdle()
+      val snap = captureRegionBitmap(hostView, stageBounds)
+      assertTrue(snap.width > 100 && snap.height > 100)
+      snap.recycle()
+    }
+
+    cleanBookOnlyBitmap.recycle()
+    wireframeBitmap.recycle()
+  }
+
+  @Test
+  fun responsiveLayoutsAndAccessibilityTouchTargetsMeetStandards() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    var screenSize by mutableStateOf(Pair(360.dp, 760.dp))
+    var widthClass by mutableStateOf(WindowWidthClass.COMPACT)
+    var densityPx by mutableStateOf(1f)
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      densityPx = LocalDensity.current.density
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(screenSize.first, screenSize.second)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = widthClass,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+          )
+        }
+      }
+    }
+
+    val configurations =
+      listOf(
+        Triple(360.dp, 760.dp, WindowWidthClass.COMPACT), // Phone portrait
+        Triple(760.dp, 360.dp, WindowWidthClass.MEDIUM), // Phone landscape
+        Triple(1024.dp, 720.dp, WindowWidthClass.EXPANDED), // Tablet landscape
+      )
+
+    configurations.forEach { (w, h, wc) ->
+      screenSize = w to h
+      widthClass = wc
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNodeWithTag("lab_3d_viewport").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_cinematic_book_3d_stage").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_reset_button").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_wireframe_toggle").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_hide_controls_button").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_model_typographic").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_model_photo").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_model_library").assertIsDisplayed()
+
+      listOf(
+        "lab_back_button",
+        "lab_reset_button",
+        "lab_wireframe_toggle",
+        "lab_hide_controls_button",
+      ).forEach { tag ->
+        val bounds = composeTestRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        assertTrue(
+          "Expected $tag width >= 48dp in ${w}x$h (was ${bounds.right - bounds.left})",
+          (bounds.right - bounds.left) >= 47.9.dp,
+        )
+        assertTrue(
+          "Expected $tag height >= 48dp in ${w}x$h (was ${bounds.bottom - bounds.top})",
+          (bounds.bottom - bounds.top) >= 47.9.dp,
+        )
+      }
+    }
+  }
+
+  @Test
+  fun settingsEntryIsVisibleOnlyWhenDevLabCallbackProvidedAndAbsentFromTopLevelNav() {
+    assertTrue(DevToolsBridge.isLabAvailable)
+    assertFalse(TopLevelDestination.entries.any { it.routeKey.contains("lab", ignoreCase = true) })
+
+    var onOpenCallback: (() -> Unit)? by mutableStateOf(null)
+    var openCount = 0
+    onOpenCallback = { openCount++ }
+
+    composeTestRule.setContent {
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        SettingsScreen(
+          preferences = UserPreferences(),
+          widthClass = WindowWidthClass.COMPACT,
+          onSelectLanguage = {},
+          onSelectTheme = {},
+          onSelectDefaultLibraryView = {},
+          onToggleReduceMotion = {},
+          onNavigateBack = {},
+          onOpen3dLab = onOpenCallback,
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+      .onNodeWithTag("settings_lazy_column")
+      .performScrollToNode(hasTestTag("settings_open_3d_lab"))
+    composeTestRule.onNodeWithTag("settings_open_3d_lab").assertIsDisplayed().performClick()
+    assertEquals(1, openCount)
+
+    // When callback is null (e.g. non-dev/release path), the Dev Lab entry does not exist
+    onOpenCallback = null
+    composeTestRule.waitForIdle()
+    assertEquals(
+      0,
+      composeTestRule.onAllNodesWithTag("settings_open_3d_lab").fetchSemanticsNodes().size,
+    )
+  }
+}

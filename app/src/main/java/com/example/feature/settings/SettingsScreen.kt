@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +57,7 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.designsystem.components.EditorialSurfaceCard
+import com.example.core.dev.DevToolsBridge
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.LibraryViewMode
@@ -74,6 +77,7 @@ fun SettingsScreen(
   modifier: Modifier = Modifier,
   onToggleSoundEffects: (Boolean) -> Unit = {},
   onToggleHapticFeedback: (Boolean) -> Unit = {},
+  onOpen3dLab: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val sensory = rememberSensoryDispatcher()
@@ -387,6 +391,68 @@ fun SettingsScreen(
                 style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+            }
+          }
+        }
+      }
+
+      if (onOpen3dLab != null && DevToolsBridge.isLabAvailable && BuildConfig.DEBUG) {
+        item(key = "settings_dev_tools", contentType = "dev_section") {
+          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.md)) {
+            EditorialSectionHeader(title = DevToolsBridge.devLabSectionTitle())
+            EditorialSurfaceCard(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+              contentPadding = PaddingValues(DipeSpacing.md),
+              onClick = {
+                sensory(SensoryEvent.FilterChipToggled)
+                onOpen3dLab()
+              },
+              modifier = Modifier.testTag("settings_open_3d_lab"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.ViewInAr,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.secondary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                  Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
+                    Text(
+                      text = DevToolsBridge.devLabEntryTitle(),
+                      style =
+                        DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = DevToolsBridge.devLabEntryDescription(),
+                      style = DipeTheme.typography.uiBodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           }
         }

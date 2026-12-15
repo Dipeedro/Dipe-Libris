@@ -78,6 +78,7 @@ internal fun BookDetailHeroSection(
   onRequestDeleteEdition: (Edition) -> Unit,
   onCheckMetadataUpdates: () -> Unit,
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
+  topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   Column(
@@ -90,7 +91,7 @@ internal fun BookDetailHeroSection(
       modifier =
         Modifier.fillMaxWidth()
           .padding(
-            top = DipeSpacing.md,
+            top = topInsetPadding + DipeSpacing.md,
             bottom = DipeSpacing.lg,
           ),
       horizontalAlignment = Alignment.CenterHorizontally,

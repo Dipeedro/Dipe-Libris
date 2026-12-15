@@ -1,0 +1,899 @@
+package com.example.core.designsystem.components
+
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.abs
+import kotlin.math.hypot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BookStage3dProjectionTest {
+
+  private fun dist2d(a: Offset, b: Offset): Float = hypot(a.x - b.x, a.y - b.y)
+
+  private fun dist3d(a: StageVec3, b: StageVec3): Float {
+    val dx = a.x - b.x
+    val dy = a.y - b.y
+    val dz = a.z - b.z
+    return kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+  }
+
+  private fun assertAllFinite(proj: BookStage3dProjection, context: String) {
+    fun checkFloat(value: Float, label: String) {
+      assertTrue("$context -> $label was not finite: $value", value.isFinite())
+    }
+    fun checkOffset(o: Offset, label: String) {
+      checkFloat(o.x, "$label.x")
+      checkFloat(o.y, "$label.y")
+    }
+    fun checkVec3(v: StageVec3, label: String) {
+      checkFloat(v.x, "$label.x")
+      checkFloat(v.y, "$label.y")
+      checkFloat(v.z, "$label.z")
+    }
+
+    proj.outerVertices3d.forEachIndexed { idx, v -> checkVec3(v, "outer3d[$idx]") }
+    proj.outerVertices2d.forEachIndexed { idx, o -> checkOffset(o, "outer2d[$idx]") }
+    proj.pageVertices3d.forEachIndexed { idx, v -> checkVec3(v, "page3d[$idx]") }
+    proj.pageVertices2d.forEachIndexed { idx, o -> checkOffset(o, "page2d[$idx]") }
+
+    proj.faces.forEach { face ->
+      face.vertices3d.forEachIndexed { i, v -> checkVec3(v, "${face.role}.v3[$i]") }
+      checkVec3(face.normal3d, "${face.role}.normal")
+      checkVec3(face.center3d, "${face.role}.center")
+      checkFloat(face.depthZ, "${face.role}.depthZ")
+      checkFloat(face.facingRatio, "${face.role}.facingRatio")
+      checkOffset(face.quad.topLeft, "${face.role}.quad.tl")
+      checkOffset(face.quad.topRight, "${face.role}.quad.tr")
+      checkOffset(face.quad.bottomRight, "${face.role}.quad.br")
+      checkOffset(face.quad.bottomLeft, "${face.role}.quad.bl")
+    }
+
+    proj.spineSegments.forEach { seg ->
+      checkVec3(seg.normal3d, "spineSeg[${seg.index}].normal")
+      checkFloat(seg.depthZ, "spineSeg[${seg.index}].depthZ")
+      checkFloat(seg.shadeFactor, "spineSeg[${seg.index}].shadeFactor")
+      checkOffset(seg.quad.topLeft, "spineSeg[${seg.index}].tl")
+      checkOffset(seg.quad.topRight, "spineSeg[${seg.index}].tr")
+      checkOffset(seg.quad.bottomRight, "spineSeg[${seg.index}].br")
+      checkOffset(seg.quad.bottomLeft, "spineSeg[${seg.index}].bl")
+    }
+
+    proj.curvedSpineBodySegments.forEach { seg ->
+      checkVec3(seg.normal3d, "curvedSpine[${seg.index}].normal")
+      checkFloat(seg.depthZ, "curvedSpine[${seg.index}].depthZ")
+      checkOffset(seg.quad.topLeft, "curvedSpine[${seg.index}].tl")
+      checkOffset(seg.quad.bottomRight, "curvedSpine[${seg.index}].br")
+    }
+    (proj.spineTopCornerQuads +
+      proj.spineBottomCornerQuads +
+      proj.pageTopForeCornerQuads +
+      proj.pageBottomForeCornerQuads +
+      proj.pageTopSpineCornerQuads +
+      proj.pageBottomSpineCornerQuads).forEachIndexed { idx, cq ->
+      checkVec3(cq.normal3d, "curvedQuad[$idx].normal")
+      checkFloat(cq.depthZ, "curvedQuad[$idx].depthZ")
+      checkFloat(cq.arcStepLenPx, "curvedQuad[$idx].arcLen")
+      checkOffset(cq.quad.topLeft, "curvedQuad[$idx].tl")
+      checkOffset(cq.quad.bottomRight, "curvedQuad[$idx].br")
+    }
+    proj.boardRimCornerQuads.forEachIndexed { idx, bc ->
+      checkVec3(bc.normal3d, "boardCorner[$idx].normal")
+      checkFloat(bc.depthZ, "boardCorner[$idx].depthZ")
+      checkOffset(bc.quad.topLeft, "boardCorner[$idx].tl")
+      checkOffset(bc.quad.bottomRight, "boardCorner[$idx].br")
+    }
+    proj.spineProfileSamples.forEachIndexed { idx, sp ->
+      checkFloat(sp.u, "profile[$idx].u")
+      checkFloat(sp.localX, "profile[$idx].x")
+      checkFloat(sp.localZ, "profile[$idx].z")
+      checkVec3(sp.normalLocal, "profile[$idx].n")
+      checkFloat(sp.curvature, "profile[$idx].k")
+    }
+    listOf(proj.spineTopEndCap, proj.spineBottomEndCap).forEach { cap ->
+      checkFloat(cap.depthZ, "endCap(top=${cap.isTop}).depthZ")
+      cap.quads.forEachIndexed { qIdx, q ->
+        q.vertices3d.forEachIndexed { vIdx, v -> checkVec3(v, "endCap(top=${cap.isTop})[$qIdx].v[$vIdx]") }
+        checkVec3(q.normal3d, "endCap(top=${cap.isTop})[$qIdx].n")
+        checkVec3(q.center3d, "endCap(top=${cap.isTop})[$qIdx].c")
+        checkFloat(q.depthZ, "endCap(top=${cap.isTop})[$qIdx].z")
+        checkOffset(q.quad.topLeft, "endCap(top=${cap.isTop})[$qIdx].tl")
+        checkOffset(q.quad.bottomRight, "endCap(top=${cap.isTop})[$qIdx].br")
+      }
+    }
+    checkFloat(proj.visibleCurvedSpineDepthZ, "visibleCurvedSpineDepthZ")
+
+    checkFloat(proj.shadow.centerX, "shadow.centerX")
+    checkFloat(proj.shadow.contactBiasX, "shadow.contactBiasX")
+    checkFloat(proj.shadow.spanPx, "shadow.spanPx")
+    checkFloat(proj.shadow.groundY, "shadow.groundY")
+    checkFloat(proj.shadow.bookBottomY, "shadow.bookBottomY")
+    checkFloat(proj.shadow.depthSpreadPx, "shadow.depthSpreadPx")
+    checkFloat(proj.shadow.opacityFactor, "shadow.opacityFactor")
+    checkFloat(proj.boundsLeft, "boundsLeft")
+    checkFloat(proj.boundsTop, "boundsTop")
+    checkFloat(proj.boundsRight, "boundsRight")
+    checkFloat(proj.boundsBottom, "boundsBottom")
+  }
+
+  // 1. Continuidade de vértices compartilhados entre faces adjacentes
+  @Test
+  fun sharedVerticesAlignAcrossAdjoiningFacesWithoutSeams() {
+    val poses =
+      listOf(
+        BookStage3dPose(-28f, 15f),
+        BookStage3dPose(45f, -18f),
+        BookStage3dPose(135f, 22f),
+        BookStage3dPose(215f, -10f),
+        BookStage3dPose(310f, 0f),
+      )
+
+    for (pose in poses) {
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = 360f,
+          heightPx = 540f,
+          thicknessPx = 72f,
+          pose = pose,
+        )
+
+      // Front cover spine edge == Spine front edge
+      assertEquals(proj.frontFace.vertices3d[0], proj.spineFace.vertices3d[1])
+      assertEquals(proj.frontFace.vertices3d[3], proj.spineFace.vertices3d[2])
+      assertEquals(proj.frontFace.quad.topLeft, proj.spineFace.quad.topRight)
+      assertEquals(proj.frontFace.quad.bottomLeft, proj.spineFace.quad.bottomRight)
+
+      // Back cover spine edge == Spine back edge
+      assertEquals(proj.backFace.vertices3d[1], proj.spineFace.vertices3d[0])
+      assertEquals(proj.backFace.vertices3d[2], proj.spineFace.vertices3d[3])
+      assertEquals(proj.backFace.quad.topRight, proj.spineFace.quad.topLeft)
+      assertEquals(proj.backFace.quad.bottomRight, proj.spineFace.quad.bottomLeft)
+
+      // Crowned spine segments chain seamlessly from Back hinge to Front hinge
+      val segments = proj.spineSegments
+      assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT, segments.size)
+      assertEquals(proj.backFace.quad.topRight, segments.first().quad.topLeft)
+      assertEquals(proj.backFace.quad.bottomRight, segments.first().quad.bottomLeft)
+      assertEquals(proj.frontFace.quad.topLeft, segments.last().quad.topRight)
+      assertEquals(proj.frontFace.quad.bottomLeft, segments.last().quad.bottomRight)
+      for (i in 0 until segments.lastIndex) {
+        assertEquals(segments[i].quad.topRight, segments[i + 1].quad.topLeft)
+        assertEquals(segments[i].quad.bottomRight, segments[i + 1].quad.bottomLeft)
+      }
+
+      // Page block edges meet seamlessly along fore-top and fore-bottom edges
+      assertEquals(proj.foreEdgePagesFace.vertices3d[0], proj.topEdgePagesFace.vertices3d[2])
+      assertEquals(proj.foreEdgePagesFace.vertices3d[1], proj.topEdgePagesFace.vertices3d[1])
+      assertEquals(proj.foreEdgePagesFace.vertices3d[3], proj.bottomEdgePagesFace.vertices3d[1])
+      assertEquals(proj.foreEdgePagesFace.vertices3d[2], proj.bottomEdgePagesFace.vertices3d[2])
+
+      // Board rims share outer corners with Front & Back covers
+      val frontTopRim = proj.faces.first { it.role == BookStageFaceRole.FRONT_BOARD_TOP_RIM }
+      val frontForeRim = proj.faces.first { it.role == BookStageFaceRole.FRONT_BOARD_FORE_RIM }
+      val frontBottomRim = proj.faces.first { it.role == BookStageFaceRole.FRONT_BOARD_BOTTOM_RIM }
+      assertEquals(proj.frontFace.quad.topLeft, frontTopRim.quad.bottomLeft)
+      assertEquals(proj.frontFace.quad.topRight, frontTopRim.quad.bottomRight)
+      assertEquals(proj.frontFace.quad.topRight, frontForeRim.quad.topLeft)
+      assertEquals(proj.frontFace.quad.bottomRight, frontForeRim.quad.bottomLeft)
+      assertEquals(proj.frontFace.quad.bottomLeft, frontBottomRim.quad.topLeft)
+      assertEquals(proj.frontFace.quad.bottomRight, frontBottomRim.quad.topRight)
+
+      // Overhang lips share exact fore-edge seam with front overhang top/bottom lips
+      val frontTopLip = proj.faces.first { it.role == BookStageFaceRole.FRONT_OVERHANG_TOP_LIP }
+      val frontForeLip = proj.faces.first { it.role == BookStageFaceRole.FRONT_OVERHANG_FORE_LIP }
+      val frontBottomLip = proj.faces.first { it.role == BookStageFaceRole.FRONT_OVERHANG_BOTTOM_LIP }
+      assertEquals(frontTopLip.quad.topLeft, frontForeLip.quad.topRight)
+      assertEquals(frontBottomLip.quad.bottomLeft, frontForeLip.quad.bottomRight)
+      assertEquals(frontTopLip.vertices3d[2], proj.topEdgePagesFace.vertices3d[3])
+      assertEquals(frontTopLip.vertices3d[3], proj.topEdgePagesFace.vertices3d[2])
+      assertEquals(frontBottomLip.vertices3d[0], proj.bottomEdgePagesFace.vertices3d[1])
+      assertEquals(frontBottomLip.vertices3d[1], proj.bottomEdgePagesFace.vertices3d[0])
+    }
+  }
+
+  // 2. Periodicidade entre 0° e 360°
+  @Test
+  fun yawPeriodicityMatchesAtZero360MultiplesAndNegativeEquivalents() {
+    val yawPairs =
+      listOf(
+        0f to 360f,
+        0f to 720f,
+        0f to -360f,
+        -28f to 332f,
+        90f to 450f,
+        215f to -145f,
+      )
+    val pitches = listOf(0f, 15f, -22f)
+
+    for (pitch in pitches) {
+      for ((yawA, yawB) in yawPairs) {
+        val projA =
+          calculateBookStage3dProjection(
+            widthPx = 320f,
+            heightPx = 480f,
+            thicknessPx = 64f,
+            pose = BookStage3dPose(yawA, pitch),
+          )
+        val projB =
+          calculateBookStage3dProjection(
+            widthPx = 320f,
+            heightPx = 480f,
+            thicknessPx = 64f,
+            pose = BookStage3dPose(yawB, pitch),
+          )
+
+        assertEquals(projA.pose.normalizedYawDeg, projB.pose.normalizedYawDeg, 1e-4f)
+        for (i in projA.outerVertices3d.indices) {
+          assertEquals(0f, dist3d(projA.outerVertices3d[i], projB.outerVertices3d[i]), 1e-3f)
+          assertEquals(0f, dist2d(projA.outerVertices2d[i], projB.outerVertices2d[i]), 1e-3f)
+        }
+        for (i in projA.pageVertices3d.indices) {
+          assertEquals(0f, dist3d(projA.pageVertices3d[i], projB.pageVertices3d[i]), 1e-3f)
+          assertEquals(0f, dist2d(projA.pageVertices2d[i], projB.pageVertices2d[i]), 1e-3f)
+        }
+        assertEquals(
+          projA.visibleOrderedFaces.map { it.role },
+          projB.visibleOrderedFaces.map { it.role },
+        )
+        assertEquals(projA.shadow.centerX, projB.shadow.centerX, 1e-3f)
+        assertEquals(projA.shadow.groundY, projB.shadow.groundY, 1e-3f)
+        assertEquals(projA.shadow.spanPx, projB.shadow.spanPx, 1e-3f)
+      }
+    }
+  }
+
+  // 3. Ausência de valores NaN ou Infinity
+  @Test
+  fun neverProducesNaNOrInfinityAcrossSweepsAndDegenerateInputs() {
+    for (yaw in -720..720 step 15) {
+      for (pitch in -90..90 step 15) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = 360f,
+            heightPx = 540f,
+            thicknessPx = 68f,
+            pose = BookStage3dPose(yaw.toFloat(), pitch.toFloat()),
+          )
+        assertAllFinite(proj, "sweep yaw=$yaw pitch=$pitch")
+      }
+    }
+
+    val edgeCases =
+      listOf(
+        calculateBookStage3dProjection(0f, 0f, 0f, BookStage3dPose(Float.NaN, Float.POSITIVE_INFINITY)),
+        calculateBookStage3dProjection(-50f, -100f, -10f, BookStage3dPose(Float.NEGATIVE_INFINITY, Float.NaN)),
+        calculateBookStage3dProjection(10f, 10f, 2f, BookStage3dPose(-28f, 15f), cameraDistPx = 1f, shadowGapPx = 0f),
+        calculateBookStage3dProjection(1200f, 1800f, 260f, BookStage3dPose(270f, 26f)),
+      )
+    edgeCases.forEachIndexed { idx, proj -> assertAllFinite(proj, "edgeCase[$idx]") }
+  }
+
+  // 4. Visibilidade correta das faces em ângulos-chave e consistência de winding
+  @Test
+  fun faceVisibilityMatchesKeyOrientationsAndVisibleQuadsWindClockwise() {
+    // 0° front straight-on
+    val frontStraight = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(0f, 0f))
+    assertTrue(frontStraight.frontFace.isVisible)
+    assertTrue(frontStraight.frontFace.facingRatio > 0.99f)
+    assertFalse(frontStraight.backFace.isVisible)
+    assertFalse(frontStraight.spineFace.isVisible)
+    assertFalse(frontStraight.foreEdgePagesFace.isVisible)
+    assertFalse(frontStraight.topEdgePagesFace.isVisible)
+    assertFalse(frontStraight.bottomEdgePagesFace.isVisible)
+
+    // Default 3/4 view (-28°, +15°): Front + Spine + Top edge visible
+    val threeQuarter = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose())
+    assertTrue(threeQuarter.frontFace.isVisible)
+    assertTrue(threeQuarter.spineFace.isVisible)
+    assertTrue(threeQuarter.topEdgePagesFace.isVisible)
+    assertTrue(threeQuarter.spineSegments.any { it.isVisible })
+    assertFalse(threeQuarter.backFace.isVisible)
+    assertFalse(threeQuarter.foreEdgePagesFace.isVisible)
+    assertFalse(threeQuarter.bottomEdgePagesFace.isVisible)
+
+    // +35°, -15°: Front + Fore-edge + Bottom edge visible
+    val foreBottomView = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(35f, -15f))
+    assertTrue(foreBottomView.frontFace.isVisible)
+    assertTrue(foreBottomView.foreEdgePagesFace.isVisible)
+    assertTrue(foreBottomView.bottomEdgePagesFace.isVisible)
+    assertFalse(foreBottomView.backFace.isVisible)
+    assertFalse(foreBottomView.spineFace.isVisible)
+    assertFalse(foreBottomView.topEdgePagesFace.isVisible)
+
+    // +90° fore-edge straight-on
+    val foreStraight = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(90f, 0f))
+    assertTrue(foreStraight.foreEdgePagesFace.isVisible)
+    assertTrue(foreStraight.foreEdgePagesFace.facingRatio > 0.99f)
+    assertFalse(foreStraight.frontFace.isVisible)
+    assertFalse(foreStraight.backFace.isVisible)
+    assertFalse(foreStraight.spineFace.isVisible)
+
+    // 180° back straight-on
+    val backStraight = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(180f, 0f))
+    assertTrue(backStraight.backFace.isVisible)
+    assertTrue(backStraight.backFace.facingRatio > 0.99f)
+    assertFalse(backStraight.frontFace.isVisible)
+    assertFalse(backStraight.spineFace.isVisible)
+    assertFalse(backStraight.foreEdgePagesFace.isVisible)
+
+    // 270° (-90°) spine straight-on
+    val spineStraight = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(270f, 0f))
+    assertTrue(spineStraight.spineFace.isVisible)
+    assertTrue(spineStraight.spineFace.facingRatio > 0.99f)
+    assertTrue(spineStraight.spineSegments.all { it.isVisible })
+    assertFalse(spineStraight.frontFace.isVisible)
+    assertFalse(spineStraight.backFace.isVisible)
+    assertFalse(spineStraight.foreEdgePagesFace.isVisible)
+
+    // Verify ALL 18 face roles become visible at least once and ALWAYS have clockwise screen winding when visible
+    val seenVisibleRoles = mutableSetOf<BookStageFaceRole>()
+    for (yaw in 0 until 360 step 15) {
+      for (pitch in listOf(-26f, -15f, 0f, 15f, 26f)) {
+        val proj = calculateBookStage3dProjection(360f, 540f, 72f, BookStage3dPose(yaw.toFloat(), pitch))
+        for (face in proj.faces) {
+          if (face.isVisible) {
+            seenVisibleRoles.add(face.role)
+            assertTrue(
+              "${face.role} visible at yaw=$yaw pitch=$pitch must have clockwise positive screen area, was ${face.quad.signedScreenArea()}",
+              face.quad.signedScreenArea() > 0f,
+            )
+            assertTrue(
+              "${face.role} visible at yaw=$yaw pitch=$pitch must have positive facingRatio",
+              face.facingRatio > 0f,
+            )
+          }
+        }
+        for (seg in proj.spineSegments) {
+          if (seg.isVisible) {
+            assertTrue(
+              "spineSeg[${seg.index}] visible at yaw=$yaw pitch=$pitch must have positive screen area, was ${seg.quad.signedScreenArea()}",
+              seg.quad.signedScreenArea() > 0f,
+            )
+          }
+        }
+      }
+    }
+    assertEquals(
+      "Every BookStageFaceRole should be visible across the full 360° x ±26° range",
+      BookStageFaceRole.entries.toSet(),
+      seenVisibleRoles,
+    )
+  }
+
+  // 5. Ordenação de profundidade coerente
+  @Test
+  fun visibleFacesFollowCoherentDepthLayerAndPaintersOrdering() {
+    for (yaw in 0 until 360 step 15) {
+      for (pitch in listOf(-20f, 0f, 20f)) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = 360f,
+            heightPx = 540f,
+            thicknessPx = 72f,
+            pose = BookStage3dPose(yaw.toFloat(), pitch),
+          )
+        val ordered = proj.visibleOrderedFaces
+        assertTrue(ordered.isNotEmpty())
+        assertTrue(ordered.all { it.isVisible })
+
+        for (i in 0 until ordered.lastIndex) {
+          val cur = ordered[i]
+          val nxt = ordered[i + 1]
+          assertTrue(
+            "DepthLayer violated at yaw=$yaw pitch=$pitch: $cur before $nxt",
+            cur.depthLayer.priority <= nxt.depthLayer.priority,
+          )
+          if (cur.depthLayer.priority == nxt.depthLayer.priority) {
+            assertTrue(
+              "Painter's Z order violated at yaw=$yaw pitch=$pitch: ${cur.role} (${cur.depthZ}) before ${nxt.role} (${nxt.depthZ})",
+              cur.depthZ >= nxt.depthZ - 1e-4f,
+            )
+          }
+        }
+      }
+    }
+
+    // Specific 3/4 view order: TOP_EDGE_PAGES (RECESSED_PAGES) renders before FRONT_COVER / SPINE (OUTER)
+    val threeQuarter = calculateBookStage3dProjection(360f, 540f, 72f, BookStage3dPose(-28f, 15f))
+    val orderedRoles = threeQuarter.visibleOrderedFaces.map { it.role }
+    assertTrue(
+      orderedRoles.indexOf(BookStageFaceRole.TOP_EDGE_PAGES) <
+        orderedRoles.indexOf(BookStageFaceRole.FRONT_COVER),
+    )
+    assertTrue(
+      orderedRoles.indexOf(BookStageFaceRole.TOP_EDGE_PAGES) <
+        orderedRoles.indexOf(BookStageFaceRole.SPINE),
+    )
+  }
+
+  // 6. Espessura proporcional à quantidade de páginas (e fallback)
+  @Test
+  fun thicknessScalesProportionallyWithPageCountAndFallbacks() {
+    val coverWidthPx = 420f
+    val density = 3f
+    val t60 = calculateStageBookThicknessPx(coverWidthPx, totalPages = 60, densityScale = density)
+    val t250 = calculateStageBookThicknessPx(coverWidthPx, totalPages = 250, densityScale = density)
+    val t600 = calculateStageBookThicknessPx(coverWidthPx, totalPages = 600, densityScale = density)
+    val t950 = calculateStageBookThicknessPx(coverWidthPx, totalPages = 950, densityScale = density)
+
+    assertTrue("Expected t60 ($t60) < t250 ($t250)", t60 < t250)
+    assertTrue("Expected t250 ($t250) < t600 ($t600)", t250 < t600)
+    assertTrue("Expected t600 ($t600) < t950 ($t950)", t600 < t950)
+
+    val tNull = calculateStageBookThicknessPx(coverWidthPx, totalPages = null, densityScale = density)
+    val tZero = calculateStageBookThicknessPx(coverWidthPx, totalPages = 0, densityScale = density)
+    val tNegative = calculateStageBookThicknessPx(coverWidthPx, totalPages = -40, densityScale = density)
+    assertEquals(tNull, tZero, 1e-4f)
+    assertEquals(tNull, tNegative, 1e-4f)
+    assertTrue("Fallback thickness ($tNull) must sit strictly between t60 and t950", tNull > t60 && tNull < t950)
+
+    // Verify pageBlockDepthPx and fore-edge projected thickness grow monotonically with page thickness
+    val proj60 = calculateBookStage3dProjection(coverWidthPx, 630f, t60, BookStage3dPose(40f, 12f))
+    val proj950 = calculateBookStage3dProjection(coverWidthPx, 630f, t950, BookStage3dPose(40f, 12f))
+    assertTrue(proj60.pageBlockDepthPx < proj950.pageBlockDepthPx)
+    assertTrue(proj60.foreEdgePagesFace.quad.signedScreenArea() < proj950.foreEdgePagesFace.quad.signedScreenArea())
+  }
+
+  // 7. Recuo e contenção estrita do miolo dentro das abas da capa dura
+  @Test
+  fun recessedPageBlockRemainsStrictlyInsideHardcoverShell() {
+    val configs =
+      listOf(
+        Triple(360f, 540f, 36f), // thin book
+        Triple(360f, 540f, 105f), // thick book
+        Triple(240f, 360f, 24f), // compact
+      )
+
+    for ((w, h, t) in configs) {
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = w,
+          heightPx = h,
+          thicknessPx = t,
+          pose = BookStage3dPose(0f, 0f), // unrotated local axes align with X/Y/Z
+        )
+      assertTrue(proj.pageBlockWidthPx > 0f && proj.pageBlockWidthPx < proj.widthPx)
+      assertTrue(proj.pageBlockHeightPx > 0f && proj.pageBlockHeightPx < proj.heightPx)
+      assertTrue(proj.pageBlockDepthPx > 0f && proj.pageBlockDepthPx < proj.thicknessPx)
+
+      assertTrue(proj.frontBoardThicknessPx > 0f)
+      assertTrue(proj.backBoardThicknessPx > 0f)
+      assertTrue(proj.spineInsetPx > 0f)
+      assertTrue(proj.overhangForePx > 0f)
+      assertTrue(proj.overhangVertPx > 0f)
+
+      val minOuterX = proj.outerVertices3d.minOf { it.x }
+      val maxOuterX = proj.outerVertices3d.maxOf { it.x }
+      val minOuterY = proj.outerVertices3d.minOf { it.y }
+      val maxOuterY = proj.outerVertices3d.maxOf { it.y }
+      val minOuterZ = proj.outerVertices3d.minOf { it.z }
+      val maxOuterZ = proj.outerVertices3d.maxOf { it.z }
+
+      for (v in proj.pageVertices3d) {
+        assertTrue("Page X=${v.x} must be strictly > spine outer X=$minOuterX", v.x > minOuterX)
+        assertTrue("Page X=${v.x} must be strictly < fore outer X=$maxOuterX", v.x < maxOuterX)
+        assertTrue("Page Y=${v.y} must be strictly > top outer Y=$minOuterY", v.y > minOuterY)
+        assertTrue("Page Y=${v.y} must be strictly < bottom outer Y=$maxOuterY", v.y < maxOuterY)
+        assertTrue("Page Z=${v.z} must be strictly > front outer Z=$minOuterZ", v.z > minOuterZ)
+        assertTrue("Page Z=${v.z} must be strictly < back outer Z=$maxOuterZ", v.z < maxOuterZ)
+      }
+    }
+
+    // Even with huge requested board targets / overhangs, clamping protects non-degenerate inner page block
+    val clampedProj =
+      calculateBookStage3dProjection(
+        widthPx = 300f,
+        heightPx = 450f,
+        thicknessPx = 40f,
+        pose = BookStage3dPose(0f, 0f),
+        boardOverhangPx = 200f,
+        frontBoardTargetPx = 100f,
+        backBoardTargetPx = 100f,
+      )
+    assertTrue(clampedProj.pageBlockWidthPx > 0f && clampedProj.pageBlockWidthPx < 300f)
+    assertTrue(clampedProj.pageBlockHeightPx > 0f && clampedProj.pageBlockHeightPx < 450f)
+    assertTrue(clampedProj.pageBlockDepthPx > 0f && clampedProj.pageBlockDepthPx < 40f)
+  }
+
+  // 8. Comportamento nos extremos de pitch e clamping em ±26°
+  @Test
+  fun pitchExtremesAndClampingBehaveCleanly() {
+    val atMin = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(0f, -26f))
+    val belowMin = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(0f, -65f))
+    val atMax = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(0f, +26f))
+    val aboveMax = calculateBookStage3dProjection(360f, 540f, 70f, BookStage3dPose(0f, +90f))
+
+    assertEquals(BookStage3dPose.MIN_PITCH_DEG, belowMin.pose.clampedPitchDeg, 1e-4f)
+    assertEquals(BookStage3dPose.MAX_PITCH_DEG, aboveMax.pose.clampedPitchDeg, 1e-4f)
+    assertEquals(atMin.outerVertices2d, belowMin.outerVertices2d)
+    assertEquals(atMax.outerVertices2d, aboveMax.outerVertices2d)
+
+    // Positive pitch +26° tilts top edge toward camera -> TOP_EDGE_PAGES visible, BOTTOM hidden
+    assertTrue(atMax.topEdgePagesFace.isVisible)
+    assertFalse(atMax.bottomEdgePagesFace.isVisible)
+
+    // Negative pitch -26° tilts bottom edge toward camera -> BOTTOM_EDGE_PAGES visible, TOP hidden
+    assertTrue(atMin.bottomEdgePagesFace.isVisible)
+    assertFalse(atMin.topEdgePagesFace.isVisible)
+  }
+
+  // 9. Ausência de descontinuidades em varredura contínua de yaw (0°..360° a cada 15°)
+  @Test
+  fun yawSweepIn15DegreeStepsHasNoDiscontinuities() {
+    val widthPx = 360f
+    val heightPx = 540f
+    val thicknessPx = 72f
+
+    for (pitch in listOf(0f, 15f, -15f)) {
+      val projections =
+        (0..360 step 15).map { yaw ->
+          calculateBookStage3dProjection(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            thicknessPx = thicknessPx,
+            pose = BookStage3dPose(yaw.toFloat(), pitch),
+          )
+        }
+
+      for (stepIdx in 0 until projections.lastIndex) {
+        val prev = projections[stepIdx]
+        val next = projections[stepIdx + 1]
+
+        // Max 2D displacement for any outer vertex over a 15° rotation around Y (~0.2618 rad)
+        val maxVertexJump2d =
+          prev.outerVertices2d.indices.maxOf { vIdx ->
+            dist2d(prev.outerVertices2d[vIdx], next.outerVertices2d[vIdx])
+          }
+        assertTrue(
+          "Unexpected 2D vertex jump ($maxVertexJump2d) at step $stepIdx (pitch=$pitch)",
+          maxVertexJump2d < 90f,
+        )
+
+        val maxVertexJump3d =
+          prev.outerVertices3d.indices.maxOf { vIdx ->
+            dist3d(prev.outerVertices3d[vIdx], next.outerVertices3d[vIdx])
+          }
+        assertTrue(
+          "Unexpected 3D vertex jump ($maxVertexJump3d) at step $stepIdx (pitch=$pitch)",
+          maxVertexJump3d < 70f,
+        )
+
+        // Shadow metrics must also vary smoothly and remain valid
+        assertTrue(abs(next.shadow.spanPx - prev.shadow.spanPx) < 120f)
+        assertTrue(abs(next.shadow.groundY - prev.shadow.groundY) < 40f)
+        assertTrue(next.shadow.spanPx > 0f)
+        assertTrue(next.shadow.groundY >= next.shadow.bookBottomY)
+        assertTrue(next.shadow.opacityFactor in 0.45f..1f)
+      }
+    }
+  }
+
+  // 10. Continuidade curva da lombada (8dp), cantos 16dp e contenção concêntrica do miolo curvo
+  @Test
+  fun curvedSpineWrapAndConcentricPageCornersStayContinuouslyBounded() {
+    val coverW = 468f
+    val coverH = 702f
+    val thickness = 110f
+    val spineR = 24f // ~8dp @ 3x
+    val foreR = 48f  // ~16dp @ 3x
+
+    val zeroPoseProj =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickness,
+        pose = BookStage3dPose(0f, 0f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    // At 0° straight-on, all fore-edge corner rim quads must be culled (no horns sticking out)
+    assertTrue(zeroPoseProj.boardRimCornerQuads.none { it.isVisible })
+
+    // Concentric page radii strictly smaller than outer radii minus overhang/inset
+    assertTrue(zeroPoseProj.pageForeRadiusX <= foreR - zeroPoseProj.overhangForePx + 1e-3f)
+    assertTrue(zeroPoseProj.pageForeRadiusY <= foreR - zeroPoseProj.overhangVertPx + 1e-3f)
+    assertTrue(zeroPoseProj.pageSpineRadiusX <= spineR - zeroPoseProj.spineInsetPx + 1e-3f)
+
+    // Verify all visible spine corners & curved page corners maintain positive CW area across sweeps
+    for (yaw in listOf(-28f, 0f, 35f, 88f, 90f, 145f, 180f, 270f)) {
+      for (pitch in listOf(-15f, 0f, 15f)) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = thickness,
+            pose = BookStage3dPose(yaw, pitch),
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        for (cq in proj.spineTopCornerQuads + proj.spineBottomCornerQuads +
+          proj.pageTopForeCornerQuads + proj.pageBottomForeCornerQuads +
+          proj.pageTopSpineCornerQuads + proj.pageBottomSpineCornerQuads) {
+          if (cq.isVisible) {
+            assertTrue(
+              "Visible curved quad at yaw=$yaw pitch=$pitch must wind CW, was ${cq.quad.signedScreenArea()}",
+              cq.quad.signedScreenArea() > 0f,
+            )
+          }
+        }
+        for (bc in proj.boardRimCornerQuads) {
+          if (bc.isVisible) {
+            assertTrue(
+              "Visible board corner quad at yaw=$yaw pitch=$pitch must wind CW, was ${bc.quad.signedScreenArea()}",
+              bc.quad.signedScreenArea() > 0f,
+            )
+          }
+        }
+      }
+    }
+
+    // Verify curved spine body segments meet spineTopCornerQuads & spineBottomCornerQuads smoothly at 270°
+    val spineStraight =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickness,
+        pose = BookStage3dPose(270f, 0f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT, spineStraight.curvedSpineBodySegments.size)
+    assertTrue(spineStraight.spineTopCornerQuads.any { it.isVisible })
+    assertTrue(spineStraight.spineBottomCornerQuads.any { it.isVisible })
+    assertTrue(spineStraight.boardRimCornerQuads.none { it.isVisible })
+  }
+
+  // 11. Continuidade G0, G1 e G2 da lombada contínua, subdivisão uniforme e sagitta reduzida (R2.1)
+  @Test
+  fun continuousSpineAchievesG0G1G2AndUniformSubdivision() {
+    val coverW = 468f
+    val coverH = 702f
+    val thickness = 110f
+    val spineR = 24f // ~8dp @ 3x
+    val foreR = 48f  // ~16dp @ 3x
+
+    val proj =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickness,
+        pose = BookStage3dPose(-28f, 15f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    assertEquals(16, BookStage3dDefaults.SPINE_SEGMENT_COUNT)
+    assertEquals(12, BookStage3dDefaults.CORNER_CURVE_STEPS)
+    val samples = proj.spineProfileSamples
+    assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT + 1, samples.size)
+    assertEquals(BookStage3dDefaults.CORNER_CURVE_STEPS + 1, proj.spineCornerArc8dpSamples.size)
+
+    // G1 + G2 at back hinge (u = 0): normal == (0,0,+1), curvature k(0) == 0 matching flat BackCover
+    val s0 = samples.first()
+    assertEquals(0f, s0.u, 1e-5f)
+    assertEquals(0f, s0.normalLocal.x, 1e-4f)
+    assertEquals(0f, s0.normalLocal.y, 1e-4f)
+    assertEquals(1f, s0.normalLocal.z, 1e-4f)
+    assertEquals(0f, s0.curvature, 1e-4f)
+
+    // G1 + G2 across apex (u = 0.5): normal == (-1,0,0), curvature strictly positive & symmetric
+    val midIdx = samples.size / 2
+    val sMid = samples[midIdx]
+    assertEquals(0.5f, sMid.u, 1e-5f)
+    assertEquals(-1f, sMid.normalLocal.x, 1e-4f)
+    assertEquals(0f, sMid.normalLocal.z, 1e-4f)
+    assertTrue("Apex curvature must be positive", sMid.curvature > 0f)
+    assertEquals(samples[midIdx - 1].curvature, samples[midIdx + 1].curvature, 1e-4f)
+
+    // G1 + G2 at front hinge (u = 1): normal == (0,0,-1), curvature k(1) == 0 matching flat FrontCover
+    val sLast = samples.last()
+    assertEquals(1f, sLast.u, 1e-5f)
+    assertEquals(0f, sLast.normalLocal.x, 1e-4f)
+    assertEquals(0f, sLast.normalLocal.y, 1e-4f)
+    assertEquals(-1f, sLast.normalLocal.z, 1e-4f)
+    assertEquals(0f, sLast.curvature, 1e-4f)
+
+    // Smooth tangent progression across all 16 strips (eliminating the 75.5-degree hinge kink)
+    for (i in 0 until samples.lastIndex) {
+      val dot = samples[i].normalLocal.dot(samples[i + 1].normalLocal).coerceIn(-1f, 1f)
+      val stepDeg = Math.toDegrees(kotlin.math.acos(dot.toDouble())).toFloat()
+      assertTrue("Strip $i angle jump $stepDeg deg too large", stepDeg < 25f)
+    }
+
+    // Curvature-adaptive hybrid arc-length + angle chords stay strictly positive and well-bounded
+    val chordLens =
+      (0 until midIdx).map { i ->
+        hypot(samples[i + 1].localX - samples[i].localX, samples[i + 1].localZ - samples[i].localZ)
+      }
+    assertTrue("All spine strip chords must be > 0.5px, min=${chordLens.min()}", chordLens.min() > 0.5f)
+    val ratio = chordLens.max() / chordLens.min().coerceAtLeast(1e-5f)
+    assertTrue("Half-spine arc chord ratio must stay well-bounded, max/min=$ratio", ratio < 30f)
+
+    // Sagitta accuracy of 12-step corner arcs
+    val stepAngle = (Math.PI * 0.5 / BookStage3dDefaults.CORNER_CURVE_STEPS)
+    val sagitta8dp = spineR * (1.0 - kotlin.math.cos(stepAngle * 0.5))
+    val sagitta16dp = foreR * (1.0 - kotlin.math.cos(stepAngle * 0.5))
+    assertTrue("8dp sagitta ($sagitta8dp) must be < 0.06 px", sagitta8dp < 0.06)
+    assertTrue("16dp sagitta ($sagitta16dp) must be < 0.12 px", sagitta16dp < 0.12)
+
+    // G0 vertex closure across all spine body, corner, end-cap, and page-corner junctions
+    val body = proj.curvedSpineBodySegments
+    assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT, body.size)
+    for (i in 0 until body.lastIndex) {
+      assertEquals(0f, dist3d(body[i].vertices3d[1], body[i + 1].vertices3d[0]), 1e-3f)
+      assertEquals(0f, dist3d(body[i].vertices3d[2], body[i + 1].vertices3d[3]), 1e-3f)
+    }
+    val cSteps = BookStage3dDefaults.CORNER_CURVE_STEPS
+    for (i in body.indices) {
+      val topBase = proj.spineTopCornerQuads[i * cSteps]
+      val botBase = proj.spineBottomCornerQuads[i * cSteps]
+      // Body top (TL, TR) == top corner k=0 bottom (BL, BR)
+      assertEquals(0f, dist3d(body[i].vertices3d[0], topBase.vertices3d[3]), 1e-3f)
+      assertEquals(0f, dist3d(body[i].vertices3d[1], topBase.vertices3d[2]), 1e-3f)
+      // Body bottom (BL, BR) == bot corner k=0 top (TL, TR)
+      assertEquals(0f, dist3d(body[i].vertices3d[3], botBase.vertices3d[0]), 1e-3f)
+      assertEquals(0f, dist3d(body[i].vertices3d[2], botBase.vertices3d[1]), 1e-3f)
+    }
+
+    // EndCap FRONT_INNER_CHEEK & BACK_INNER_CHEEK share exact 3D vertices with pageTopSpineCornerQuads / pageBottomSpineCornerQuads
+    val topFrontCheeks = proj.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.FRONT_INNER_CHEEK }
+    val topBackCheeks = proj.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.BACK_INNER_CHEEK }
+    assertEquals(cSteps, topFrontCheeks.size)
+    assertEquals(cSteps, topBackCheeks.size)
+    for (k in 0 until cSteps) {
+      val pq = proj.pageTopSpineCornerQuads[k] // [b0, b1, f1, f0]
+      val f0 = pq.vertices3d[3]
+      val f1 = pq.vertices3d[2]
+      val b0 = pq.vertices3d[0]
+      val b1 = pq.vertices3d[1]
+      val fcVerts = topFrontCheeks[k].vertices3d
+      val bcVerts = topBackCheeks[k].vertices3d
+      assertTrue("Top front cheek [$k] must share page f0", fcVerts.any { dist3d(it, f0) < 1e-3f })
+      assertTrue("Top front cheek [$k] must share page f1", fcVerts.any { dist3d(it, f1) < 1e-3f })
+      assertTrue("Top back cheek [$k] must share page b0", bcVerts.any { dist3d(it, b0) < 1e-3f })
+      assertTrue("Top back cheek [$k] must share page b1", bcVerts.any { dist3d(it, b1) < 1e-3f })
+    }
+  }
+
+  // 12. Desacoplamento de culling/ordenação da lombada curva, fechamento das extremidades e poses críticas R2.0
+  @Test
+  fun decoupledCurvedSpineVisibilityAndEndCapsCloseCriticalPoses() {
+    val coverW = 468f
+    val coverH = 702f
+    val thickness = 110f
+    val spineR = 24f
+    val foreR = 48f
+
+    fun projectAt(yaw: Float, pitch: Float) =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickness,
+        pose = BookStage3dPose(yaw, pitch),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    // Grazing poses where flat SPINE face is culled yet curved spine wrap visibility & order stay physically exact
+    val p0 = projectAt(0f, 0f)
+    assertFalse(p0.spineFace.isVisible)
+    assertFalse(p0.spineRendersAfterFrontCover)
+
+    val p2 = projectAt(2f, 0f)
+    assertFalse(p2.spineFace.isVisible)
+    assertFalse(p2.spineRendersAfterFrontCover)
+
+    val p355 = projectAt(355f, 0f)
+    assertFalse(p355.spineFace.isVisible)
+    assertTrue(p355.hasVisibleCurvedSpine)
+    assertTrue(p355.curvedSpineBodySegments.any { it.isVisible })
+    assertTrue(p355.spineRendersAfterFrontCover)
+
+    val p180 = projectAt(180f, 0f)
+    assertFalse(p180.spineFace.isVisible)
+    assertFalse(p180.spineRendersAfterBackCover)
+
+    val p178 = projectAt(178f, 0f)
+    assertFalse(p178.spineFace.isVisible)
+    assertFalse(p178.spineRendersAfterBackCover)
+
+    val p185 = projectAt(185f, 0f)
+    assertFalse(p185.spineFace.isVisible)
+    assertTrue(p185.hasVisibleCurvedSpine)
+    assertTrue(p185.curvedSpineBodySegments.any { it.isVisible })
+    assertTrue(p185.spineRendersAfterBackCover)
+
+    // Critical 3/4 views + EndCap exposure
+    val pTop34 = projectAt(-28f, 15f)
+    assertTrue(pTop34.hasVisibleCurvedSpine)
+    assertTrue(pTop34.spineRendersAfterFrontCover)
+    assertTrue(pTop34.spineTopEndCap.isVisible)
+    assertTrue(pTop34.spineTopCornerQuads.count { it.isVisible } >= 100)
+
+    val pBot34 = projectAt(-32f, -16f)
+    assertTrue(pBot34.hasVisibleCurvedSpine)
+    assertTrue(pBot34.spineRendersAfterFrontCover)
+    assertTrue(pBot34.spineBottomEndCap.isVisible)
+    assertTrue(pBot34.spineBottomCornerQuads.any { it.isVisible })
+
+    val pForeBot = projectAt(35f, -15f)
+    assertTrue(pForeBot.frontFace.isVisible)
+    assertTrue(pForeBot.foreEdgePagesFace.isVisible)
+    assertTrue(pForeBot.bottomEdgePagesFace.isVisible)
+    assertFalse(pForeBot.spineFace.isVisible)
+    assertFalse(pForeBot.spineRendersAfterFrontCover)
+
+    val pBackBot = projectAt(215f, -15f)
+    assertTrue(pBackBot.backFace.isVisible)
+    assertTrue(pBackBot.spineBottomEndCap.isVisible)
+    assertTrue(pBackBot.spineRendersAfterBackCover)
+
+    val pSpine = projectAt(270f, 0f)
+    assertTrue(pSpine.curvedSpineBodySegments.all { it.isVisible })
+    assertTrue(pSpine.spineTopCornerQuads.any { it.isVisible })
+    assertTrue(pSpine.spineBottomCornerQuads.any { it.isVisible })
+
+    val pFore = projectAt(90f, 0f)
+    assertFalse(pFore.hasVisibleCurvedSpine)
+    assertTrue(
+      pFore.spineTopEndCap.quads.any {
+        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL
+      },
+    )
+
+    // Verify ALL 5 BookStageSpineEndCapPartKind types exist, wind CW, match normal3d, and become visible across sweep
+    val seenCapKinds = mutableSetOf<BookStageSpineEndCapPartKind>()
+    assertEquals(
+      BookStageSpineEndCapPartKind.entries.toSet(),
+      pTop34.spineTopEndCap.quads.map { it.partKind }.toSet(),
+    )
+    assertEquals(
+      BookStageSpineEndCapPartKind.entries.toSet(),
+      pBot34.spineBottomEndCap.quads.map { it.partKind }.toSet(),
+    )
+
+    for (yaw in 0 until 360 step 5) {
+      for (pitch in listOf(-26f, -15f, 0f, 15f, 26f)) {
+        val proj = projectAt(yaw.toFloat(), pitch)
+        assertAllFinite(proj, "sweep5 yaw=$yaw pitch=$pitch")
+        for (seg in proj.curvedSpineBodySegments) {
+          if (seg.isVisible) {
+            assertTrue(seg.quad.signedScreenArea() > 0f)
+            val v = seg.vertices3d
+            assertTrue(((v[3] - v[0]).cross(v[1] - v[0])).dot(seg.normal3d) > 0f)
+          }
+        }
+        for (cq in proj.spineTopCornerQuads + proj.spineBottomCornerQuads +
+          proj.pageTopForeCornerQuads + proj.pageBottomForeCornerQuads +
+          proj.pageTopSpineCornerQuads + proj.pageBottomSpineCornerQuads) {
+          if (cq.isVisible) {
+            assertTrue(cq.quad.signedScreenArea() > 0f)
+            val v = cq.vertices3d
+            assertTrue(((v[3] - v[0]).cross(v[1] - v[0])).dot(cq.normal3d) > 0f)
+          }
+        }
+        for (cap in listOf(proj.spineTopEndCap, proj.spineBottomEndCap)) {
+          for (q in cap.quads) {
+            if (q.isVisible) {
+              seenCapKinds.add(q.partKind)
+              assertTrue(q.quad.signedScreenArea() > 0f)
+              val v = q.vertices3d
+              assertTrue(((v[3] - v[0]).cross(v[1] - v[0])).dot(q.normal3d) > 0f)
+            }
+          }
+        }
+      }
+    }
+    assertEquals(BookStageSpineEndCapPartKind.entries.toSet(), seenCapKinds)
+
+    // Physical thickness preservation (60p .. 950p) with continuous spine
+    val t60 = calculateStageBookThicknessPx(coverW, 60, densityScale = 3f)
+    val t950 = calculateStageBookThicknessPx(coverW, 950, densityScale = 3f)
+    val pThick60 = calculateBookStage3dProjection(coverW, coverH, t60, BookStage3dPose(-28f, 15f), spineR, foreR)
+    val pThick950 = calculateBookStage3dProjection(coverW, coverH, t950, BookStage3dPose(-28f, 15f), spineR, foreR)
+    assertTrue(pThick60.spineCrownDepthPx < pThick950.spineCrownDepthPx)
+    assertTrue(pThick60.pageBlockDepthPx < pThick950.pageBlockDepthPx)
+  }
+}

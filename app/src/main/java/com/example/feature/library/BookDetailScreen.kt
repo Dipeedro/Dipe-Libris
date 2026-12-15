@@ -1,6 +1,8 @@
 package com.example.feature.library
 
+import android.app.Activity
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -26,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -83,7 +87,27 @@ fun BookDetailScreen(
   onRejectSuggestion: (Long) -> Unit = {},
   onUpdateWorkDetails: (Work) -> Unit = {},
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
+  topInsetPadding: Dp = 0.dp,
 ) {
+  val view = LocalView.current
+  if (!view.isInEditMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+    DisposableEffect(view) {
+      val window = (view.context as? Activity)?.window
+      @Suppress("DEPRECATION")
+      val previousColor = window?.statusBarColor
+      if (window != null) {
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+      }
+      onDispose {
+        if (window != null && previousColor != null) {
+          @Suppress("DEPRECATION")
+          window.statusBarColor = previousColor
+        }
+      }
+    }
+  }
+
   val language = LocalAppLanguage.current
   val resources = LocalContext.current.resources
   val sensory = rememberSensoryDispatcher()
@@ -128,6 +152,7 @@ fun BookDetailScreen(
     BookDetailUiState.Loading -> {
       BookDetailLoadingContent(
         horizontalPadding = horizontalPadding,
+        topInsetPadding = topInsetPadding,
         onNavigateBack = onNavigateBack,
         modifier = modifier,
       )
@@ -136,6 +161,7 @@ fun BookDetailScreen(
     BookDetailUiState.NotFound -> {
       BookDetailNotFoundContent(
         horizontalPadding = horizontalPadding,
+        topInsetPadding = topInsetPadding,
         onNavigateBack = onNavigateBack,
         modifier = modifier,
       )
@@ -227,6 +253,7 @@ fun BookDetailScreen(
                 onRequestDeleteEdition = { edition -> modalState.editionPendingDelete = edition },
                 onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
                 onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
+                topInsetPadding = topInsetPadding,
               )
             }
 
@@ -368,6 +395,7 @@ fun BookDetailScreen(
 @Composable
 private fun BookDetailLoadingContent(
   horizontalPadding: Dp,
+  topInsetPadding: Dp,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -376,7 +404,12 @@ private fun BookDetailLoadingContent(
       modifier =
         Modifier.widthIn(max = 820.dp)
           .fillMaxSize()
-          .padding(horizontal = horizontalPadding, vertical = DipeSpacing.md),
+          .padding(
+            start = horizontalPadding,
+            top = topInsetPadding + DipeSpacing.md,
+            end = horizontalPadding,
+            bottom = DipeSpacing.md,
+          ),
     ) {
       EditorialSubscreenTopBar(
         title = null,
@@ -407,6 +440,7 @@ private fun BookDetailLoadingContent(
 @Composable
 private fun BookDetailNotFoundContent(
   horizontalPadding: Dp,
+  topInsetPadding: Dp,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -415,7 +449,12 @@ private fun BookDetailNotFoundContent(
       modifier =
         Modifier.widthIn(max = 820.dp)
           .fillMaxSize()
-          .padding(horizontal = horizontalPadding, vertical = DipeSpacing.md),
+          .padding(
+            start = horizontalPadding,
+            top = topInsetPadding + DipeSpacing.md,
+            end = horizontalPadding,
+            bottom = DipeSpacing.md,
+          ),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
     ) {
       EditorialSubscreenTopBar(

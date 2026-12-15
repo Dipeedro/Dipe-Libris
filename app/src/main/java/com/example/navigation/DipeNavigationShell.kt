@@ -97,6 +97,7 @@ import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.EndSquircleShape
 import com.example.core.designsystem.TopSquircleShape
 import com.example.core.designsystem.WindowWidthClass
+import com.example.core.dev.DevToolsBridge
 import com.example.core.di.AppContainer
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
@@ -309,13 +310,13 @@ fun DipeNavigationShell(
             innerPadding.calculateStartPadding(layoutDirection),
             safeEdgePadding.calculateStartPadding(layoutDirection),
           )
+        val topSafePadding = innerPadding.calculateTopPadding()
         Box(
           modifier =
             Modifier.weight(1f)
               .fillMaxHeight()
               .padding(
                 start = contentStartPadding,
-                top = innerPadding.calculateTopPadding(),
                 end = effectiveEndPadding,
                 bottom = innerPadding.calculateBottomPadding(),
               )
@@ -330,7 +331,8 @@ fun DipeNavigationShell(
           ) {
             composable<HomeRoute> {
               val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-              HomeScreen(
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                HomeScreen(
                 uiState = homeState,
                 widthClass = widthClass,
                 onOpenBook = openBookWithSensory,
@@ -362,11 +364,13 @@ fun DipeNavigationShell(
                   }
                 },
               )
+              }
             }
 
             composable<LibraryRoute> {
               val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
-              LibraryScreen(
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                LibraryScreen(
                 uiState = libraryState,
                 widthClass = widthClass,
                 onSearchChange = libraryViewModel::setSearchQuery,
@@ -384,6 +388,7 @@ fun DipeNavigationShell(
                 onUpdateBookStatus = libraryViewModel::updateStatus,
                 onDeleteBook = { workId -> libraryViewModel.deleteBook(workId) },
               )
+              }
             }
 
             composable<BookSearchRoute> { backStackEntry ->
@@ -414,7 +419,8 @@ fun DipeNavigationShell(
                 onDispose { backStackEntry.lifecycle.removeObserver(observer) }
               }
               val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
-              BookSearchScreen(
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                BookSearchScreen(
                 uiState = searchState,
                 widthClass = widthClass,
                 onQueryChange = searchViewModel::setQuery,
@@ -469,18 +475,21 @@ fun DipeNavigationShell(
                 onShowMoreLocalEditions = searchViewModel::expandLocalEditionsWindow,
                 onToggleEditionSelection = searchViewModel::toggleSelectedEdition,
               )
+              }
             }
 
             composable<IsbnScannerRoute> {
-              IsbnScannerScreen(
-                widthClass = widthClass,
-                onIsbnDetected = { detectedIsbn ->
-                  sensory(SensoryEvent.IsbnDetected)
-                  container.bibliographicDraftStore.setScannedIsbn(detectedIsbn)
-                  navController.popBackStack()
-                },
-                onNavigateBack = { navController.popBackStack() },
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                IsbnScannerScreen(
+                  widthClass = widthClass,
+                  onIsbnDetected = { detectedIsbn ->
+                    sensory(SensoryEvent.IsbnDetected)
+                    container.bibliographicDraftStore.setScannedIsbn(detectedIsbn)
+                    navController.popBackStack()
+                  },
+                  onNavigateBack = { navController.popBackStack() },
+                )
+              }
             }
 
             composable<BookReviewRoute> { backStackEntry ->
@@ -502,19 +511,21 @@ fun DipeNavigationShell(
                     }
                 )
               val reviewState by reviewViewModel.uiState.collectAsStateWithLifecycle()
-              BookReviewScreen(
-                uiState = reviewState,
-                widthClass = widthClass,
-                viewModel = reviewViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onSavedWork = { savedWorkId ->
-                  sensory(SensoryEvent.BookAdded)
-                  navController.navigate(BookDetailRoute(savedWorkId)) {
-                    popUpTo(LibraryRoute) { inclusive = false }
-                    launchSingleTop = true
-                  }
-                },
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                BookReviewScreen(
+                  uiState = reviewState,
+                  widthClass = widthClass,
+                  viewModel = reviewViewModel,
+                  onNavigateBack = { navController.popBackStack() },
+                  onSavedWork = { savedWorkId ->
+                    sensory(SensoryEvent.BookAdded)
+                    navController.navigate(BookDetailRoute(savedWorkId)) {
+                      popUpTo(LibraryRoute) { inclusive = false }
+                      launchSingleTop = true
+                    }
+                  },
+                )
+              }
             }
 
             composable<BookDiaryRoute> { backStackEntry ->
@@ -534,13 +545,15 @@ fun DipeNavigationShell(
               val diaryState by diaryViewModel.uiState.collectAsStateWithLifecycle()
               var showNewDiarySheet by remember { mutableStateOf(false) }
 
-              DiaryScreen(
-                uiState = diaryState,
-                widthClass = widthClass,
-                onOpenNewEntry = { showNewDiarySheet = true },
-                onDeleteEntry = diaryViewModel::deleteEntry,
-                onNavigateBack = { navController.popBackStack() },
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                DiaryScreen(
+                  uiState = diaryState,
+                  widthClass = widthClass,
+                  onOpenNewEntry = { showNewDiarySheet = true },
+                  onDeleteEntry = diaryViewModel::deleteEntry,
+                  onNavigateBack = { navController.popBackStack() },
+                )
+              }
 
               val loadedBook =
                 (diaryState as? com.example.feature.diary.DiaryUiState.Loaded)?.book
@@ -560,21 +573,25 @@ fun DipeNavigationShell(
 
             composable<StatisticsRoute> {
               val snapshot by statisticsViewModel.snapshot.collectAsStateWithLifecycle()
-              StatisticsScreen(
-                snapshot = snapshot,
-                widthClass = widthClass,
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                StatisticsScreen(
+                  snapshot = snapshot,
+                  widthClass = widthClass,
+                )
+              }
             }
 
             composable<ProfileRoute> {
               val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
-              ProfileScreen(
-                uiState = profileState,
-                widthClass = widthClass,
-                onEditIdentity = { showEditProfileSheet = true },
-                onOpenSettings = { navController.navigate(SettingsRoute) },
-                onOpenBook = openBookWithSensory,
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                ProfileScreen(
+                  uiState = profileState,
+                  widthClass = widthClass,
+                  onEditIdentity = { showEditProfileSheet = true },
+                  onOpenSettings = { navController.navigate(SettingsRoute) },
+                  onOpenBook = openBookWithSensory,
+                )
+              }
             }
 
             composable<SettingsRoute> {
@@ -583,18 +600,34 @@ fun DipeNavigationShell(
                   factory = dipeFactory(container) { SettingsViewModel(it.preferencesRepository) }
                 )
               val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
-              SettingsScreen(
-                preferences = prefs,
-                widthClass = widthClass,
-                onSelectLanguage = settingsViewModel::setLanguage,
-                onSelectTheme = settingsViewModel::setThemeMode,
-                onSelectDefaultLibraryView = settingsViewModel::setDefaultLibraryViewMode,
-                onToggleReduceMotion = settingsViewModel::setReduceMotion,
-                onToggleSoundEffects = settingsViewModel::setSoundEffectsEnabled,
-                onToggleHapticFeedback = settingsViewModel::setHapticFeedbackEnabled,
-                onNavigateBack = { navController.popBackStack() },
-              )
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                SettingsScreen(
+                  preferences = prefs,
+                  widthClass = widthClass,
+                  onSelectLanguage = settingsViewModel::setLanguage,
+                  onSelectTheme = settingsViewModel::setThemeMode,
+                  onSelectDefaultLibraryView = settingsViewModel::setDefaultLibraryViewMode,
+                  onToggleReduceMotion = settingsViewModel::setReduceMotion,
+                  onToggleSoundEffects = settingsViewModel::setSoundEffectsEnabled,
+                  onToggleHapticFeedback = settingsViewModel::setHapticFeedbackEnabled,
+                  onOpen3dLab =
+                    if (DevToolsBridge.isLabAvailable) {
+                      { DevToolsBridge.navigateTo3dLab(navController) }
+                    } else {
+                      null
+                    },
+                  onNavigateBack = { navController.popBackStack() },
+                )
+              }
             }
+
+            DevToolsBridge.registerNavDestinations(
+              navGraphBuilder = this,
+              navController = navController,
+              container = container,
+              widthClass = widthClass,
+              topInsetPadding = topSafePadding,
+            )
 
             composable<BookDetailRoute> { backStackEntry ->
               val route = backStackEntry.toRoute<BookDetailRoute>()
@@ -618,6 +651,7 @@ fun DipeNavigationShell(
               BookDetailScreen(
                 uiState = bookDetailState,
                 widthClass = widthClass,
+                topInsetPadding = topSafePadding,
                 onToggleFavorite = { currentFavorite ->
                   sensory(SensoryEvent.FavoriteToggled(isFavorite = !currentFavorite))
                   bookDetailViewModel.toggleFavorite(currentFavorite)

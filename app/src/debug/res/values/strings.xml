@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dev_section_title">Dev Environment</string>
+    <string name="dev_lab_entry_title">3D Lab</string>
+    <string name="dev_lab_entry_desc">Interactive 3D book geometry &amp; material inspector</string>
+    <string name="dev_lab_screen_title">3D Lab</string>
+    <string name="dev_lab_model_typographic">Typographic</string>
+    <string name="dev_lab_model_photo">Photographic</string>
+    <string name="dev_lab_model_library">My Library</string>
+    <string name="dev_lab_reset">Reset</string>
+    <string name="dev_lab_wireframe">Wireframe</string>
+    <string name="dev_lab_hide_controls">Hide controls</string>
+    <string name="dev_lab_show_controls">Show controls</string>
+    <string name="dev_lab_choose_book">Choose book</string>
+    <string name="dev_lab_change_book">Switch (%1$d)</string>
+    <string name="dev_lab_picker_title">Books in Library</string>
+    <string name="dev_lab_editions_title">Editions of this work</string>
+    <string name="dev_lab_empty_library_title">Your Library is empty</string>
+    <string name="dev_lab_empty_library_desc">Add a book to your Library to inspect its real edition and cover here, or switch to a sample model.</string>
+    <string name="dev_lab_no_cover_fallback">No cover image · typographic fallback active</string>
+    <string name="dev_lab_photo_cover_badge">Photo cover</string>
+    <string name="dev_lab_typographic_sample_tag">Typographic sample · %1$d p.</string>
+    <string name="dev_lab_photo_sample_tag">Photo sample · %1$d p.</string>
+    <string name="dev_lab_telemetry_yaw">Yaw %1$d°</string>
+    <string name="dev_lab_telemetry_pitch">Pitch %1$s°</string>
+    <string name="dev_lab_telemetry_zoom">Zoom %1$d%%</string>
+    <string name="dev_lab_back_cd">Back</string>
+    <string name="dev_lab_edition_default">Edition %1$d</string>
+</resources>
