@@ -185,6 +185,8 @@ data class BookStageCurvedQuad3D(
   val isVisible: Boolean,
   val arcStepLenPx: Float,
   val vertices3d: List<StageVec3> = emptyList(),
+  val normalStart3d: StageVec3 = normal3d,
+  val normalEnd3d: StageVec3 = normal3d,
 )
 
 @Immutable
@@ -1140,11 +1142,18 @@ fun calculateBookStage3dProjection(
           (v3List[0].y + v3List[1].y + v3List[2].y + v3List[3].y) * 0.25f,
           (v3List[0].z + v3List[1].z + v3List[2].z + v3List[3].z) * 0.25f,
         )
-      // Outward normal perpendicular to ellipse tangent: (rY*cos, ySign*rX*sin, 0)
+      // Outward normals perpendicular to ellipse tangent at a0, aMid, and a1 for continuous C0 shading
+      val localN0 = StageVec3(pageForeRadiusY * cos(a0), ySign * pageForeRadiusX * sin(a0), 0f).normalized()
       val localN = StageVec3(pageForeRadiusY * cos(aMid), ySign * pageForeRadiusX * sin(aMid), 0f).normalized()
+      val localN1 = StageVec3(pageForeRadiusY * cos(a1), ySign * pageForeRadiusX * sin(a1), 0f).normalized()
+      val worldN0 = transformVec(localN0).normalized()
       val worldN = transformVec(localN).normalized()
-      val toCam = (cameraPos - c3).normalized()
-      val visible = worldN.dot(toCam) > 1e-4f && quad.signedScreenArea() > 0.05f
+      val worldN1 = transformVec(localN1).normalized()
+      val anyFacing =
+        worldN.dot((cameraPos - c3).normalized()) > 1e-4f ||
+          worldN0.dot((cameraPos - f0).normalized()) > 1e-4f ||
+          worldN1.dot((cameraPos - f1).normalized()) > 1e-4f
+      val visible = anyFacing && quad.signedScreenArea() > 0.05f
       val stepLen = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
       result.add(
         BookStageCurvedQuad3D(
@@ -1156,6 +1165,8 @@ fun calculateBookStage3dProjection(
           isVisible = visible,
           arcStepLenPx = stepLen.coerceAtLeast(1f),
           vertices3d = v3List,
+          normalStart3d = worldN0,
+          normalEnd3d = worldN1,
         ),
       )
     }
@@ -1215,6 +1226,8 @@ fun calculateBookStage3dProjection(
           isVisible = visible,
           arcStepLenPx = stepLen.coerceAtLeast(1f),
           vertices3d = v3List,
+          normalStart3d = worldN0,
+          normalEnd3d = worldN1,
         ),
       )
     }

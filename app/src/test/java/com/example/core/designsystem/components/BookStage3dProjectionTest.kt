@@ -1,8 +1,11 @@
 package com.example.core.designsystem.components
 
 import androidx.compose.ui.geometry.Offset
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -895,5 +898,85 @@ class BookStage3dProjectionTest {
     val pThick950 = calculateBookStage3dProjection(coverW, coverH, t950, BookStage3dPose(-28f, 15f), spineR, foreR)
     assertTrue(pThick60.spineCrownDepthPx < pThick950.spineCrownDepthPx)
     assertTrue(pThick60.pageBlockDepthPx < pThick950.pageBlockDepthPx)
+  }
+
+  // 13. Continuidade das normais de contorno do miolo curvo e suavidade C1 da curva de iluminacao (R2.3)
+  @Test
+  fun pageCornerBoundaryNormalsAndLightingCurveAreContinuousR23() {
+    val coverW = 468f
+    val coverH = 702f
+    val thickness = 110f
+    val spineR = 24f
+    val foreR = 48f
+
+    for (pose in listOf(
+      BookStage3dPose(35f, -15f),
+      BookStage3dPose(-28f, 15f),
+      BookStage3dPose(90f, 0f),
+      BookStage3dPose(-32f, -16f),
+    )) {
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickness,
+          pose = pose,
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+
+      val cornerPatches =
+        listOf(
+          proj.pageTopForeCornerQuads,
+          proj.pageBottomForeCornerQuads,
+          proj.pageTopSpineCornerQuads,
+          proj.pageBottomSpineCornerQuads,
+        )
+      for (patch in cornerPatches) {
+        assertEquals(BookStage3dDefaults.CORNER_CURVE_STEPS, patch.size)
+        for (k in patch.indices) {
+          assertEquals(1f, patch[k].normalStart3d.length(), 1e-4f)
+          assertEquals(1f, patch[k].normalEnd3d.length(), 1e-4f)
+          if (k < patch.lastIndex) {
+            assertEquals(
+              0f,
+              dist3d(patch[k].normalEnd3d, patch[k + 1].normalStart3d),
+              1e-4f,
+            )
+          }
+        }
+      }
+
+      // Straight-face boundaries match outer corner arc endpoint normals identically (C0 normal field)
+      assertEquals(0f, dist3d(proj.pageTopForeCornerQuads.first().normalStart3d, proj.pageForeCenterFace.normal3d), 1e-4f)
+      assertEquals(0f, dist3d(proj.pageTopForeCornerQuads.last().normalEnd3d, proj.pageTopCenterFace.normal3d), 1e-4f)
+      assertEquals(0f, dist3d(proj.pageBottomForeCornerQuads.first().normalStart3d, proj.pageForeCenterFace.normal3d), 1e-4f)
+      assertEquals(0f, dist3d(proj.pageBottomForeCornerQuads.last().normalEnd3d, proj.pageBottomCenterFace.normal3d), 1e-4f)
+      assertEquals(0f, dist3d(proj.pageTopSpineCornerQuads.last().normalEnd3d, proj.pageTopCenterFace.normal3d), 1e-4f)
+      assertEquals(0f, dist3d(proj.pageBottomSpineCornerQuads.last().normalEnd3d, proj.pageBottomCenterFace.normal3d), 1e-4f)
+    }
+
+    // Lighting sweep in 1-degree increments around a rounded corner must be strictly C0/C1 smooth (no plateau jump)
+    var prevMix: Float? = null
+    for (deg in 0..90) {
+      val rad = (deg.toDouble() * PI / 180.0).toFloat()
+      val n = StageVec3(cos(rad), sin(rad), -0.35f).normalized()
+      val mix =
+        BookStage3dLighting.signedSurfaceShadingMix(
+          normal3d = n,
+          lightStrength = 0.19f,
+          shadowStrength = 0.26f,
+        )
+      prevMix?.let { prev ->
+        val delta = abs(mix - prev)
+        assertTrue("Unexpected lighting step $delta at deg=$deg (prev=$prev, mix=$mix)", delta < 0.025f)
+      }
+      prevMix = mix
+    }
+
+    // Opposite normals (-Y top vs +Y bottom) remain strictly separated across light/shadow
+    val topMix = BookStage3dLighting.signedSurfaceShadingMix(StageVec3(0f, -1f, -0.25f).normalized())
+    val botMix = BookStage3dLighting.signedSurfaceShadingMix(StageVec3(0f, +1f, -0.25f).normalized())
+    assertTrue("Top normal ($topMix) must receive more key light than bottom ($botMix)", topMix > botMix + 0.15f)
   }
 }

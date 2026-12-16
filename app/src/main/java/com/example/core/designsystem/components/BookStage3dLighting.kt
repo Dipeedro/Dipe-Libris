@@ -70,8 +70,42 @@ internal object BookStage3dLighting {
     return (spec * 0.068f * themeScale * facingRatio.coerceIn(0.15f, 1f)).coerceIn(0f, 0.075f)
   }
 
+  private const val NEUTRAL_SURFACE_LUMINANCE = 0.65f
+  private const val MIN_SURFACE_LUMINANCE = 0.12f
+
+  private fun smoothHermite01(t: Float): Float {
+    val c = t.coerceIn(0f, 1f)
+    return c * c * (3f - 2f * c)
+  }
+
   /**
-   * Shades a solid surface color cleanly according to [normal3d] and [ambientDepthBias].
+   * Computes a signed mix factor in `[-shadowStrength, +lightStrength]` using the C1-continuous
+   * Hermite curve centered at [NEUTRAL_SURFACE_LUMINANCE] (`0.65f`).
+   * Positive values interpolate toward the highlight/specular color; negative values interpolate
+   * toward deep ambient shadow (`Color(0xFF15120E)`).
+   */
+  fun signedSurfaceShadingMix(
+    normal3d: StageVec3,
+    lightStrength: Float = 0.18f,
+    shadowStrength: Float = 0.24f,
+    ambientDepthBias: Float = 0f,
+  ): Float {
+    val lum = (directionalLuminance(normal3d) - ambientDepthBias).coerceIn(MIN_SURFACE_LUMINANCE, 1f)
+    return if (lum >= NEUTRAL_SURFACE_LUMINANCE) {
+      val u = (lum - NEUTRAL_SURFACE_LUMINANCE) / (1f - NEUTRAL_SURFACE_LUMINANCE)
+      smoothHermite01(u) * lightStrength
+    } else {
+      val u = (NEUTRAL_SURFACE_LUMINANCE - lum) / (NEUTRAL_SURFACE_LUMINANCE - MIN_SURFACE_LUMINANCE)
+      -(smoothHermite01(u) * shadowStrength)
+    }
+  }
+
+  /**
+   * Shades a solid surface color smoothly according to [normal3d] and [ambientDepthBias].
+   *
+   * Uses a C1-continuous Hermite transition centered at [NEUTRAL_SURFACE_LUMINANCE] (`0.65f`),
+   * eliminating the previous flat plateau (`0.62f..0.68f`) and derivative jumps across curved
+   * corners while preserving material contrast across Paper, Sepia, and Ink.
    */
   fun shadeSurfaceColor(
     baseColor: Color,
@@ -81,17 +115,17 @@ internal object BookStage3dLighting {
     shadowStrength: Float = 0.24f,
     ambientDepthBias: Float = 0f,
   ): Color {
-    val lum = (directionalLuminance(normal3d) - ambientDepthBias).coerceIn(0.12f, 1f)
-    return when {
-      lum > 0.68f -> {
-        val t = ((lum - 0.68f) / 0.32f).coerceIn(0f, 1f) * lightStrength
-        lerp(baseColor, specularColor, t)
-      }
-      lum < 0.62f -> {
-        val t = ((0.62f - lum) / 0.50f).coerceIn(0f, 1f) * shadowStrength
-        lerp(baseColor, Color(0xFF15120E), t)
-      }
-      else -> baseColor
+    val mix =
+      signedSurfaceShadingMix(
+        normal3d = normal3d,
+        lightStrength = lightStrength,
+        shadowStrength = shadowStrength,
+        ambientDepthBias = ambientDepthBias,
+      )
+    return if (mix >= 0f) {
+      lerp(baseColor, specularColor, mix)
+    } else {
+      lerp(baseColor, Color(0xFF15120E), -mix)
     }
   }
 

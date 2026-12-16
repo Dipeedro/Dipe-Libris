@@ -35,6 +35,7 @@ import coil.Coil
 import coil.ImageLoader
 import com.example.core.designsystem.DefaultCoverTokens
 import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.DipeRadii
 import com.example.core.designsystem.InkColorScheme
 import com.example.core.designsystem.PaperColorScheme
 import com.example.core.designsystem.SepiaColorScheme
@@ -826,6 +827,237 @@ class CinematicBook3dStageTest {
           bmp.recycle()
         }
       }
+    }
+  }
+
+  @Test
+  fun pageBlockGradientPolaritySmoothCornersAndSpineJunctionContinuityR23() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context, 360, 540)
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(35f, 24f))
+    var activeCoverUri by mutableStateOf<String?>(null)
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedStageWPx = 0f
+    var capturedStageHPx = 0f
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+
+    var capturedSpineR = 0f
+    var capturedForeR = 0f
+    var capturedOverhang = 0f
+    var capturedFrontTarget = 0f
+    var capturedBackTarget = 0f
+    var capturedShadowGap = 0f
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      val stageSizeDp = 320.dp
+      val coverWidthDp = 152.dp
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = capturedStageWPx
+      capturedSpineR = with(density) { DipeRadii.coverSpine.toPx() }
+      capturedForeR = with(density) { DipeRadii.coverForeEdge.toPx() }
+      capturedOverhang = with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() }
+      capturedFrontTarget = with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() }
+      capturedBackTarget = with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() }
+      capturedShadowGap = with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() }
+
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeCoverUri,
+            publisherText = "Companhia das Letras",
+            publicationYear = 1956,
+            totalPages = 600,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float) =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = boxBounds.width * 0.5f,
+        centerY = boxBounds.height * 0.47f,
+        boardOverhangPx = capturedOverhang,
+        frontBoardTargetPx = capturedFrontTarget,
+        backBoardTargetPx = capturedBackTarget,
+        shadowGapPx = capturedShadowGap,
+        spineRadiusPx = capturedSpineR,
+        foreRadiusPx = capturedForeR,
+      )
+
+    fun quadPoint(quad: BookStageQuad2D, u: Float, v: Float): Offset {
+      val topX = quad.topLeft.x + (quad.topRight.x - quad.topLeft.x) * u
+      val topY = quad.topLeft.y + (quad.topRight.y - quad.topLeft.y) * u
+      val botX = quad.bottomLeft.x + (quad.bottomRight.x - quad.bottomLeft.x) * u
+      val botY = quad.bottomLeft.y + (quad.bottomRight.y - quad.bottomLeft.y) * u
+      return Offset(topX + (botX - topX) * v, topY + (botY - topY) * v)
+    }
+
+    // 1. Top center vs top fore-corner gradient polarity (+35°/+24°): front-side highlight must stay brighter than back-side shade
+    composeTestRule.runOnUiThread {
+      activeTheme = AppThemeMode.PAPER
+      activeCoverUri = null
+      activePose = BookStage3dPose(35f, 24f)
+    }
+    composeTestRule.waitForIdle()
+    val mTop = requireNotNull(latestMetrics)
+    val projTop = exactProj(BookStage3dPose(35f, 24f), mTop.thicknessPx)
+    val bmpTop = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // pageTopCenterFace: Y=0 is BACK (v=0.15), Y=faceH is FRONT (v=0.50 stays clear of 2.4dp front board overhang at +24° pitch)
+      val topCenterBackLum = argbLuminance(samplePixel(bmpTop, quadPoint(projTop.pageTopCenterFace.quad, 0.5f, 0.15f)))
+      val topCenterFrontLum = argbLuminance(samplePixel(bmpTop, quadPoint(projTop.pageTopCenterFace.quad, 0.5f, 0.50f)))
+      assertTrue(
+        "pageTopCenterFace front-side highlight ($topCenterFrontLum) must exceed back-side shade ($topCenterBackLum)",
+        topCenterFrontLum > topCenterBackLum + 0.015f,
+      )
+
+      // pageTopForeCornerQuads: X=0 is FRONT (u=0.36 clear of front board rim), X=faceW is BACK (u=0.84)
+      val topCornerQ = projTop.pageTopForeCornerQuads[5]
+      val topCornerFrontLum = argbLuminance(samplePixel(bmpTop, quadPoint(topCornerQ.quad, 0.36f, 0.5f)))
+      val topCornerBackLum = argbLuminance(samplePixel(bmpTop, quadPoint(topCornerQ.quad, 0.84f, 0.5f)))
+      assertTrue(
+        "pageTopForeCornerQuads front-side highlight ($topCornerFrontLum) must match top center polarity over back ($topCornerBackLum)",
+        topCornerFrontLum > topCornerBackLum + 0.015f,
+      )
+    } finally {
+      bmpTop.recycle()
+    }
+
+    // 2. Bottom center polarity (+35°/-24°) and smooth bottom corner arc shading (+35°/-15°)
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(35f, -24f) }
+    composeTestRule.waitForIdle()
+    val mBotPol = requireNotNull(latestMetrics)
+    val projBotPol = exactProj(BookStage3dPose(35f, -24f), mBotPol.thicknessPx)
+    val bmpBotPol = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // Y=0 is FRONT (v=0.50 stays clear of 2.4dp front bottom rim overhang), Y=faceH is BACK (v=0.85)
+      val botCenterFrontLum = argbLuminance(samplePixel(bmpBotPol, quadPoint(projBotPol.pageBottomCenterFace.quad, 0.5f, 0.50f)))
+      val botCenterBackLum = argbLuminance(samplePixel(bmpBotPol, quadPoint(projBotPol.pageBottomCenterFace.quad, 0.5f, 0.85f)))
+      assertTrue(
+        "pageBottomCenterFace front-side highlight ($botCenterFrontLum) must exceed back-side shade ($botCenterBackLum)",
+        botCenterFrontLum > botCenterBackLum + 0.015f,
+      )
+    } finally {
+      bmpBotPol.recycle()
+    }
+
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(35f, -15f) }
+    composeTestRule.waitForIdle()
+    val mBot = requireNotNull(latestMetrics)
+    val projBot = exactProj(BookStage3dPose(35f, -15f), mBot.thicknessPx)
+    val bmpBot = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val cornerArcLums =
+        projBot.pageBottomForeCornerQuads.filter { it.isVisible }.map { cq ->
+          val s0 = argbLuminance(samplePixel(bmpBot, quadPoint(cq.quad, 0.45f, 0.5f)))
+          val s1 = argbLuminance(samplePixel(bmpBot, quadPoint(cq.quad, 0.55f, 0.5f)))
+          val s2 = argbLuminance(samplePixel(bmpBot, quadPoint(cq.quad, 0.65f, 0.5f)))
+          (s0 + s1 + s2) / 3f
+        }
+      assertTrue("Expected >= 8 visible corner quads in +35°/-15°", cornerArcLums.size >= 8)
+      for (i in 0 until cornerArcLums.lastIndex) {
+        val stepDiff = abs(cornerArcLums[i + 1] - cornerArcLums[i])
+        assertTrue(
+          "Abrupt corner shading step ($stepDiff) detected between step $i (${cornerArcLums[i]}) and ${i + 1} (${cornerArcLums[i + 1]})",
+          stepDiff < 0.045f,
+        )
+      }
+    } finally {
+      bmpBot.recycle()
+    }
+
+    // 3. Spine-cover left hinge (-28°/+15°): verify no bright vertical border stripe along front hinge x=0
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(-28f, 15f) }
+    composeTestRule.waitForIdle()
+    val mLeft = requireNotNull(latestMetrics)
+    val projLeft = exactProj(BookStage3dPose(-28f, 15f), mLeft.thicknessPx)
+    val leftMatrix = Matrix()
+    assertTrue(
+      computeStageFaceHomography(
+        capturedCoverWPx,
+        capturedCoverHPx,
+        projLeft.frontFace.quad,
+        leftMatrix,
+        FloatArray(8),
+        FloatArray(8),
+        FloatArray(9),
+      ),
+    )
+    val bmpLeft = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // Sample across hinge edge and gutter (0.5..9.0px, ahead of spineCreasePrimary at ~12.9px): must not spike bright white
+      val samples =
+        listOf(0.5f, 1.5f, 2.5f, 4f, 6f, 9f).map { localX ->
+          localX to argbLuminance(samplePixel(bmpLeft, mapLocalPoint(leftMatrix, localX, capturedCoverHPx * 0.55f)))
+        }
+      val maxHingeLum = samples.maxOf { it.second }
+      assertTrue(
+        "Cover hinge region must transition softly without bright stroke highlight spike ($samples)",
+        maxHingeLum < 0.25f,
+      )
+    } finally {
+      bmpLeft.recycle()
+    }
+
+    // 4. Photo cover color fidelity at 0°/0° preserved
+    composeTestRule.runOnUiThread {
+      activePose = BookStage3dPose(0f, 0f)
+      activeCoverUri = coverFile.absolutePath
+    }
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.waitForIdle()
+      latestMetrics?.renderedPhotoFrontCover == true
+    }
+    val bmpPhoto = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val topLeftSample = bmpPhoto.getPixel((bmpPhoto.width * 0.42f).roundToInt(), (bmpPhoto.height * 0.34f).roundToInt())
+      val topRightSample = bmpPhoto.getPixel((bmpPhoto.width * 0.58f).roundToInt(), (bmpPhoto.height * 0.34f).roundToInt())
+      assertTrue(
+        "Photo cover top-left red quadrant fidelity preserved, got=${Integer.toHexString(topLeftSample)}",
+        AndroidColor.red(topLeftSample) > 150 && AndroidColor.blue(topLeftSample) < 100,
+      )
+      assertTrue(
+        "Photo cover top-right blue quadrant fidelity preserved, got=${Integer.toHexString(topRightSample)}",
+        AndroidColor.blue(topRightSample) > 150 && AndroidColor.red(topRightSample) < 100,
+      )
+    } finally {
+      bmpPhoto.recycle()
     }
   }
 }
