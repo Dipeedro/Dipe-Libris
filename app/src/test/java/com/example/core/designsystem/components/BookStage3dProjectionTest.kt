@@ -106,6 +106,34 @@ class BookStage3dProjectionTest {
       }
     }
     checkFloat(proj.visibleCurvedSpineDepthZ, "visibleCurvedSpineDepthZ")
+    checkFloat(proj.grooveWidthPx, "grooveWidthPx")
+    checkFloat(proj.frontGrooveDepthPx, "frontGrooveDepthPx")
+    checkFloat(proj.backGrooveDepthPx, "backGrooveDepthPx")
+    proj.grooveProfileSamples.forEachIndexed { idx, gp ->
+      checkFloat(gp.u, "grooveProfile[$idx].u")
+      checkFloat(gp.dxFromSpine, "grooveProfile[$idx].dx")
+      checkFloat(gp.frontOffsetZ, "grooveProfile[$idx].frontOff")
+      checkFloat(gp.backOffsetZ, "grooveProfile[$idx].backOff")
+      checkFloat(gp.frontSlopeDzDx, "grooveProfile[$idx].frontSlope")
+      checkFloat(gp.backSlopeDzDx, "grooveProfile[$idx].backSlope")
+      checkVec3(gp.frontNormalLocal, "grooveProfile[$idx].frontN")
+      checkVec3(gp.backNormalLocal, "grooveProfile[$idx].backN")
+    }
+    (proj.frontGrooveSegments + proj.backGrooveSegments).forEachIndexed { idx, gs ->
+      checkFloat(gs.uStart, "grooveSeg[$idx].uStart")
+      checkFloat(gs.uEnd, "grooveSeg[$idx].uEnd")
+      checkFloat(gs.depthFracMid, "grooveSeg[$idx].dMid")
+      checkFloat(gs.depthFracStart, "grooveSeg[$idx].dStart")
+      checkFloat(gs.depthFracEnd, "grooveSeg[$idx].dEnd")
+      gs.vertices3d.forEachIndexed { vIdx, v -> checkVec3(v, "grooveSeg[$idx].v[$vIdx]") }
+      checkVec3(gs.normal3d, "grooveSeg[$idx].n")
+      checkVec3(gs.normalStart3d, "grooveSeg[$idx].n0")
+      checkVec3(gs.normalEnd3d, "grooveSeg[$idx].n1")
+      checkFloat(gs.depthZ, "grooveSeg[$idx].depthZ")
+      checkFloat(gs.facingRatio, "grooveSeg[$idx].facing")
+      checkOffset(gs.quad.topLeft, "grooveSeg[$idx].tl")
+      checkOffset(gs.quad.bottomRight, "grooveSeg[$idx].br")
+    }
 
     checkFloat(proj.shadow.centerX, "shadow.centerX")
     checkFloat(proj.shadow.contactBiasX, "shadow.contactBiasX")
@@ -978,5 +1006,132 @@ class BookStage3dProjectionTest {
     val topMix = BookStage3dLighting.signedSurfaceShadingMix(StageVec3(0f, -1f, -0.25f).normalized())
     val botMix = BookStage3dLighting.signedSurfaceShadingMix(StageVec3(0f, +1f, -0.25f).normalized())
     assertTrue("Top normal ($topMix) must receive more key light than bottom ($botMix)", topMix > botMix + 0.15f)
+  }
+
+  // 14. French Groove G2: perfil analitico, compartilhamento exato de vertices, normal C0, end caps, sem auto-intersecao e sweep 360° (R2.4)
+  @Test
+  fun frenchGrooveG2ContinuityVertexSharingAndClosureR24() {
+    val coverW = 408f
+    val coverH = 612f
+    val spineR = 24f
+    val foreR = 48f
+
+    val proj =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 78f,
+        pose = BookStage3dPose(-28f, 15f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    assertAllFinite(proj, "groove-hero")
+    assertEquals(spineR, proj.grooveWidthPx, 1e-3f)
+    assertEquals(BookStage3dDefaults.GROOVE_SEGMENT_COUNT + 1, proj.grooveProfileSamples.size)
+    assertEquals(BookStage3dDefaults.GROOVE_SEGMENT_COUNT, proj.frontGrooveSegments.size)
+    assertEquals(BookStage3dDefaults.GROOVE_SEGMENT_COUNT, proj.backGrooveSegments.size)
+    assertTrue(proj.frontGrooveDepthPx > 1.5f)
+    assertTrue(proj.backGrooveDepthPx > 1.2f)
+    assertTrue(proj.frontGrooveDepthPx <= proj.frontBoardThicknessPx * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO + 1e-4f)
+    assertTrue(proj.backGrooveDepthPx <= proj.backBoardThicknessPx * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO + 1e-4f)
+
+    // G1/G2 boundary tangency & flush depth at groove entry (u=0) and board exit (u=1)
+    val gpFirst = proj.grooveProfileSamples.first()
+    val gpLast = proj.grooveProfileSamples.last()
+    val gpMid = proj.grooveProfileSamples.minByOrNull { abs(it.u - 0.5f) }!!
+    assertEquals(0f, gpFirst.frontOffsetZ, 1e-4f)
+    assertEquals(0f, gpFirst.backOffsetZ, 1e-4f)
+    assertEquals(0f, gpFirst.frontSlopeDzDx, 1e-4f)
+    assertEquals(0f, gpFirst.backSlopeDzDx, 1e-4f)
+    assertEquals(0f, gpLast.frontOffsetZ, 1e-4f)
+    assertEquals(0f, gpLast.backOffsetZ, 1e-4f)
+    assertEquals(0f, gpLast.frontSlopeDzDx, 1e-4f)
+    assertEquals(0f, gpLast.backSlopeDzDx, 1e-4f)
+    assertEquals(proj.frontGrooveDepthPx, gpMid.frontOffsetZ, 1e-3f)
+    assertEquals(proj.backGrooveDepthPx, gpMid.backOffsetZ, 1e-3f)
+    assertEquals(0f, dist3d(gpFirst.frontNormalLocal, StageVec3(0f, 0f, -1f)), 1e-4f)
+    assertEquals(0f, dist3d(gpLast.frontNormalLocal, StageVec3(0f, 0f, -1f)), 1e-4f)
+    assertEquals(0f, dist3d(gpFirst.backNormalLocal, StageVec3(0f, 0f, 1f)), 1e-4f)
+    assertEquals(0f, dist3d(gpLast.backNormalLocal, StageVec3(0f, 0f, 1f)), 1e-4f)
+
+    // Watertight 3D vertex & normal continuity across adjacent front/back strips and top/bottom corner arcs
+    for (k in 0 until proj.frontGrooveSegments.lastIndex) {
+      val s0 = proj.frontGrooveSegments[k]
+      val s1 = proj.frontGrooveSegments[k + 1]
+      assertEquals(0f, dist3d(s0.vertices3d[1], s1.vertices3d[0]), 1e-3f)
+      assertEquals(0f, dist3d(s0.vertices3d[2], s1.vertices3d[3]), 1e-3f)
+      assertEquals(0f, dist3d(s0.normalEnd3d, s1.normalStart3d), 1e-4f)
+    }
+    for (k in 0 until proj.backGrooveSegments.lastIndex) {
+      val s0 = proj.backGrooveSegments[k]
+      val s1 = proj.backGrooveSegments[k + 1]
+      // Back winding puts uStart at indices (1,2) and uEnd at indices (0,3)
+      assertEquals(0f, dist3d(s0.vertices3d[0], s1.vertices3d[1]), 1e-3f)
+      assertEquals(0f, dist3d(s0.vertices3d[3], s1.vertices3d[2]), 1e-3f)
+      assertEquals(0f, dist3d(s0.normalEnd3d, s1.normalStart3d), 1e-4f)
+    }
+
+    // Outer exit edges (u = 1) connect flush with top & bottom board rim trimmed quads (zero step)
+    assertEquals(0f, dist2d(proj.frontGrooveSegments.last().quad.topRight, proj.frontTopRimTrimmedQuad.bottomLeft), 1e-2f)
+    assertEquals(0f, dist2d(proj.frontGrooveSegments.last().quad.bottomRight, proj.frontBottomRimTrimmedQuad.topLeft), 1e-2f)
+
+    // Top & bottom SPINE_BOARD_CORNER_RIM quads exist and match groove corner notch cleanly
+    val topBoardRimCaps = proj.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_BOARD_CORNER_RIM }
+    val botBoardRimCaps = proj.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_BOARD_CORNER_RIM }
+    assertTrue("Top spine-board corner rim must contain both front & back groove rims", topBoardRimCaps.size >= 2 * BookStage3dDefaults.CORNER_CURVE_STEPS)
+    assertTrue("Bottom spine-board corner rim must contain both front & back groove rims", botBoardRimCaps.size >= 2 * BookStage3dDefaults.CORNER_CURVE_STEPS)
+
+    // Front cover edge (u=1) and spine corner junction (u=0) share continuous 2D positions
+    val backProj =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 78f,
+        pose = BookStage3dPose(208f, 15f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    assertEquals(0f, dist2d(backProj.backGrooveSegments.last().quad.topLeft, backProj.backTopRimTrimmedQuad.topLeft), 1e-2f)
+    assertEquals(0f, dist2d(backProj.backGrooveSegments.last().quad.bottomLeft, backProj.backBottomRimTrimmedQuad.bottomLeft), 1e-2f)
+
+    // Extreme book thicknesses (thin 20p / 60p through 950p) never self-intersect
+    for (pages in listOf(20, 60, 180, 480, 950)) {
+      val thickPx = calculateStageBookThicknessPx(coverW, pages, 3f)
+      val pExt =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickPx,
+          pose = BookStage3dPose(-28f, 15f),
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      assertAllFinite(pExt, "pages=$pages")
+      assertTrue(pExt.frontGrooveDepthPx < pExt.frontBoardThicknessPx)
+      assertTrue(pExt.backGrooveDepthPx < pExt.backBoardThicknessPx)
+      assertTrue(pExt.frontGrooveDepthPx + pExt.backGrooveDepthPx < pExt.pageBlockDepthPx + pExt.frontBoardThicknessPx + pExt.backBoardThicknessPx)
+    }
+
+    // 360° yaw x ±24° pitch sweep: CW screen winding on every visible groove segment and all values finite
+    for (yaw in listOf(0f, 35f, 90f, 135f, 180f, 208f, 215f, 270f, 315f, 332f, 355f)) {
+      for (pitch in listOf(-24f, 0f, 24f)) {
+        val pSweep =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = 78f,
+            pose = BookStage3dPose(yaw, pitch),
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        assertAllFinite(pSweep, "sweep($yaw,$pitch)")
+        for (gs in pSweep.frontGrooveSegments + pSweep.backGrooveSegments) {
+          if (gs.isVisible) {
+            assertTrue("Visible groove quad at ($yaw,$pitch) must have positive CW area", gs.quad.signedScreenArea() > 0f)
+          }
+        }
+      }
+    }
   }
 }

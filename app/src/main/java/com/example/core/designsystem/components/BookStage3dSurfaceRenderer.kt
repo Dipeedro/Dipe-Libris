@@ -49,6 +49,8 @@ private const val MAX_END_CAP_QUADS = 64
 private const val MAX_END_CAP_EDGES = MAX_END_CAP_QUADS * 4
 private const val MAX_PAGE_QUADS = 64
 private const val MAX_PAGE_EDGES = MAX_PAGE_QUADS * 4
+private const val MAX_GROOVE_SEGMENTS = BookStage3dDefaults.GROOVE_SEGMENT_COUNT
+private const val MAX_GROOVE_EDGES = MAX_GROOVE_SEGMENTS * 4
 
 internal class StageSortableSpinePart {
   var quad: BookStageQuad2D = BookStageQuad2D(Offset.Zero, Offset.Zero, Offset.Zero, Offset.Zero)
@@ -150,6 +152,24 @@ internal class StageDrawScratch {
   val pageOverlayStopColors = IntArray(5)
   val hingeStrokeColors = IntArray(4)
   val hingeStrokePositions = floatArrayOf(0f, 0.08f, 0.35f, 1f)
+
+  val grooveMasterPath = AndroidPath()
+  val grooveCellPath = AndroidPath()
+  val grooveStripMatrix = Matrix()
+  val grooveOrder = IntArray(MAX_GROOVE_SEGMENTS)
+  val grooveEdgeP0x = FloatArray(MAX_GROOVE_EDGES)
+  val grooveEdgeP0y = FloatArray(MAX_GROOVE_EDGES)
+  val grooveEdgeP1x = FloatArray(MAX_GROOVE_EDGES)
+  val grooveEdgeP1y = FloatArray(MAX_GROOVE_EDGES)
+  val grooveEdgeCancelled = BooleanArray(MAX_GROOVE_EDGES)
+  val grooveEdgeVisited = BooleanArray(MAX_GROOVE_EDGES)
+  val grooveEdgeQuadIdx = IntArray(MAX_GROOVE_EDGES)
+  val grooveVisibleMask = BooleanArray(MAX_GROOVE_SEGMENTS)
+  val grooveOverlayStopColors = IntArray(3)
+  val grooveOverlayStopPositions = FloatArray(3)
+  val outerShellParts = IntArray(5)
+  val outerShellDepths = FloatArray(5)
+  val outerShellTies = IntArray(5)
 }
 
 internal data class StageTypographicFrontLayouts(
@@ -257,9 +277,10 @@ internal fun computeStageFaceHomography(
   dstScratch: FloatArray,
   matrixValuesScratch: FloatArray,
   minAreaPx2: Float = STAGE_MIN_HOMOGRAPHY_AREA_PX2,
+  minSourceDimPx: Float = 0.5f,
 ): Boolean {
   if (!sourceWidth.isFinite() || !sourceHeight.isFinite()) return false
-  if (sourceWidth <= 0.5f || sourceHeight <= 0.5f) return false
+  if (sourceWidth <= minSourceDimPx || sourceHeight <= minSourceDimPx) return false
   val area = quad.signedScreenArea()
   if (!area.isFinite() || area <= minAreaPx2) return false
 
@@ -462,6 +483,11 @@ internal fun DrawScope.renderCinematicBookStage(
     )
   }
 
+  val hasVisibleFrontGroove =
+    projection.grooveWidthPx > 0.5f && projection.frontGrooveSegments.any { it.isVisible }
+  val hasVisibleBackGroove =
+    projection.grooveWidthPx > 0.5f && projection.backGrooveSegments.any { it.isVisible }
+
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
       BookStageFaceRole.BACK_COVER ->
@@ -471,6 +497,7 @@ internal fun DrawScope.renderCinematicBookStage(
           coverH = coverH,
           spineRadiusPx = spineRadiusPx,
           foreRadiusPx = foreRadiusPx,
+          grooveClipWidthPx = if (hasVisibleBackGroove) projection.grooveWidthPx else 0f,
           material = material,
           backPrepared = backPrepared,
           scratch = scratch,
@@ -483,6 +510,7 @@ internal fun DrawScope.renderCinematicBookStage(
           coverH = coverH,
           spineRadiusPx = spineRadiusPx,
           foreRadiusPx = foreRadiusPx,
+          grooveClipWidthPx = if (hasVisibleFrontGroove) projection.grooveWidthPx else 0f,
           loadedDrawable = loadedDrawable,
           isPhotoLoading = isPhotoLoading,
           loadingBackdropColor = loadingBackdropColor,
@@ -520,47 +548,127 @@ internal fun DrawScope.renderCinematicBookStage(
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)
 
-  // 3. Decoupled outer shell ordering: curved spine visibility & cover order never depend on planar SPINE face.
-  if (!projection.hasVisibleCurvedSpine) {
-    for (face in projection.visibleOrderedFaces) {
-      if (face.depthLayer == BookStageDepthLayer.OUTER_COVER_OR_SPINE &&
-        (face.role == BookStageFaceRole.FRONT_COVER || face.role == BookStageFaceRole.BACK_COVER)
-      ) {
-        drawOuterCoverFace(face)
+  // 3. Decoupled outer shell ordering across front/back covers, 3D French Grooves, and curved spine.
+  // Part IDs: 0 = BackCover, 1 = FrontCover, 2 = BackGroove, 3 = FrontGroove, 4 = CurvedSpine
+  var outerCount = 0
+  val backCoverFace = if (projection.backFace.isVisible) projection.backFace else null
+  val frontCoverFace = if (projection.frontFace.isVisible) projection.frontFace else null
+
+  if (backCoverFace != null) {
+    scratch.outerShellParts[outerCount] = 0
+    scratch.outerShellDepths[outerCount] = backCoverFace.depthZ
+    scratch.outerShellTies[outerCount] = 0
+    outerCount++
+  }
+  if (frontCoverFace != null) {
+    scratch.outerShellParts[outerCount] = 1
+    scratch.outerShellDepths[outerCount] = frontCoverFace.depthZ
+    scratch.outerShellTies[outerCount] = 0
+    outerCount++
+  }
+  if (hasVisibleBackGroove) {
+    var zSum = 0f
+    var n = 0
+    for (s in projection.backGrooveSegments) {
+      if (s.isVisible) {
+        zSum += s.depthZ
+        n++
       }
     }
-  } else {
-    for (face in projection.visibleOrderedFaces) {
-      if (face.depthLayer != BookStageDepthLayer.OUTER_COVER_OR_SPINE) continue
-      val drawBeforeSpine =
-        when (face.role) {
-          BookStageFaceRole.FRONT_COVER -> projection.spineRendersAfterFrontCover
-          BookStageFaceRole.BACK_COVER -> projection.spineRendersAfterBackCover
-          else -> false
-        }
-      if (drawBeforeSpine) {
-        drawOuterCoverFace(face)
+    scratch.outerShellParts[outerCount] = 2
+    scratch.outerShellDepths[outerCount] = if (n > 0) zSum / n.toFloat() else projection.backFace.depthZ
+    scratch.outerShellTies[outerCount] = 1
+    outerCount++
+  }
+  if (hasVisibleFrontGroove) {
+    var zSum = 0f
+    var n = 0
+    for (s in projection.frontGrooveSegments) {
+      if (s.isVisible) {
+        zSum += s.depthZ
+        n++
       }
     }
+    scratch.outerShellParts[outerCount] = 3
+    scratch.outerShellDepths[outerCount] = if (n > 0) zSum / n.toFloat() else projection.frontFace.depthZ
+    scratch.outerShellTies[outerCount] = 1
+    outerCount++
+  }
+  if (projection.hasVisibleCurvedSpine) {
+    scratch.outerShellParts[outerCount] = 4
+    scratch.outerShellDepths[outerCount] = projection.visibleCurvedSpineDepthZ
+    scratch.outerShellTies[outerCount] = 2
+    outerCount++
+  }
 
-    renderCrownedSpine(
-      projection = projection,
-      material = material,
-      spineTitleLayout = frontLayouts?.spineTitleLayout,
-      scratch = scratch,
-    )
-
-    for (face in projection.visibleOrderedFaces) {
-      if (face.depthLayer != BookStageDepthLayer.OUTER_COVER_OR_SPINE) continue
-      val drawAfterSpine =
-        when (face.role) {
-          BookStageFaceRole.FRONT_COVER -> !projection.spineRendersAfterFrontCover
-          BookStageFaceRole.BACK_COVER -> !projection.spineRendersAfterBackCover
-          else -> false
+  for (i in 1 until outerCount) {
+    val keyPart = scratch.outerShellParts[i]
+    val keyZ = scratch.outerShellDepths[i]
+    val keyTie = scratch.outerShellTies[i]
+    var j = i - 1
+    while (j >= 0) {
+      val candZ = scratch.outerShellDepths[j]
+      val candTie = scratch.outerShellTies[j]
+      val shouldSwap =
+        if (abs(candZ - keyZ) <= 1.25f && candTie != keyTie) {
+          candTie > keyTie
+        } else {
+          candZ < keyZ
         }
-      if (drawAfterSpine) {
-        drawOuterCoverFace(face)
-      }
+      if (!shouldSwap) break
+      scratch.outerShellParts[j + 1] = scratch.outerShellParts[j]
+      scratch.outerShellDepths[j + 1] = candZ
+      scratch.outerShellTies[j + 1] = candTie
+      j--
+    }
+    scratch.outerShellParts[j + 1] = keyPart
+    scratch.outerShellDepths[j + 1] = keyZ
+    scratch.outerShellTies[j + 1] = keyTie
+  }
+
+  for (i in 0 until outerCount) {
+    when (scratch.outerShellParts[i]) {
+      0 -> if (backCoverFace != null) drawOuterCoverFace(backCoverFace)
+      1 -> if (frontCoverFace != null) drawOuterCoverFace(frontCoverFace)
+      2 ->
+        renderFrenchGrooveBand(
+          isFront = false,
+          projection = projection,
+          material = material,
+          coverW = coverW,
+          coverH = coverH,
+          loadedDrawable = loadedDrawable,
+          isPhotoLoading = isPhotoLoading,
+          loadingBackdropColor = loadingBackdropColor,
+          contentScale = contentScale,
+          coverPaletteEntry = coverPaletteEntry,
+          frontLayouts = frontLayouts,
+          backPrepared = backPrepared,
+          scratch = scratch,
+        )
+      3 ->
+        renderFrenchGrooveBand(
+          isFront = true,
+          projection = projection,
+          material = material,
+          coverW = coverW,
+          coverH = coverH,
+          loadedDrawable = loadedDrawable,
+          isPhotoLoading = isPhotoLoading,
+          loadingBackdropColor = loadingBackdropColor,
+          contentScale = contentScale,
+          coverPaletteEntry = coverPaletteEntry,
+          frontLayouts = frontLayouts,
+          backPrepared = backPrepared,
+          scratch = scratch,
+        )
+      4 ->
+        renderCrownedSpine(
+          projection = projection,
+          material = material,
+          spineTitleLayout = frontLayouts?.spineTitleLayout,
+          scratch = scratch,
+        )
     }
   }
 }
@@ -2226,7 +2334,8 @@ private fun DrawScope.renderCrownedSpine(
       scratch.shaderPaint.alpha = 255
     }
 
-    // 3. Hinge creases, decorative head/tail bands, and spine typography cleanly clipped to masterSpinePath
+    // 3. Decorative head/tail bands and spine typography cleanly clipped to masterSpinePath
+    // Physical hinge transition is now modeled by the 3D French Groove geometry rather than 2D crease lines.
     if (hasSpineOverlayHomography) {
       val spW = projection.thicknessPx
       val spH = straightSpineH
@@ -2236,20 +2345,6 @@ private fun DrawScope.renderCrownedSpine(
       scratch.pageClipRectF.set(0f, 0f, spW, spH)
       scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
       native.clipPath(scratch.localRectClipPath)
-
-      val strokeW = max(0.8f, spW * 0.035f)
-      drawLine(
-        color = material.spineHingeCreaseColor,
-        start = Offset(spW * 0.08f, 0f),
-        end = Offset(spW * 0.08f, spH),
-        strokeWidth = strokeW,
-      )
-      drawLine(
-        color = material.spineHingeCreaseColor,
-        start = Offset(spW * 0.92f, 0f),
-        end = Offset(spW * 0.92f, spH),
-        strokeWidth = strokeW,
-      )
 
       val bandMarginX = spW * 0.24f
       val ruleYTop = max(6.dp.toPx(), spH * 0.055f)
@@ -2287,12 +2382,657 @@ private fun DrawScope.renderCrownedSpine(
   }
 }
 
+private fun prepareMasterGrooveBoundaryPath(
+  segments: List<BookStageGrooveSegment>,
+  scratch: StageDrawScratch,
+): Int {
+  val total = segments.size.coerceAtMost(MAX_GROOVE_SEGMENTS)
+  val path = scratch.grooveMasterPath
+  path.reset()
+  path.fillType = AndroidPath.FillType.WINDING
+  for (i in 0 until MAX_GROOVE_SEGMENTS) {
+    scratch.grooveVisibleMask[i] = false
+  }
+
+  var visCount = 0
+  for (i in 0 until total) {
+    val seg = segments[i]
+    if (!seg.isVisible) continue
+    scratch.grooveVisibleMask[i] = true
+    scratch.grooveOrder[visCount] = i
+    val q = seg.quad
+    val base = visCount * 4
+    scratch.grooveEdgeP0x[base] = q.topLeft.x
+    scratch.grooveEdgeP0y[base] = q.topLeft.y
+    scratch.grooveEdgeP1x[base] = q.topRight.x
+    scratch.grooveEdgeP1y[base] = q.topRight.y
+    scratch.grooveEdgeQuadIdx[base] = visCount
+    scratch.grooveEdgeCancelled[base] = false
+    scratch.grooveEdgeVisited[base] = false
+
+    scratch.grooveEdgeP0x[base + 1] = q.topRight.x
+    scratch.grooveEdgeP0y[base + 1] = q.topRight.y
+    scratch.grooveEdgeP1x[base + 1] = q.bottomRight.x
+    scratch.grooveEdgeP1y[base + 1] = q.bottomRight.y
+    scratch.grooveEdgeQuadIdx[base + 1] = visCount
+    scratch.grooveEdgeCancelled[base + 1] = false
+    scratch.grooveEdgeVisited[base + 1] = false
+
+    scratch.grooveEdgeP0x[base + 2] = q.bottomRight.x
+    scratch.grooveEdgeP0y[base + 2] = q.bottomRight.y
+    scratch.grooveEdgeP1x[base + 2] = q.bottomLeft.x
+    scratch.grooveEdgeP1y[base + 2] = q.bottomLeft.y
+    scratch.grooveEdgeQuadIdx[base + 2] = visCount
+    scratch.grooveEdgeCancelled[base + 2] = false
+    scratch.grooveEdgeVisited[base + 2] = false
+
+    scratch.grooveEdgeP0x[base + 3] = q.bottomLeft.x
+    scratch.grooveEdgeP0y[base + 3] = q.bottomLeft.y
+    scratch.grooveEdgeP1x[base + 3] = q.topLeft.x
+    scratch.grooveEdgeP1y[base + 3] = q.topLeft.y
+    scratch.grooveEdgeQuadIdx[base + 3] = visCount
+    scratch.grooveEdgeCancelled[base + 3] = false
+    scratch.grooveEdgeVisited[base + 3] = false
+
+    visCount++
+  }
+  if (visCount == 0) return 0
+
+  val edgeCount = visCount * 4
+  val matchTolSq = 0.06f
+  for (a in 0 until edgeCount) {
+    if (scratch.grooveEdgeCancelled[a]) continue
+    val qa = scratch.grooveEdgeQuadIdx[a]
+    val a0x = scratch.grooveEdgeP0x[a]
+    val a0y = scratch.grooveEdgeP0y[a]
+    val a1x = scratch.grooveEdgeP1x[a]
+    val a1y = scratch.grooveEdgeP1y[a]
+    for (b in (a + 1) until edgeCount) {
+      if (scratch.grooveEdgeCancelled[b] || scratch.grooveEdgeQuadIdx[b] == qa) continue
+      val dx0 = a0x - scratch.grooveEdgeP1x[b]
+      val dy0 = a0y - scratch.grooveEdgeP1y[b]
+      if (dx0 * dx0 + dy0 * dy0 > matchTolSq) continue
+      val dx1 = a1x - scratch.grooveEdgeP0x[b]
+      val dy1 = a1y - scratch.grooveEdgeP0y[b]
+      if (dx1 * dx1 + dy1 * dy1 <= matchTolSq) {
+        scratch.grooveEdgeCancelled[a] = true
+        scratch.grooveEdgeCancelled[b] = true
+        break
+      }
+    }
+  }
+
+  var anyLoop = false
+  for (startEdge in 0 until edgeCount) {
+    if (scratch.grooveEdgeCancelled[startEdge] || scratch.grooveEdgeVisited[startEdge]) continue
+    val startX = scratch.grooveEdgeP0x[startEdge]
+    val startY = scratch.grooveEdgeP0y[startEdge]
+    path.moveTo(startX, startY)
+    anyLoop = true
+
+    var currEdge = startEdge
+    var steps = 0
+    while (steps < edgeCount) {
+      steps++
+      scratch.grooveEdgeVisited[currEdge] = true
+      val endX = scratch.grooveEdgeP1x[currEdge]
+      val endY = scratch.grooveEdgeP1y[currEdge]
+
+      val dsx = endX - startX
+      val dsy = endY - startY
+      if (steps > 2 && dsx * dsx + dsy * dsy <= matchTolSq) {
+        path.close()
+        break
+      }
+      path.lineTo(endX, endY)
+
+      var bestNext = -1
+      var bestDistSq = 1.0f
+      for (cand in 0 until edgeCount) {
+        if (scratch.grooveEdgeCancelled[cand] || scratch.grooveEdgeVisited[cand]) continue
+        val dx = scratch.grooveEdgeP0x[cand] - endX
+        val dy = scratch.grooveEdgeP0y[cand] - endY
+        val d2 = dx * dx + dy * dy
+        if (d2 < bestDistSq) {
+          bestDistSq = d2
+          bestNext = cand
+        }
+      }
+      if (bestNext < 0) {
+        path.close()
+        break
+      }
+      currEdge = bestNext
+    }
+  }
+
+  if (!anyLoop) {
+    for (k in 0 until visCount) {
+      val q = segments[scratch.grooveOrder[k]].quad
+      path.moveTo(q.topLeft.x, q.topLeft.y)
+      path.lineTo(q.topRight.x, q.topRight.y)
+      path.lineTo(q.bottomRight.x, q.bottomRight.y)
+      path.lineTo(q.bottomLeft.x, q.bottomLeft.y)
+      path.close()
+    }
+  }
+  return visCount
+}
+
+private fun DrawScope.renderFrenchGrooveBand(
+  isFront: Boolean,
+  projection: BookStage3dProjection,
+  material: BookStageMaterialPalette,
+  coverW: Float,
+  coverH: Float,
+  loadedDrawable: Drawable?,
+  isPhotoLoading: Boolean,
+  loadingBackdropColor: Color,
+  contentScale: ContentScale,
+  coverPaletteEntry: com.example.core.designsystem.DipeCoverPaletteEntry,
+  frontLayouts: StageTypographicFrontLayouts?,
+  backPrepared: StageBackCoverPreparedData,
+  scratch: StageDrawScratch,
+) {
+  val segments = if (isFront) projection.frontGrooveSegments else projection.backGrooveSegments
+  if (segments.isEmpty()) return
+
+  val visCount = prepareMasterGrooveBoundaryPath(segments = segments, scratch = scratch)
+  if (visCount == 0) return
+
+  // Sort visible groove strips back-to-front by world Z
+  for (i in 1 until visCount) {
+    val keySegIdx = scratch.grooveOrder[i]
+    val keyZ = segments[keySegIdx].depthZ
+    var j = i - 1
+    while (j >= 0 && segments[scratch.grooveOrder[j]].depthZ < keyZ) {
+      scratch.grooveOrder[j + 1] = scratch.grooveOrder[j]
+      j--
+    }
+    scratch.grooveOrder[j + 1] = keySegIdx
+  }
+
+  val boardFace = if (isFront) projection.frontFace else projection.backFace
+  val flatBoardNormal = boardFace.normal3d
+  val grazingShadeAlpha =
+    BookStage3dLighting.coverGrazingShadeAlpha(
+      facingRatio = boardFace.facingRatio,
+      normal3d = flatBoardNormal,
+      isFrontCover = isFront,
+    )
+  val sheenAlpha =
+    BookStage3dLighting.satinSheenAlpha(
+      normal3d = flatBoardNormal,
+      facingRatio = boardFace.facingRatio,
+      themeTone = material.themeTone,
+    )
+
+  val isPhotoFront = isFront && loadedDrawable != null
+  val isTypoFront = isFront && !isPhotoFront && !isPhotoLoading && frontLayouts != null
+  val backPalette = material.backRenderPalette
+
+  val spineHingeColor =
+    if (projection.curvedSpineBodySegments.isNotEmpty()) {
+      val hingeSpineSeg =
+        if (isFront) projection.curvedSpineBodySegments.last() else projection.curvedSpineBodySegments.first()
+      BookStage3dLighting.shadeSpineSurface(
+        material = material,
+        normal3d = hingeSpineSeg.normal3d,
+        shadeFactor = hingeSpineSeg.shadeFactor,
+      )
+    } else {
+      BookStage3dLighting.shadeSpineSurface(
+        material = material,
+        normal3d = flatBoardNormal,
+        shadeFactor = 0f,
+      )
+    }
+
+  val frontBoardBaseShaded =
+    if (isTypoFront) {
+      var c = coverPaletteEntry.clothColor
+      if (grazingShadeAlpha > 0.005f) {
+        c = lerp(c, Color(0xFF161310), grazingShadeAlpha)
+      }
+      if (sheenAlpha > 0.005f) {
+        c = lerp(c, material.satinSpecularColor, (sheenAlpha * 0.35f).coerceIn(0f, 0.04f))
+      }
+      c
+    } else {
+      material.frontBevelFallbackColor
+    }
+
+  val undercoatColor =
+    when {
+      isFront && isPhotoLoading -> loadingBackdropColor
+      isFront ->
+        BookStage3dLighting.shadeSurfaceColor(
+          baseColor = if (isPhotoFront) material.frontBevelFallbackColor else frontBoardBaseShaded,
+          normal3d = segments[scratch.grooveOrder[visCount / 2]].normal3d,
+          specularColor = material.satinSpecularColor,
+          lightStrength = 0.08f,
+          shadowStrength = 0.28f,
+        )
+      else ->
+        BookStage3dLighting.shadeSurfaceColor(
+          baseColor = backPalette.midFieldColor,
+          normal3d = segments[scratch.grooveOrder[visCount / 2]].normal3d,
+          specularColor = material.satinSpecularColor,
+          lightStrength = 0.08f,
+          shadowStrength = 0.28f,
+        )
+    }
+
+  val bmp =
+    if (isPhotoFront) {
+      (loadedDrawable as? BitmapDrawable)?.bitmap
+    } else {
+      null
+    }
+
+  fun typoColorAt(u: Float, normal: StageVec3, depthFrac: Float): Int {
+    val hingeBlend = (u.coerceIn(0f, 1f) / 0.38f).coerceIn(0f, 1f)
+    val smoothHinge = hingeBlend * hingeBlend * (3f - 2f * hingeBlend)
+    val baseCloth = lerp(spineHingeColor, frontBoardBaseShaded, smoothHinge)
+    val mix =
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = normal,
+        flatBoardNormal = flatBoardNormal,
+        depthFrac = depthFrac,
+        themeTone = material.themeTone,
+        isPhotoCover = false,
+      )
+    val shaded =
+      when {
+        mix < 0f -> lerp(baseCloth, Color(0xFF14110D), (-mix).coerceIn(0f, 0.38f))
+        mix > 0f -> lerp(baseCloth, material.satinSpecularColor, (mix * 0.72f).coerceIn(0f, 0.14f))
+        else -> baseCloth
+      }
+    return shaded.toArgb()
+  }
+
+  fun DrawScope.drawMappedCoverSlice(
+    native: android.graphics.Canvas,
+    clipL: Float,
+    clipR: Float,
+  ) {
+    scratch.localRectClipPath.reset()
+    scratch.pageClipRectF.set(clipL, 0f, clipR, coverH)
+    scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
+    native.clipPath(scratch.localRectClipPath)
+
+    if (isFront) {
+      when {
+        loadedDrawable != null -> {
+          val validBmp =
+            bmp?.takeIf {
+              !it.isRecycled &&
+                (native.isHardwareAccelerated ||
+                  Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                  it.config != Bitmap.Config.HARDWARE)
+            }
+          if (validBmp != null) {
+            if (contentScale == ContentScale.Fit) {
+              drawRect(color = loadingBackdropColor, size = Size(coverW, coverH))
+            }
+            computeCoverImagePlacement(
+              intrinsicW = validBmp.width,
+              intrinsicH = validBmp.height,
+              coverW = coverW,
+              coverH = coverH,
+              contentScale = contentScale,
+              outSrcRect = scratch.srcCropRect,
+              outDstRect = scratch.dstDrawRect,
+            )
+            native.drawBitmap(validBmp, scratch.srcCropRect, scratch.dstDrawRect, scratch.bitmapPaint)
+          } else {
+            if (contentScale == ContentScale.Fit) {
+              drawRect(color = loadingBackdropColor, size = Size(coverW, coverH))
+            }
+            scratch.prevDrawableBounds.set(loadedDrawable.bounds)
+            val scaleX = coverW / max(1, loadedDrawable.intrinsicWidth).toFloat()
+            val scaleY = coverH / max(1, loadedDrawable.intrinsicHeight).toFloat()
+            val fitScale = if (contentScale == ContentScale.Fit) min(scaleX, scaleY) else max(scaleX, scaleY)
+            val targetDrawW =
+              if (loadedDrawable.intrinsicWidth > 0) loadedDrawable.intrinsicWidth * fitScale else coverW
+            val targetDrawH =
+              if (loadedDrawable.intrinsicHeight > 0) loadedDrawable.intrinsicHeight * fitScale else coverH
+            val drawLeft = ((coverW - targetDrawW) * 0.5f).roundToInt()
+            val drawTop = ((coverH - targetDrawH) * 0.5f).roundToInt()
+            loadedDrawable.setBounds(
+              drawLeft,
+              drawTop,
+              drawLeft + targetDrawW.roundToInt().coerceAtLeast(1),
+              drawTop + targetDrawH.roundToInt().coerceAtLeast(1),
+            )
+            loadedDrawable.draw(native)
+            loadedDrawable.bounds = scratch.prevDrawableBounds
+          }
+        }
+
+        isPhotoLoading -> {
+          drawRect(color = loadingBackdropColor, size = Size(coverW, coverH))
+        }
+
+        else -> {
+          drawRect(color = coverPaletteEntry.clothColor, size = Size(coverW, coverH))
+        }
+      }
+    } else {
+      drawRect(brush = backPrepared.baseBrush, size = Size(coverW, coverH))
+      with(BookBackDesignRenderer) {
+        renderPreparedGeometry(
+          g = backPrepared.preparedGeometry,
+          spec = backPrepared.compositionSpec,
+          palette = backPalette,
+          strokeStyle = Stroke(width = 0.75.dp.toPx()),
+          thinStrokeStyle = Stroke(width = 0.55.dp.toPx()),
+        )
+      }
+      backPrepared.upperCushionBrush?.let {
+        drawRect(brush = it, size = Size(coverW, coverH))
+      }
+      PaperGrainTextureProvider.brush()?.let { grainBrush ->
+        if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
+          drawRect(
+            brush = grainBrush,
+            size = Size(coverW, coverH),
+            alpha = backPrepared.compositionSpec.textureOpacity,
+          )
+        }
+      }
+    }
+
+    if (grazingShadeAlpha > 0.005f) {
+      drawRect(color = Color(0xFF161310).copy(alpha = grazingShadeAlpha), size = Size(coverW, coverH))
+    }
+  }
+
+  drawIntoCanvas { canvas ->
+    val native = canvas.nativeCanvas
+    native.save()
+    native.clipPath(scratch.grooveMasterPath)
+
+    // 0. Solid opaque undercoat of the closed master contour; for photo/back covers paint the full-groove
+    //    artwork plane underneath so subpixel AA clip boundaries can never bleed a flat dark undercoat.
+    scratch.fillPaint.color = undercoatColor.toArgb()
+    native.drawPath(scratch.grooveMasterPath, scratch.fillPaint)
+
+    if (!isTypoFront) {
+      val firstSeg = segments.first()
+      val lastSeg = segments.last()
+      val bandW = (lastSeg.localXEnd - firstSeg.localXStart).coerceAtLeast(1e-2f)
+      val bandFullQuad =
+        if (isFront) {
+          BookStageQuad2D(
+            topLeft = firstSeg.fullHeightQuad.topLeft,
+            topRight = lastSeg.fullHeightQuad.topRight,
+            bottomRight = lastSeg.fullHeightQuad.bottomRight,
+            bottomLeft = firstSeg.fullHeightQuad.bottomLeft,
+          )
+        } else {
+          BookStageQuad2D(
+            topLeft = lastSeg.fullHeightQuad.topLeft,
+            topRight = firstSeg.fullHeightQuad.topRight,
+            bottomRight = firstSeg.fullHeightQuad.bottomRight,
+            bottomLeft = lastSeg.fullHeightQuad.bottomLeft,
+          )
+        }
+      if (computeStageFaceHomography(
+          sourceWidth = bandW,
+          sourceHeight = coverH,
+          quad = bandFullQuad,
+          outMatrix = scratch.grooveStripMatrix,
+          srcScratch = scratch.srcPoints,
+          dstScratch = scratch.dstPoints,
+          matrixValuesScratch = scratch.matrixValues,
+          minAreaPx2 = 0.05f,
+          minSourceDimPx = 0.02f,
+        )
+      ) {
+        native.save()
+        native.concat(scratch.grooveStripMatrix)
+        if (isFront) {
+          native.translate(-firstSeg.localXStart, 0f)
+          drawMappedCoverSlice(native, firstSeg.localXStart - 2f, lastSeg.localXEnd + 2f)
+        } else {
+          val coverX0 = coverW - lastSeg.localXEnd
+          val coverX1 = coverW - firstSeg.localXStart
+          native.translate(-coverX0, 0f)
+          drawMappedCoverSlice(native, coverX0 - 2f, coverX1 + 2f)
+        }
+        native.restore()
+      }
+    }
+
+    if (isTypoFront) {
+      // Smooth C0 cloth gradient across each strip (zero vertical Mach banding)
+      scratch.fillPaint.isAntiAlias = false
+      for (orderIdx in 0 until visCount) {
+        val colIdx = scratch.grooveOrder[orderIdx]
+        val seg = segments[colIdx]
+        val q = seg.quad
+
+        val overlapColPrev = colIdx > 0 && scratch.grooveVisibleMask[colIdx - 1]
+        val overlapColNext = colIdx < segments.lastIndex && scratch.grooveVisibleMask[colIdx + 1]
+
+        val dxTop = q.topRight.x - q.topLeft.x
+        val dyTop = q.topRight.y - q.topLeft.y
+        val lenTop = kotlin.math.hypot(dxTop, dyTop).coerceAtLeast(1f)
+        val dxBot = q.bottomRight.x - q.bottomLeft.x
+        val dyBot = q.bottomRight.y - q.bottomLeft.y
+        val lenBot = kotlin.math.hypot(dxBot, dyBot).coerceAtLeast(1f)
+
+        val extLeftTop = if (overlapColPrev) 0.30f / lenTop else 0f
+        val extRightTop = if (overlapColNext) 0.30f / lenTop else 0f
+        val extLeftBot = if (overlapColPrev) 0.30f / lenBot else 0f
+        val extRightBot = if (overlapColNext) 0.30f / lenBot else 0f
+
+        val argb0 = typoColorAt(seg.uStart, seg.normalStart3d, seg.depthFracStart)
+        val argb1 = typoColorAt(seg.uEnd, seg.normalEnd3d, seg.depthFracEnd)
+        val midLx = (q.topLeft.x + q.bottomLeft.x) * 0.5f
+        val midLy = (q.topLeft.y + q.bottomLeft.y) * 0.5f
+        val midRx = (q.topRight.x + q.bottomRight.x) * 0.5f
+        val midRy = (q.topRight.y + q.bottomRight.y) * 0.5f
+
+        val gradSpanSq = (midRx - midLx) * (midRx - midLx) + (midRy - midLy) * (midRy - midLy)
+        if (gradSpanSq > 0.04f && argb0 != argb1) {
+          scratch.fillPaint.shader =
+            AndroidLinearGradient(
+              midLx,
+              midLy,
+              midRx,
+              midRy,
+              argb0,
+              argb1,
+              AndroidShader.TileMode.CLAMP,
+            )
+        } else {
+          scratch.fillPaint.shader = null
+          scratch.fillPaint.color = typoColorAt((seg.uStart + seg.uEnd) * 0.5f, seg.normal3d, seg.depthFracMid)
+        }
+
+        scratch.grooveCellPath.reset()
+        scratch.grooveCellPath.moveTo(q.topLeft.x - dxTop * extLeftTop, q.topLeft.y - dyTop * extLeftTop)
+        scratch.grooveCellPath.lineTo(q.topRight.x + dxTop * extRightTop, q.topRight.y + dyTop * extRightTop)
+        scratch.grooveCellPath.lineTo(q.bottomRight.x + dxBot * extRightBot, q.bottomRight.y + dyBot * extRightBot)
+        scratch.grooveCellPath.lineTo(q.bottomLeft.x - dxBot * extLeftBot, q.bottomLeft.y - dyBot * extLeftBot)
+        scratch.grooveCellPath.close()
+        native.drawPath(scratch.grooveCellPath, scratch.fillPaint)
+      }
+      scratch.fillPaint.shader = null
+      scratch.fillPaint.isAntiAlias = true
+
+      // Single-pass cloth weave over unified typographic groove contour (zero multi-pass seam darkening)
+      StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
+        scratch.shaderPaint.shader = weave
+        scratch.shaderPaint.alpha = 185
+        native.drawPath(scratch.grooveMasterPath, scratch.shaderPaint)
+        scratch.shaderPaint.shader = null
+        scratch.shaderPaint.alpha = 255
+      }
+      native.restore()
+      return@drawIntoCanvas
+    }
+
+    // Pass 1 (Photo Front & Back Cover): Perspective-displaced groove strips over continuous artwork undercoat
+    for (orderIdx in 0 until visCount) {
+      val colIdx = scratch.grooveOrder[orderIdx]
+      val seg = segments[colIdx]
+      val segW = (seg.localXEnd - seg.localXStart).coerceAtLeast(1e-3f)
+      val q = seg.quad
+
+      val overlapColPrev = colIdx > 0 && scratch.grooveVisibleMask[colIdx - 1]
+      val overlapColNext = colIdx < segments.lastIndex && scratch.grooveVisibleMask[colIdx + 1]
+
+      val hasStripHomography =
+        computeStageFaceHomography(
+          sourceWidth = segW,
+          sourceHeight = coverH,
+          quad = seg.fullHeightQuad,
+          outMatrix = scratch.grooveStripMatrix,
+          srcScratch = scratch.srcPoints,
+          dstScratch = scratch.dstPoints,
+          matrixValuesScratch = scratch.matrixValues,
+          minAreaPx2 = 0.05f,
+          minSourceDimPx = 0.02f,
+        )
+
+      if (!hasStripHomography) continue
+
+      val screenW =
+        ((kotlin.math.hypot(q.topRight.x - q.topLeft.x, q.topRight.y - q.topLeft.y) +
+          kotlin.math.hypot(q.bottomRight.x - q.bottomLeft.x, q.bottomRight.y - q.bottomLeft.y)) * 0.5f)
+          .coerceAtLeast(0.15f)
+      val maxPad = max(0.05f, segW * 1.5f)
+      val minPad = min(0.20f, maxPad * 0.5f)
+      val padLocal = (segW * (0.45f / screenW)).coerceIn(minPad, maxPad)
+
+      native.save()
+      native.concat(scratch.grooveStripMatrix)
+      if (isFront) {
+        native.translate(-seg.localXStart, 0f)
+        val clipL = if (overlapColPrev) seg.localXStart - padLocal else seg.localXStart
+        val clipR = if (overlapColNext) seg.localXEnd + padLocal else seg.localXEnd
+        drawMappedCoverSlice(native, clipL, clipR)
+      } else {
+        val coverX0 = coverW - seg.localXEnd
+        val coverX1 = coverW - seg.localXStart
+        native.translate(-coverX0, 0f)
+        val clipL = if (overlapColNext) coverX0 - padLocal else coverX0
+        val clipR = if (overlapColPrev) coverX1 + padLocal else coverX1
+        drawMappedCoverSlice(native, clipL, clipR)
+      }
+      native.restore()
+    }
+
+    // Pass 2: C0-continuous sculptural groove shading overlay across exact shared screen quads (zero overlap double-blend, zero Mach banding)
+    scratch.fillPaint.isAntiAlias = false
+    for (orderIdx in 0 until visCount) {
+      val colIdx = scratch.grooveOrder[orderIdx]
+      val seg = segments[colIdx]
+      val q = seg.quad
+
+      val mixStart =
+        BookStage3dLighting.frenchGrooveShadingMix(
+          normal3d = seg.normalStart3d,
+          flatBoardNormal = flatBoardNormal,
+          depthFrac = seg.depthFracStart,
+          themeTone = material.themeTone,
+          isPhotoCover = isPhotoFront,
+        )
+      val mixEnd =
+        BookStage3dLighting.frenchGrooveShadingMix(
+          normal3d = seg.normalEnd3d,
+          flatBoardNormal = flatBoardNormal,
+          depthFrac = seg.depthFracEnd,
+          themeTone = material.themeTone,
+          isPhotoCover = isPhotoFront,
+        )
+
+      val overlayStart =
+        BookStage3dLighting.frenchGrooveOverlayColor(
+          normal3d = seg.normalStart3d,
+          flatBoardNormal = flatBoardNormal,
+          depthFrac = seg.depthFracStart,
+          themeTone = material.themeTone,
+          isPhotoCover = isPhotoFront,
+        )
+      val overlayEnd =
+        BookStage3dLighting.frenchGrooveOverlayColor(
+          normal3d = seg.normalEnd3d,
+          flatBoardNormal = flatBoardNormal,
+          depthFrac = seg.depthFracEnd,
+          themeTone = material.themeTone,
+          isPhotoCover = isPhotoFront,
+        )
+      if (overlayStart.alpha <= 0.002f && overlayEnd.alpha <= 0.002f) continue
+
+      // On Front (-Z), q.topLeft/bottomLeft are uStart (0) and q.topRight/bottomRight are uEnd (1).
+      // On Back (+Z), CW screen winding places uEnd (1) on left edges and uStart (0) on right edges.
+      val leftArgb = if (isFront) overlayStart.toArgb() else overlayEnd.toArgb()
+      val rightArgb = if (isFront) overlayEnd.toArgb() else overlayStart.toArgb()
+      val mixLeft = if (isFront) mixStart else mixEnd
+      val mixRight = if (isFront) mixEnd else mixStart
+
+      val midLx = (q.topLeft.x + q.bottomLeft.x) * 0.5f
+      val midLy = (q.topLeft.y + q.bottomLeft.y) * 0.5f
+      val midRx = (q.topRight.x + q.bottomRight.x) * 0.5f
+      val midRy = (q.topRight.y + q.bottomRight.y) * 0.5f
+      val gradSpanSq = (midRx - midLx) * (midRx - midLx) + (midRy - midLy) * (midRy - midLy)
+
+      if (gradSpanSq > 0.04f && leftArgb != rightArgb) {
+        if ((mixLeft > 0f && mixRight < 0f) || (mixLeft < 0f && mixRight > 0f)) {
+          val zeroStop = (abs(mixLeft) / (abs(mixLeft) + abs(mixRight)).coerceAtLeast(1e-5f)).coerceIn(0.02f, 0.98f)
+          val cols = scratch.grooveOverlayStopColors
+          val pos = scratch.grooveOverlayStopPositions
+          cols[0] = leftArgb
+          cols[1] = android.graphics.Color.TRANSPARENT
+          cols[2] = rightArgb
+          pos[0] = 0f
+          pos[1] = zeroStop
+          pos[2] = 1f
+          scratch.fillPaint.shader =
+            AndroidLinearGradient(midLx, midLy, midRx, midRy, cols, pos, AndroidShader.TileMode.CLAMP)
+        } else {
+          scratch.fillPaint.shader =
+            AndroidLinearGradient(midLx, midLy, midRx, midRy, leftArgb, rightArgb, AndroidShader.TileMode.CLAMP)
+        }
+      } else {
+        scratch.fillPaint.shader = null
+        val midColor =
+          BookStage3dLighting.frenchGrooveOverlayColor(
+            normal3d = seg.normal3d,
+            flatBoardNormal = flatBoardNormal,
+            depthFrac = seg.depthFracMid,
+            themeTone = material.themeTone,
+            isPhotoCover = isPhotoFront,
+          )
+        scratch.fillPaint.color = midColor.toArgb()
+      }
+
+      scratch.grooveCellPath.reset()
+      scratch.grooveCellPath.moveTo(q.topLeft.x, q.topLeft.y)
+      scratch.grooveCellPath.lineTo(q.topRight.x, q.topRight.y)
+      scratch.grooveCellPath.lineTo(q.bottomRight.x, q.bottomRight.y)
+      scratch.grooveCellPath.lineTo(q.bottomLeft.x, q.bottomLeft.y)
+      scratch.grooveCellPath.close()
+      native.drawPath(scratch.grooveCellPath, scratch.fillPaint)
+    }
+    scratch.fillPaint.shader = null
+    scratch.fillPaint.isAntiAlias = true
+
+    native.restore()
+  }
+}
+
 private fun DrawScope.renderFrontCoverFace(
   face: BookStage3dFace,
   coverW: Float,
   coverH: Float,
   spineRadiusPx: Float,
   foreRadiusPx: Float,
+  grooveClipWidthPx: Float,
   loadedDrawable: Drawable?,
   isPhotoLoading: Boolean,
   loadingBackdropColor: Color,
@@ -2356,11 +3096,24 @@ private fun DrawScope.renderFrontCoverFace(
       themeTone = material.themeTone,
     )
 
+  val screenW =
+    kotlin.math.hypot(face.quad.topRight.x - face.quad.topLeft.x, face.quad.topRight.y - face.quad.topLeft.y)
+      .coerceAtLeast(1f)
+  val seamOverlapLocal = (coverW * (0.28f / screenW)).coerceIn(0.15f, 1.5f)
+  val clipStartX =
+    if (grooveClipWidthPx > 0.5f) (grooveClipWidthPx - seamOverlapLocal).coerceIn(0f, coverW - 1f) else 0f
+
   drawIntoCanvas { canvas ->
     val native = canvas.nativeCanvas
     native.save()
     native.concat(scratch.homographyMatrix)
     native.clipPath(scratch.frontRoundedPath)
+    if (clipStartX > 0.25f) {
+      scratch.localRectClipPath.reset()
+      scratch.pageClipRectF.set(clipStartX, 0f, coverW, coverH)
+      scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
+      native.clipPath(scratch.localRectClipPath)
+    }
 
     when {
       loadedDrawable != null -> {
@@ -2457,7 +3210,9 @@ private fun DrawScope.renderFrontCoverFace(
       )
     }
 
-    val fadeEndX = max(spineRadiusPx * 1.40f, 10.dp.toPx()).coerceAtMost(coverW * 0.28f)
+    val fadeStartX = if (grooveClipWidthPx > 0.5f) grooveClipWidthPx else 0f
+    val fadeEndX =
+      (fadeStartX + max(spineRadiusPx * 1.15f, 8.dp.toPx())).coerceAtMost(coverW * 0.32f)
     val rimStrokeArgb = material.boardRimOuterColor.copy(alpha = 0.36f).toArgb()
     scratch.hingeStrokeColors[0] = android.graphics.Color.TRANSPARENT
     scratch.hingeStrokeColors[1] = android.graphics.Color.TRANSPARENT
@@ -2466,7 +3221,7 @@ private fun DrawScope.renderFrontCoverFace(
     scratch.strokePaint.strokeWidth = 0.75.dp.toPx()
     scratch.strokePaint.shader =
       AndroidLinearGradient(
-        0f,
+        fadeStartX,
         0f,
         fadeEndX,
         0f,
@@ -2486,7 +3241,7 @@ private fun DrawScope.renderFrontCoverFace(
       scratch.strokePaint.strokeWidth = 0.85.dp.toPx()
       scratch.strokePaint.shader =
         AndroidLinearGradient(
-          0f,
+          fadeStartX,
           0f,
           fadeEndX,
           0f,
@@ -2508,6 +3263,7 @@ private fun DrawScope.renderBackCoverFace(
   coverH: Float,
   spineRadiusPx: Float,
   foreRadiusPx: Float,
+  grooveClipWidthPx: Float,
   material: BookStageMaterialPalette,
   backPrepared: StageBackCoverPreparedData,
   scratch: StageDrawScratch,
@@ -2563,11 +3319,24 @@ private fun DrawScope.renderBackCoverFace(
       themeTone = material.themeTone,
     )
 
+  val screenW =
+    kotlin.math.hypot(face.quad.topRight.x - face.quad.topLeft.x, face.quad.topRight.y - face.quad.topLeft.y)
+      .coerceAtLeast(1f)
+  val seamOverlapLocal = (coverW * (0.28f / screenW)).coerceIn(0.15f, 1.5f)
+  val clipEndX =
+    if (grooveClipWidthPx > 0.5f) (coverW - grooveClipWidthPx + seamOverlapLocal).coerceIn(1f, coverW) else coverW
+
   drawIntoCanvas { canvas ->
     val native = canvas.nativeCanvas
     native.save()
     native.concat(scratch.homographyMatrix)
     native.clipPath(scratch.backRoundedPath)
+    if (clipEndX < coverW - 0.25f) {
+      scratch.localRectClipPath.reset()
+      scratch.pageClipRectF.set(0f, 0f, clipEndX, coverH)
+      scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
+      native.clipPath(scratch.localRectClipPath)
+    }
 
     // 1. Base editorial background field
     drawRect(brush = backPrepared.baseBrush, size = Size(coverW, coverH))
@@ -2597,15 +3366,7 @@ private fun DrawScope.renderBackCoverFace(
       }
     }
 
-    // 4. Right-edge spine hinge crease (mirrored horizontally on back cover)
-    val spineX = coverW * 0.962f
-    drawRect(brush = backPrepared.spineCreaseBrush, size = Size(coverW, coverH))
-    drawLine(
-      color = palette.hairlineColor.copy(alpha = 0.38f),
-      start = Offset(spineX, 4.dp.toPx()),
-      end = Offset(spineX, coverH - 4.dp.toPx()),
-      strokeWidth = 0.55.dp.toPx(),
-    )
+    // 4. Right-edge physical hinge transition handled by 3D Back French Groove (no flat 2D crease line)
 
     // 5. Colophon metadata typography matching BookBackCoverSurface
     var cursorY = 11.dp.toPx()
@@ -2681,7 +3442,9 @@ private fun DrawScope.renderBackCoverFace(
       )
     }
 
-    val backFadeSpan = max(spineRadiusPx * 1.40f, 10.dp.toPx()).coerceAtMost(coverW * 0.28f)
+    val backFadeStartX = if (grooveClipWidthPx > 0.5f) coverW - grooveClipWidthPx else coverW
+    val backFadeSpan = max(spineRadiusPx * 1.15f, 8.dp.toPx()).coerceAtMost(coverW * 0.28f)
+    val backFadeEndX = (backFadeStartX - backFadeSpan).coerceAtLeast(coverW * 0.68f)
     val backBorderArgb = palette.borderColor.toArgb()
     scratch.hingeStrokeColors[0] = android.graphics.Color.TRANSPARENT
     scratch.hingeStrokeColors[1] = android.graphics.Color.TRANSPARENT
@@ -2690,9 +3453,9 @@ private fun DrawScope.renderBackCoverFace(
     scratch.strokePaint.strokeWidth = 0.65.dp.toPx()
     scratch.strokePaint.shader =
       AndroidLinearGradient(
-        coverW,
+        backFadeStartX,
         0f,
-        coverW - backFadeSpan,
+        backFadeEndX,
         0f,
         scratch.hingeStrokeColors,
         scratch.hingeStrokePositions,
@@ -2710,9 +3473,9 @@ private fun DrawScope.renderBackCoverFace(
       scratch.strokePaint.strokeWidth = 0.85.dp.toPx()
       scratch.strokePaint.shader =
         AndroidLinearGradient(
-          coverW,
+          backFadeStartX,
           0f,
-          coverW - backFadeSpan,
+          backFadeEndX,
           0f,
           scratch.hingeStrokeColors,
           scratch.hingeStrokePositions,
@@ -2764,17 +3527,6 @@ private fun DrawScope.drawStageTypographicFront(
   val coverSize = Size(coverW, coverH)
   drawRect(color = palette.clothColor, size = coverSize)
 
-  val spineShade =
-    Brush.horizontalGradient(
-      0.0f to palette.clothShade.copy(alpha = palette.clothShade.alpha * 0.25f),
-      0.045f to palette.clothShade.copy(alpha = palette.clothShade.alpha * 0.85f),
-      0.085f to palette.clothHighlight,
-      0.12f to Color.Transparent,
-      startX = 0f,
-      endX = coverW,
-    )
-  drawRect(brush = spineShade, size = coverSize)
-
   val isTiny = coverW < 92.dp.toPx()
   val pageEdgeWidth = if (isTiny) 0f else 3.dp.toPx()
   val pageEdgeLeft = coverW - pageEdgeWidth
@@ -2793,19 +3545,6 @@ private fun DrawScope.drawStageTypographicFront(
   }
 
   val spineX = coverW * 0.085f
-  drawLine(
-    color = palette.spineCreasePrimary,
-    start = Offset(spineX, 0f),
-    end = Offset(spineX, coverH),
-    strokeWidth = 1.dp.toPx(),
-  )
-  drawLine(
-    color = palette.spineCreaseSecondary,
-    start = Offset(spineX + 2.5.dp.toPx(), 0f),
-    end = Offset(spineX + 2.5.dp.toPx(), coverH),
-    strokeWidth = 0.75.dp.toPx(),
-  )
-
   val frameInset = if (isTiny) 0f else 7.dp.toPx()
   if (frameInset > 0f) {
     val frameLeft = spineX + frameInset
@@ -2934,6 +3673,14 @@ internal fun DrawScope.renderStageGeometryWireframeOverlay(
     for (q in projection.spineBottomCornerQuads) {
       if (q.isVisible) strokeQuad(q.quad, spineWireColor, strokeThin)
     }
+  }
+
+  val grooveWireColor = Color(0xFFFB7185).copy(alpha = 0.82f)
+  for (seg in projection.frontGrooveSegments) {
+    if (seg.isVisible) strokeQuad(seg.quad, grooveWireColor, strokeThin)
+  }
+  for (seg in projection.backGrooveSegments) {
+    if (seg.isVisible) strokeQuad(seg.quad, grooveWireColor, strokeThin)
   }
 
   if (projection.spineTopEndCap.isVisible) {

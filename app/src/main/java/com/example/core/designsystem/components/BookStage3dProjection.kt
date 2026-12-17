@@ -250,6 +250,48 @@ data class BookStageSpineEndCapQuad3D(
 )
 
 /**
+ * Analytic sample along the G2-continuous symmetric French Groove cross-section
+ * (`u in [0, 1]` from spine hinge `-halfW` to cover board edge `-halfW + grooveWidthPx`).
+ */
+@Immutable
+data class BookStageGrooveProfilePoint(
+  val u: Float,
+  val dxFromSpine: Float,
+  val frontOffsetZ: Float,
+  val backOffsetZ: Float,
+  val frontSlopeDzDx: Float,
+  val backSlopeDzDx: Float,
+  val frontNormalLocal: StageVec3,
+  val backNormalLocal: StageVec3,
+)
+
+/**
+ * Single vertical 3D strip segment forming the continuous French Groove hinge depression on either
+ * the front board (`isFront = true`) or back board (`isFront = false`).
+ */
+@Immutable
+data class BookStageGrooveSegment(
+  val isFront: Boolean,
+  val colIndex: Int,
+  val uStart: Float,
+  val uEnd: Float,
+  val localXStart: Float,
+  val localXEnd: Float,
+  val depthFracMid: Float,
+  val depthFracStart: Float = depthFracMid,
+  val depthFracEnd: Float = depthFracMid,
+  val quad: BookStageQuad2D,
+  val fullHeightQuad: BookStageQuad2D,
+  val vertices3d: List<StageVec3>,
+  val normal3d: StageVec3,
+  val normalStart3d: StageVec3,
+  val normalEnd3d: StageVec3,
+  val depthZ: Float,
+  val isVisible: Boolean,
+  val facingRatio: Float,
+)
+
+/**
  * Explicit geometric end-cap closure bridging outer spine shell, board thickness, overhang cheeks,
  * and recessed page-block corners at the top (-Y) or bottom (+Y) of the spine.
  */
@@ -329,6 +371,14 @@ data class BookStage3dProjection(
   val visibleCurvedSpineDepthZ: Float = 0f,
   val spineRendersAfterFrontCover: Boolean = false,
   val spineRendersAfterBackCover: Boolean = false,
+  val grooveWidthPx: Float = 0f,
+  val frontGrooveDepthPx: Float = 0f,
+  val backGrooveDepthPx: Float = 0f,
+  val grooveProfileSamples: List<BookStageGrooveProfilePoint> = emptyList(),
+  val frontGrooveSegments: List<BookStageGrooveSegment> = emptyList(),
+  val backGrooveSegments: List<BookStageGrooveSegment> = emptyList(),
+  val frontGrooveRendersAfterFrontCover: Boolean = false,
+  val backGrooveRendersAfterBackCover: Boolean = false,
 ) {
   fun trimmedRimQuad(role: BookStageFaceRole): BookStageQuad2D? =
     when (role) {
@@ -345,6 +395,8 @@ data class BookStage3dProjection(
 object BookStage3dDefaults {
   const val SPINE_SEGMENT_COUNT: Int = 16
   const val CORNER_CURVE_STEPS: Int = 12
+  const val GROOVE_SEGMENT_COUNT: Int = CORNER_CURVE_STEPS
+  const val GROOVE_MAX_BOARD_DEPTH_RATIO: Float = 0.54f
   val BOARD_OVERHANG_DP: Dp = 2.4.dp
   val FRONT_BOARD_BASE_DP: Dp = 2.5.dp
   val BACK_BOARD_BASE_DP: Dp = 2.1.dp
@@ -923,7 +975,8 @@ fun calculateBookStage3dProjection(
       )
     }
 
-  // Shared 8.dp rounded corner representation used consistently across spine corners, board rims, and page corners
+  // French Groove geometry: G2-continuous physical binding depression along spine <-> board hinges
+  // Shares exact x-stations with the 8.dp corner arc when rounded so top/bottom caps stay watertight.
   val cornerSteps = BookStage3dDefaults.CORNER_CURVE_STEPS
   val spineCornerArc8dpSamples =
     List(cornerSteps + 1) { k ->
@@ -941,7 +994,242 @@ fun calculateBookStage3dProjection(
       )
     }
 
+  val hasRoundedSpineCorner = safeSpineR > 1.5f
+  val grooveWidthPx =
+    if (hasRoundedSpineCorner) {
+      safeSpineR
+    } else {
+      min(safeW * 0.052f, pageBlockWidth * 0.25f).coerceAtLeast(0f)
+    }
+  val frontGrooveDepthPx =
+    if (grooveWidthPx > 0.5f) {
+      (safeW * 0.0045f + safeD * 0.022f).coerceIn(
+        0f,
+        (frontBoardThickness * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO).coerceAtLeast(0f),
+      )
+    } else {
+      0f
+    }
+  val backGrooveDepthPx =
+    if (grooveWidthPx > 0.5f) {
+      (safeW * 0.0040f + safeD * 0.019f).coerceIn(
+        0f,
+        (backBoardThickness * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO).coerceAtLeast(0f),
+      )
+    } else {
+      0f
+    }
+
+  fun evalGrooveWeight01(tRaw: Float): Float {
+    if (tRaw <= 0f || tRaw >= 1f) return 0f
+    val t = tRaw.coerceIn(0f, 1f)
+    val omt = 1f - t
+    return 64f * t * t * t * omt * omt * omt
+  }
+
+  fun evalGrooveWeightDeriv01(tRaw: Float): Float {
+    if (tRaw <= 0f || tRaw >= 1f) return 0f
+    val t = tRaw.coerceIn(0f, 1f)
+    val omt = 1f - t
+    return 192f * t * t * omt * omt * (1f - 2f * t)
+  }
+
+  fun evalFrontGrooveOffset(dx: Float): Float =
+    if (grooveWidthPx > 1e-4f) frontGrooveDepthPx * evalGrooveWeight01(dx / grooveWidthPx) else 0f
+
+  fun evalBackGrooveOffset(dx: Float): Float =
+    if (grooveWidthPx > 1e-4f) backGrooveDepthPx * evalGrooveWeight01(dx / grooveWidthPx) else 0f
+
+  fun evalFrontGrooveSlope(dx: Float): Float =
+    if (grooveWidthPx > 1e-4f) (frontGrooveDepthPx / grooveWidthPx) * evalGrooveWeightDeriv01(dx / grooveWidthPx) else 0f
+
+  fun evalBackGrooveSlope(dx: Float): Float =
+    if (grooveWidthPx > 1e-4f) (backGrooveDepthPx / grooveWidthPx) * evalGrooveWeightDeriv01(dx / grooveWidthPx) else 0f
+
+  fun evalGrooveProfilePoint(dxRaw: Float): BookStageGrooveProfilePoint {
+    val dx = dxRaw.coerceIn(0f, grooveWidthPx.coerceAtLeast(1e-4f))
+    val u = if (grooveWidthPx > 1e-4f) (dx / grooveWidthPx).coerceIn(0f, 1f) else 0f
+    val fOff = evalFrontGrooveOffset(dx)
+    val bOff = evalBackGrooveOffset(dx)
+    val fSlope = evalFrontGrooveSlope(dx)
+    val bSlope = evalBackGrooveSlope(dx)
+    return BookStageGrooveProfilePoint(
+      u = u,
+      dxFromSpine = dx,
+      frontOffsetZ = fOff,
+      backOffsetZ = bOff,
+      frontSlopeDzDx = fSlope,
+      backSlopeDzDx = -bSlope,
+      frontNormalLocal = StageVec3(fSlope, 0f, -1f).normalized(),
+      backNormalLocal = StageVec3(bSlope, 0f, +1f).normalized(),
+    )
+  }
+
+  val grooveStepCount =
+    if (hasRoundedSpineCorner) cornerSteps else BookStage3dDefaults.GROOVE_SEGMENT_COUNT
+  val grooveStationDxs =
+    FloatArray(grooveStepCount + 1) { k ->
+      if (hasRoundedSpineCorner) {
+        spineCornerArc8dpSamples[k].offsetFromSideEdge
+      } else {
+        (k.toFloat() / grooveStepCount.toFloat()) * grooveWidthPx
+      }
+    }
+  val grooveProfileSamples =
+    if (grooveWidthPx > 0.5f) {
+      List(grooveStepCount + 1) { k -> evalGrooveProfilePoint(grooveStationDxs[k]) }
+    } else {
+      emptyList()
+    }
+
+  fun buildGrooveSegments(isFront: Boolean): List<BookStageGrooveSegment> {
+    if (grooveWidthPx <= 0.5f || grooveProfileSamples.size != grooveStepCount + 1) return emptyList()
+    val result = ArrayList<BookStageGrooveSegment>(grooveStepCount)
+    val zOuter = if (isFront) zFrontOuter else zBackOuter
+    for (k in 0 until grooveStepCount) {
+      val s0 = grooveProfileSamples[k]
+      val s1 = grooveProfileSamples[k + 1]
+      val dx0 = s0.dxFromSpine
+      val dx1 = s1.dxFromSpine
+      val dxMid = (dx0 + dx1) * 0.5f
+      val sMid = evalGrooveProfilePoint(dxMid)
+
+      val x0 = -halfW + dx0
+      val x1 = -halfW + dx1
+      val z0 = if (isFront) zOuter + s0.frontOffsetZ else zOuter - s0.backOffsetZ
+      val z1 = if (isFront) zOuter + s1.frontOffsetZ else zOuter - s1.backOffsetZ
+      val endOff0 = if (hasRoundedSpineCorner) spineCornerArc8dpSamples[k].offsetFromEndEdge else 0f
+      val endOff1 = if (hasRoundedSpineCorner) spineCornerArc8dpSamples[k + 1].offsetFromEndEdge else 0f
+      val yTop0 = -halfH + endOff0
+      val yTop1 = -halfH + endOff1
+      val yBot0 = +halfH - endOff0
+      val yBot1 = +halfH - endOff1
+
+      val vTop0 = transformVec(StageVec3(x0, yTop0, z0))
+      val vTop1 = transformVec(StageVec3(x1, yTop1, z1))
+      val vBot1 = transformVec(StageVec3(x1, yBot1, z1))
+      val vBot0 = transformVec(StageVec3(x0, yBot0, z0))
+
+      val vFullTop0 = transformVec(StageVec3(x0, -halfH, z0))
+      val vFullTop1 = transformVec(StageVec3(x1, -halfH, z1))
+      val vFullBot1 = transformVec(StageVec3(x1, +halfH, z1))
+      val vFullBot0 = transformVec(StageVec3(x0, +halfH, z0))
+
+      // CW screen winding from outside: Front (-Z) has x0 left -> x1 right; Back (+Z) has x1 left -> x0 right
+      val v3List = if (isFront) listOf(vTop0, vTop1, vBot1, vBot0) else listOf(vTop1, vTop0, vBot0, vBot1)
+      val fullV3List = if (isFront) listOf(vFullTop0, vFullTop1, vFullBot1, vFullBot0) else listOf(vFullTop1, vFullTop0, vFullBot0, vFullBot1)
+
+      val quad =
+        BookStageQuad2D(
+          projectVec(v3List[0]),
+          projectVec(v3List[1]),
+          projectVec(v3List[2]),
+          projectVec(v3List[3]),
+        )
+      val fullQuad =
+        BookStageQuad2D(
+          projectVec(fullV3List[0]),
+          projectVec(fullV3List[1]),
+          projectVec(fullV3List[2]),
+          projectVec(fullV3List[3]),
+        )
+      val c3 =
+        StageVec3(
+          (v3List[0].x + v3List[1].x + v3List[2].x + v3List[3].x) * 0.25f,
+          (v3List[0].y + v3List[1].y + v3List[2].y + v3List[3].y) * 0.25f,
+          (v3List[0].z + v3List[1].z + v3List[2].z + v3List[3].z) * 0.25f,
+        )
+      val nMidLocal = if (isFront) sMid.frontNormalLocal else sMid.backNormalLocal
+      val n0Local = if (isFront) s0.frontNormalLocal else s0.backNormalLocal
+      val n1Local = if (isFront) s1.frontNormalLocal else s1.backNormalLocal
+      val worldN = transformVec(nMidLocal).normalized()
+      val worldN0 = transformVec(n0Local).normalized()
+      val worldN1 = transformVec(n1Local).normalized()
+
+      val facingRatio = worldN.dot((cameraPos - c3).normalized())
+      val boardHalfSpaceVisible =
+        if (isFront) frontFace.facingRatio > 1e-4f else backFace.facingRatio > 1e-4f
+      val anyFacing =
+        boardHalfSpaceVisible &&
+          (facingRatio > 1e-4f ||
+            worldN0.dot((cameraPos - vTop0).normalized()) > 1e-4f ||
+            worldN1.dot((cameraPos - vTop1).normalized()) > 1e-4f)
+      val visible = anyFacing && quad.signedScreenArea() > 0.005f
+
+      val depthMax = if (isFront) frontGrooveDepthPx else backGrooveDepthPx
+      val depthStart = if (isFront) s0.frontOffsetZ else s0.backOffsetZ
+      val depthMid = if (isFront) sMid.frontOffsetZ else sMid.backOffsetZ
+      val depthEnd = if (isFront) s1.frontOffsetZ else s1.backOffsetZ
+      val depthFracStart = if (depthMax > 1e-4f) (depthStart / depthMax).coerceIn(0f, 1f) else 0f
+      val depthFrac = if (depthMax > 1e-4f) (depthMid / depthMax).coerceIn(0f, 1f) else 0f
+      val depthFracEnd = if (depthMax > 1e-4f) (depthEnd / depthMax).coerceIn(0f, 1f) else 0f
+
+      result.add(
+        BookStageGrooveSegment(
+          isFront = isFront,
+          colIndex = k,
+          uStart = s0.u,
+          uEnd = s1.u,
+          localXStart = dx0,
+          localXEnd = dx1,
+          depthFracMid = depthFrac,
+          depthFracStart = depthFracStart,
+          depthFracEnd = depthFracEnd,
+          quad = quad,
+          fullHeightQuad = fullQuad,
+          vertices3d = v3List,
+          normal3d = worldN,
+          normalStart3d = worldN0,
+          normalEnd3d = worldN1,
+          depthZ = c3.z,
+          isVisible = visible,
+          facingRatio = facingRatio,
+        ),
+      )
+    }
+    return result
+  }
+
+  val frontGrooveSegments = buildGrooveSegments(isFront = true)
+  val backGrooveSegments = buildGrooveSegments(isFront = false)
+
+  fun smoothstep01(edge0: Float, edge1: Float, x: Float): Float {
+    val span = edge1 - edge0
+    if (abs(span) < 1e-6f) return if (x >= edge1) 1f else 0f
+    val t = ((x - edge0) / span).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+  }
+
+  fun smoothstepDeriv(edge0: Float, edge1: Float, x: Float): Float {
+    val span = edge1 - edge0
+    if (abs(span) < 1e-6f) return 0f
+    val t = (x - edge0) / span
+    if (t <= 0f || t >= 1f) return 0f
+    return (6f * t * (1f - t)) / span
+  }
+
+  fun evalSpineCornerPointLocal(
+    u: Float,
+    sp: BookStageSpineProfilePoint,
+    bulge: Float,
+    arcSample: BookStageCornerArcSample,
+    ySign: Float,
+  ): StageVec3 {
+    val cosA = cos(arcSample.angleRad)
+    val x = -halfW + arcSample.offsetFromSideEdge - bulge * cosA
+    val y = if (ySign < 0f) -halfH + arcSample.offsetFromEndEdge else +halfH - arcSample.offsetFromEndEdge
+    val dx = (x + halfW).coerceAtLeast(0f)
+    val grooveDz =
+      if (u >= 0.5f) {
+        smoothstep01(0.50f, 0.78f, u) * evalFrontGrooveOffset(dx)
+      } else {
+        -smoothstep01(0.50f, 0.22f, u) * evalBackGrooveOffset(dx)
+      }
+    return StageVec3(x, y, sp.localZ + grooveDz)
+  }
+
   fun evalSpineCornerNormalLocal(
+    u: Float,
     tangentX: Float,
     tangentZ: Float,
     bulge: Float,
@@ -950,10 +1238,35 @@ fun calculateBookStage3dProjection(
   ): StageVec3 {
     val cosA = cos(angleRad)
     val sinA = sin(angleRad)
-    // Exact analytical surface partial cross product +-(dr/du x dr/da)
-    val nx = safeSpineR * tangentZ * cosA
-    val ny = ySign * (safeSpineR + bulge) * (-tangentZ) * sinA
-    val nz = safeSpineR * (-tangentX) * cosA * cosA
+    val x = -halfW + safeSpineR * (1f - cosA) - bulge * cosA
+    val dx = (x + halfW).coerceAtLeast(0f)
+    val dxDu = tangentX * cosA
+    val dxDa = (safeSpineR + bulge) * sinA
+    val dyDa = ySign * safeSpineR * cosA
+
+    val dzDu: Float
+    val dzDa: Float
+    if (u >= 0.5f) {
+      val blend = smoothstep01(0.50f, 0.78f, u)
+      val blendD = smoothstepDeriv(0.50f, 0.78f, u)
+      val fSlope = evalFrontGrooveSlope(dx)
+      val fOff = evalFrontGrooveOffset(dx)
+      dzDu = tangentZ + blend * fSlope * dxDu + blendD * fOff
+      dzDa = blend * fSlope * dxDa
+    } else {
+      val blend = smoothstep01(0.50f, 0.22f, u)
+      val blendD = smoothstepDeriv(0.50f, 0.22f, u)
+      val bSlope = evalBackGrooveSlope(dx)
+      val bOff = evalBackGrooveOffset(dx)
+      dzDu = tangentZ - blend * bSlope * dxDu - blendD * bOff
+      dzDa = -blend * bSlope * dxDa
+    }
+
+    // Exact analytical surface partial cross product (-ySign) * (dr/du x dr/da)
+    val flip = -ySign
+    val nx = flip * (-dzDu * dyDa)
+    val ny = flip * (dzDu * dxDa - dxDu * dzDa)
+    val nz = flip * (dxDu * dyDa)
     val raw = StageVec3(nx, ny, nz)
     return if (raw.length() > 1e-6f) {
       raw.normalized()
@@ -962,7 +1275,8 @@ fun calculateBookStage3dProjection(
     }
   }
 
-  // Curved 8dp top & bottom spine wrap patches seamlessly connecting curvedSpineBodySegments to covers & rims
+  // Curved 8dp top & bottom spine wrap patches seamlessly connecting curvedSpineBodySegments,
+  // French Grooves, covers, and end-cap board rims.
   fun buildSpineCornerPatch(isTop: Boolean): List<BookStageCurvedQuad3D> {
     if (safeSpineR <= 0.25f) return emptyList()
     val result = ArrayList<BookStageCurvedQuad3D>(totalUniformCount * cornerSteps)
@@ -981,20 +1295,10 @@ fun calculateBookStage3dProjection(
         val c1 = spineCornerArc8dpSamples[k + 1]
         val aMid = (c0.angleRad + c1.angleRad) * 0.5f
 
-        val cos0 = cos(c0.angleRad)
-        val cos1 = cos(c1.angleRad)
-
-        val x00 = -halfW + c0.offsetFromSideEdge - b0 * cos0
-        val x10 = -halfW + c0.offsetFromSideEdge - b1 * cos0
-        val x01 = -halfW + c1.offsetFromSideEdge - b0 * cos1
-        val x11 = -halfW + c1.offsetFromSideEdge - b1 * cos1
-        val y0 = if (isTop) -halfH + c0.offsetFromEndEdge else +halfH - c0.offsetFromEndEdge
-        val y1 = if (isTop) -halfH + c1.offsetFromEndEdge else +halfH - c1.offsetFromEndEdge
-
-        val p00 = transformVec(StageVec3(x00, y0, sp0.localZ))
-        val p10 = transformVec(StageVec3(x10, y0, sp1.localZ))
-        val p01 = transformVec(StageVec3(x01, y1, sp0.localZ))
-        val p11 = transformVec(StageVec3(x11, y1, sp1.localZ))
+        val p00 = transformVec(evalSpineCornerPointLocal(sp0.u, sp0, b0, c0, ySign))
+        val p10 = transformVec(evalSpineCornerPointLocal(sp1.u, sp1, b1, c0, ySign))
+        val p01 = transformVec(evalSpineCornerPointLocal(sp0.u, sp0, b0, c1, ySign))
+        val p11 = transformVec(evalSpineCornerPointLocal(sp1.u, sp1, b1, c1, ySign))
 
         // Clockwise winding when viewed from outside
         val v3List = if (isTop) listOf(p01, p11, p10, p00) else listOf(p00, p10, p11, p01)
@@ -1013,18 +1317,22 @@ fun calculateBookStage3dProjection(
           )
         val worldN =
           transformVec(
-            evalSpineCornerNormalLocal(spMid.tangentX, spMid.tangentZ, bMid, aMid, ySign),
+            evalSpineCornerNormalLocal(spMid.u, spMid.tangentX, spMid.tangentZ, bMid, aMid, ySign),
           ).normalized()
-        val n00 = transformVec(evalSpineCornerNormalLocal(sp0.tangentX, sp0.tangentZ, b0, c0.angleRad, ySign)).normalized()
-        val n10 = transformVec(evalSpineCornerNormalLocal(sp1.tangentX, sp1.tangentZ, b1, c0.angleRad, ySign)).normalized()
-        val n01 = transformVec(evalSpineCornerNormalLocal(sp0.tangentX, sp0.tangentZ, b0, c1.angleRad, ySign)).normalized()
-        val n11 = transformVec(evalSpineCornerNormalLocal(sp1.tangentX, sp1.tangentZ, b1, c1.angleRad, ySign)).normalized()
+        val n00 = transformVec(evalSpineCornerNormalLocal(sp0.u, sp0.tangentX, sp0.tangentZ, b0, c0.angleRad, ySign)).normalized()
+        val n10 = transformVec(evalSpineCornerNormalLocal(sp1.u, sp1.tangentX, sp1.tangentZ, b1, c0.angleRad, ySign)).normalized()
+        val n01 = transformVec(evalSpineCornerNormalLocal(sp0.u, sp0.tangentX, sp0.tangentZ, b0, c1.angleRad, ySign)).normalized()
+        val n11 = transformVec(evalSpineCornerNormalLocal(sp1.u, sp1.tangentX, sp1.tangentZ, b1, c1.angleRad, ySign)).normalized()
+        val spineSideVisible = transformVec(StageVec3(-1f, 0f, 0f)).normalized().dot((cameraPos - c3).normalized()) > 1e-4f
+        val endSideVisible = transformVec(StageVec3(0f, ySign, 0f)).normalized().dot((cameraPos - c3).normalized()) > 1e-4f
+        val boardSideVisible = if (spMid.u >= 0.5f) frontFace.facingRatio > 1e-4f else backFace.facingRatio > 1e-4f
         val anyCornerFacing =
-          worldN.dot((cameraPos - c3).normalized()) > 1e-4f ||
-            n00.dot((cameraPos - p00).normalized()) > 1e-4f ||
-            n10.dot((cameraPos - p10).normalized()) > 1e-4f ||
-            n01.dot((cameraPos - p01).normalized()) > 1e-4f ||
-            n11.dot((cameraPos - p11).normalized()) > 1e-4f
+          (spineSideVisible || endSideVisible || boardSideVisible) &&
+            (worldN.dot((cameraPos - c3).normalized()) > 1e-4f ||
+              n00.dot((cameraPos - p00).normalized()) > 1e-4f ||
+              n10.dot((cameraPos - p10).normalized()) > 1e-4f ||
+              n01.dot((cameraPos - p01).normalized()) > 1e-4f ||
+              n11.dot((cameraPos - p11).normalized()) > 1e-4f)
         val visible = anyCornerFacing && quad.signedScreenArea() > 0.005f
         val bulgeShade = (bMid / spineCrownDepth.coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
         result.add(
@@ -1533,7 +1841,7 @@ fun calculateBookStage3dProjection(
       )
     }
 
-    // 1. 8.dp spine-side board corner thickness ribbons (front + back boards)
+    // 1. 8.dp spine-side board corner thickness ribbons (front + back boards) following French Groove outer contour
     if (safeSpineR > 0.25f) {
       for (k in 0 until cornerSteps) {
         val c0 = spineCornerArc8dpSamples[k]
@@ -1543,16 +1851,20 @@ fun calculateBookStage3dProjection(
         val x1 = -halfW + c1.offsetFromSideEdge
         val y0 = if (isTop) -halfH + c0.offsetFromEndEdge else +halfH - c0.offsetFromEndEdge
         val y1 = if (isTop) -halfH + c1.offsetFromEndEdge else +halfH - c1.offsetFromEndEdge
+        val zFrontOut0 = zFrontOuter + evalFrontGrooveOffset(c0.offsetFromSideEdge)
+        val zFrontOut1 = zFrontOuter + evalFrontGrooveOffset(c1.offsetFromSideEdge)
+        val zBackOut0 = zBackOuter - evalBackGrooveOffset(c0.offsetFromSideEdge)
+        val zBackOut1 = zBackOuter - evalBackGrooveOffset(c1.offsetFromSideEdge)
         val rimN = StageVec3(-cos(aMid), ySign * sin(aMid), 0f)
 
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.SPINE_BOARD_CORNER_RIM,
           rawLocalPts =
             listOf(
-              StageVec3(x0, y0, zFrontOuter),
+              StageVec3(x0, y0, zFrontOut0),
               StageVec3(x0, y0, zFrontInner),
               StageVec3(x1, y1, zFrontInner),
-              StageVec3(x1, y1, zFrontOuter),
+              StageVec3(x1, y1, zFrontOut1),
             ),
           localNormal = rimN,
         )
@@ -1561,8 +1873,8 @@ fun calculateBookStage3dProjection(
           rawLocalPts =
             listOf(
               StageVec3(x0, y0, zBackInner),
-              StageVec3(x0, y0, zBackOuter),
-              StageVec3(x1, y1, zBackOuter),
+              StageVec3(x0, y0, zBackOut0),
+              StageVec3(x1, y1, zBackOut1),
               StageVec3(x1, y1, zBackInner),
             ),
           localNormal = rimN,
@@ -1710,6 +2022,16 @@ fun calculateBookStage3dProjection(
     backFace.isVisible &&
       visibleSpineBodySegs.isNotEmpty() &&
       visibleSpineBodySegs.minOf { it.depthZ } < backFace.depthZ
+  val visibleFrontGrooveSegs = frontGrooveSegments.filter { it.isVisible }
+  val visibleBackGrooveSegs = backGrooveSegments.filter { it.isVisible }
+  val frontGrooveRendersAfterFrontCover =
+    frontFace.isVisible &&
+      visibleFrontGrooveSegs.isNotEmpty() &&
+      visibleFrontGrooveSegs.minOf { it.depthZ } <= frontFace.depthZ
+  val backGrooveRendersAfterBackCover =
+    backFace.isVisible &&
+      visibleBackGrooveSegs.isNotEmpty() &&
+      visibleBackGrooveSegs.minOf { it.depthZ } <= backFace.depthZ
 
   val allFaces =
     listOf(
@@ -1893,5 +2215,13 @@ fun calculateBookStage3dProjection(
     visibleCurvedSpineDepthZ = visibleCurvedSpineDepthZ,
     spineRendersAfterFrontCover = spineRendersAfterFrontCover,
     spineRendersAfterBackCover = spineRendersAfterBackCover,
+    grooveWidthPx = grooveWidthPx,
+    frontGrooveDepthPx = frontGrooveDepthPx,
+    backGrooveDepthPx = backGrooveDepthPx,
+    grooveProfileSamples = grooveProfileSamples,
+    frontGrooveSegments = frontGrooveSegments,
+    backGrooveSegments = backGrooveSegments,
+    frontGrooveRendersAfterFrontCover = frontGrooveRendersAfterFrontCover,
+    backGrooveRendersAfterBackCover = backGrooveRendersAfterBackCover,
   )
 }

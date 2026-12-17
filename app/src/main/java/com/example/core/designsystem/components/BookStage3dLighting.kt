@@ -159,6 +159,75 @@ internal object BookStage3dLighting {
   }
 
   /**
+   * Computes signed differential shading for a French Groove strip relative to its adjacent cover
+   * board normal (`flatBoardNormal`), ensuring zero tonal discontinuity at groove entry/exit
+   * (`depthFrac = 0`, `normal3d == flatBoardNormal`) while sculpting authentic directional shadow on
+   * the receding wall, subtle ambient cavity occlusion in the trough, and satin lift on the
+   * raised board shoulder.
+   *
+   * Negative return values darken toward studio shadow (`[-maxShadow, 0]`); positive values lift
+   * toward satin specular (`[0, +maxHighlight]`).
+   */
+  fun frenchGrooveShadingMix(
+    normal3d: StageVec3,
+    flatBoardNormal: StageVec3,
+    depthFrac: Float,
+    themeTone: BookStageThemeTone,
+    isPhotoCover: Boolean,
+  ): Float {
+    val flatLum = directionalLuminance(flatBoardNormal)
+    val stripLum = directionalLuminance(normal3d)
+    val deltaLum = stripLum - flatLum
+
+    val cavityDarken =
+      when {
+        isPhotoCover -> 0.13f
+        themeTone == BookStageThemeTone.INK -> 0.24f
+        else -> 0.20f
+      }
+    val slopeShadowGain = if (isPhotoCover) 0.56f else 0.72f
+    val slopeLightGain =
+      when {
+        isPhotoCover -> 0.24f
+        themeTone == BookStageThemeTone.INK -> 0.34f
+        else -> 0.38f
+      }
+
+    val shadowPull = depthFrac.coerceIn(0f, 1f) * cavityDarken + (-deltaLum).coerceAtLeast(0f) * slopeShadowGain
+    val lightLift = deltaLum.coerceAtLeast(0f) * slopeLightGain * (1f - depthFrac.coerceIn(0f, 1f) * 0.35f)
+    val net = lightLift - shadowPull
+    val maxDark = if (isPhotoCover) 0.24f else 0.34f
+    val maxLight = if (isPhotoCover) 0.08f else 0.14f
+    return net.coerceIn(-maxDark, maxLight)
+  }
+
+  /**
+   * Converts [frenchGrooveShadingMix] into a translucent overlay color for photo/graphic covers,
+   * preserving original artwork colors cleanly when `abs(mix)` is near zero.
+   */
+  fun frenchGrooveOverlayColor(
+    normal3d: StageVec3,
+    flatBoardNormal: StageVec3,
+    depthFrac: Float,
+    themeTone: BookStageThemeTone,
+    isPhotoCover: Boolean,
+  ): Color {
+    val mix =
+      frenchGrooveShadingMix(
+        normal3d = normal3d,
+        flatBoardNormal = flatBoardNormal,
+        depthFrac = depthFrac,
+        themeTone = themeTone,
+        isPhotoCover = isPhotoCover,
+      )
+    return when {
+      mix < -0.002f -> Color(0xFF14110D).copy(alpha = (-mix).coerceIn(0f, 0.38f))
+      mix > 0.002f -> Color(0xFFFFFAF0).copy(alpha = mix.coerceIn(0f, 0.16f))
+      else -> Color.Transparent
+    }
+  }
+
+  /**
    * Ambient occlusion darkness beneath hardcover overhang flaps on recessed page edges.
    */
   fun overhangOcclusionAlpha(themeTone: BookStageThemeTone): Float =
