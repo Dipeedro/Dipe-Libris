@@ -2519,6 +2519,36 @@ private fun prepareMasterGrooveBoundaryPath(
   return visCount
 }
 
+internal fun configureGrooveOverlayShaderPaint(
+  paint: Paint,
+  shader: AndroidShader,
+) {
+  paint.style = Paint.Style.FILL
+  paint.colorFilter = null
+  paint.color = android.graphics.Color.BLACK
+  paint.alpha = 255
+  paint.shader = shader
+}
+
+internal fun configureGrooveOverlaySolidPaint(
+  paint: Paint,
+  argb: Int,
+) {
+  paint.style = Paint.Style.FILL
+  paint.colorFilter = null
+  paint.shader = null
+  paint.color = argb
+}
+
+internal fun resetGrooveOverlayPaintDefaults(paint: Paint) {
+  paint.shader = null
+  paint.colorFilter = null
+  paint.style = Paint.Style.FILL
+  paint.color = android.graphics.Color.BLACK
+  paint.alpha = 255
+  paint.isAntiAlias = true
+}
+
 private fun DrawScope.renderFrenchGrooveBand(
   isFront: Boolean,
   projection: BookStage3dProjection,
@@ -2755,7 +2785,8 @@ private fun DrawScope.renderFrenchGrooveBand(
 
     // 0. Solid opaque undercoat of the closed master contour; for photo/back covers paint the full-groove
     //    artwork plane underneath so subpixel AA clip boundaries can never bleed a flat dark undercoat.
-    scratch.fillPaint.color = undercoatColor.toArgb()
+    configureGrooveOverlaySolidPaint(scratch.fillPaint, undercoatColor.toArgb())
+    scratch.fillPaint.isAntiAlias = true
     native.drawPath(scratch.grooveMasterPath, scratch.fillPaint)
 
     if (!isTypoFront) {
@@ -2807,6 +2838,7 @@ private fun DrawScope.renderFrenchGrooveBand(
 
     if (isTypoFront) {
       // Smooth C0 cloth gradient across each strip (zero vertical Mach banding)
+      resetGrooveOverlayPaintDefaults(scratch.fillPaint)
       scratch.fillPaint.isAntiAlias = false
       for (orderIdx in 0 until visCount) {
         val colIdx = scratch.grooveOrder[orderIdx]
@@ -2837,7 +2869,8 @@ private fun DrawScope.renderFrenchGrooveBand(
 
         val gradSpanSq = (midRx - midLx) * (midRx - midLx) + (midRy - midLy) * (midRy - midLy)
         if (gradSpanSq > 0.04f && argb0 != argb1) {
-          scratch.fillPaint.shader =
+          configureGrooveOverlayShaderPaint(
+            scratch.fillPaint,
             AndroidLinearGradient(
               midLx,
               midLy,
@@ -2846,10 +2879,13 @@ private fun DrawScope.renderFrenchGrooveBand(
               argb0,
               argb1,
               AndroidShader.TileMode.CLAMP,
-            )
+            ),
+          )
         } else {
-          scratch.fillPaint.shader = null
-          scratch.fillPaint.color = typoColorAt((seg.uStart + seg.uEnd) * 0.5f, seg.normal3d, seg.depthFracMid)
+          configureGrooveOverlaySolidPaint(
+            scratch.fillPaint,
+            typoColorAt((seg.uStart + seg.uEnd) * 0.5f, seg.normal3d, seg.depthFracMid),
+          )
         }
 
         scratch.grooveCellPath.reset()
@@ -2860,8 +2896,7 @@ private fun DrawScope.renderFrenchGrooveBand(
         scratch.grooveCellPath.close()
         native.drawPath(scratch.grooveCellPath, scratch.fillPaint)
       }
-      scratch.fillPaint.shader = null
-      scratch.fillPaint.isAntiAlias = true
+      resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
       // Single-pass cloth weave over unified typographic groove contour (zero multi-pass seam darkening)
       StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
@@ -2927,6 +2962,7 @@ private fun DrawScope.renderFrenchGrooveBand(
     }
 
     // Pass 2: C0-continuous sculptural groove shading overlay across exact shared screen quads (zero overlap double-blend, zero Mach banding)
+    resetGrooveOverlayPaintDefaults(scratch.fillPaint)
     scratch.fillPaint.isAntiAlias = false
     for (orderIdx in 0 until visCount) {
       val colIdx = scratch.grooveOrder[orderIdx]
@@ -2982,24 +3018,23 @@ private fun DrawScope.renderFrenchGrooveBand(
       val gradSpanSq = (midRx - midLx) * (midRx - midLx) + (midRy - midLy) * (midRy - midLy)
 
       if (gradSpanSq > 0.04f && leftArgb != rightArgb) {
-        if ((mixLeft > 0f && mixRight < 0f) || (mixLeft < 0f && mixRight > 0f)) {
-          val zeroStop = (abs(mixLeft) / (abs(mixLeft) + abs(mixRight)).coerceAtLeast(1e-5f)).coerceIn(0.02f, 0.98f)
-          val cols = scratch.grooveOverlayStopColors
-          val pos = scratch.grooveOverlayStopPositions
-          cols[0] = leftArgb
-          cols[1] = android.graphics.Color.TRANSPARENT
-          cols[2] = rightArgb
-          pos[0] = 0f
-          pos[1] = zeroStop
-          pos[2] = 1f
-          scratch.fillPaint.shader =
+        val shader =
+          if ((mixLeft > 0f && mixRight < 0f) || (mixLeft < 0f && mixRight > 0f)) {
+            val zeroStop = (abs(mixLeft) / (abs(mixLeft) + abs(mixRight)).coerceAtLeast(1e-5f)).coerceIn(0.02f, 0.98f)
+            val cols = scratch.grooveOverlayStopColors
+            val pos = scratch.grooveOverlayStopPositions
+            cols[0] = leftArgb
+            cols[1] = android.graphics.Color.TRANSPARENT
+            cols[2] = rightArgb
+            pos[0] = 0f
+            pos[1] = zeroStop
+            pos[2] = 1f
             AndroidLinearGradient(midLx, midLy, midRx, midRy, cols, pos, AndroidShader.TileMode.CLAMP)
-        } else {
-          scratch.fillPaint.shader =
+          } else {
             AndroidLinearGradient(midLx, midLy, midRx, midRy, leftArgb, rightArgb, AndroidShader.TileMode.CLAMP)
-        }
+          }
+        configureGrooveOverlayShaderPaint(scratch.fillPaint, shader)
       } else {
-        scratch.fillPaint.shader = null
         val midColor =
           BookStage3dLighting.frenchGrooveOverlayColor(
             normal3d = seg.normal3d,
@@ -3008,7 +3043,7 @@ private fun DrawScope.renderFrenchGrooveBand(
             themeTone = material.themeTone,
             isPhotoCover = isPhotoFront,
           )
-        scratch.fillPaint.color = midColor.toArgb()
+        configureGrooveOverlaySolidPaint(scratch.fillPaint, midColor.toArgb())
       }
 
       scratch.grooveCellPath.reset()
@@ -3019,8 +3054,7 @@ private fun DrawScope.renderFrenchGrooveBand(
       scratch.grooveCellPath.close()
       native.drawPath(scratch.grooveCellPath, scratch.fillPaint)
     }
-    scratch.fillPaint.shader = null
-    scratch.fillPaint.isAntiAlias = true
+    resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
     native.restore()
   }

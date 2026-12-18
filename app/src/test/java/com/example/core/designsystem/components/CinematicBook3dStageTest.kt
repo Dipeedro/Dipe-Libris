@@ -4,8 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
+import android.graphics.LightingColorFilter
+import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Shader as AndroidShader
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -1238,6 +1241,245 @@ class CinematicBook3dStageTest {
       try {
         val centerPixel = samplePixel(bmp, grooveMidPoint(projCase.frontGrooveSegments[6]))
         assertTrue("Non-zero alpha at groove pixel", AndroidColor.alpha(centerPixel) == 255)
+      } finally {
+        bmp.recycle()
+      }
+    }
+  }
+
+  @Test
+  fun frenchGroovePaintAlphaIsolationAndPoseStabilityR24F1() {
+    // 1. Direct Paint state & Bitmap pixel isolation across Shader / NoShader / alternating sequences
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      colorFilter = LightingColorFilter(0xFFFFFF, 0x111111)
+      alpha = 17
+    }
+
+    fun renderStripSequenceToBitmap(modes: List<Boolean>): Bitmap {
+      val bmp = Bitmap.createBitmap(120, 40, Bitmap.Config.ARGB_8888)
+      val canvas = AndroidCanvas(bmp)
+      canvas.drawColor(AndroidColor.rgb(224, 212, 192))
+
+      // Simulate alternating segments (low-alpha solid vs dark linear gradient shader)
+      resetGrooveOverlayPaintDefaults(paint)
+      paint.isAntiAlias = false
+      modes.forEachIndexed { idx, useShader ->
+        val x0 = idx * 30f
+        val x1 = x0 + 30f
+        if (useShader) {
+          val shader =
+            AndroidLinearGradient(
+              x0,
+              20f,
+              x1,
+              20f,
+              AndroidColor.argb(140, 20, 17, 13),
+              AndroidColor.argb(140, 20, 17, 13),
+              AndroidShader.TileMode.CLAMP,
+            )
+          configureGrooveOverlayShaderPaint(paint, shader)
+          assertEquals("paint.alpha must be 255 before shader draw", 255, paint.alpha)
+          assertEquals(Paint.Style.FILL, paint.style)
+          assertEquals(null, paint.colorFilter)
+          assertNotNull(paint.shader)
+        } else {
+          // Very low alpha solid strip (alpha = 2/255) that previously poisoned fillPaint.alpha
+          configureGrooveOverlaySolidPaint(paint, AndroidColor.argb(2, 20, 17, 13))
+          assertEquals(2, paint.alpha)
+          assertEquals(null, paint.shader)
+        }
+        canvas.drawRect(x0, 0f, x1, 40f, paint)
+      }
+      resetGrooveOverlayPaintDefaults(paint)
+      assertEquals(null, paint.shader)
+      assertEquals(null, paint.colorFilter)
+      assertEquals(Paint.Style.FILL, paint.style)
+      assertEquals(255, paint.alpha)
+      assertTrue(paint.isAntiAlias)
+      return bmp
+    }
+
+    val seqShaderOnly = renderStripSequenceToBitmap(listOf(true, true, true, true))
+    val seqNoShaderFirst = renderStripSequenceToBitmap(listOf(false, true, true, true))
+    val seqAlternating = renderStripSequenceToBitmap(listOf(true, false, true, false))
+    val seqReversedAlt = renderStripSequenceToBitmap(listOf(false, true, false, true))
+
+    try {
+      // Strip 1 (index 1, center x=45) is a Shader strip after a NoShader (alpha=2) strip in seqNoShaderFirst & seqReversedAlt
+      // Strip 2 (index 2, center x=75) is a Shader strip after a NoShader strip in seqAlternating
+      val refStrip1Px = seqShaderOnly.getPixel(45, 20)
+      val afterNoShaderPx = seqNoShaderFirst.getPixel(45, 20)
+      val altStrip2Px = seqAlternating.getPixel(75, 20)
+      val revStrip1Px = seqReversedAlt.getPixel(45, 20)
+
+      assertEquals(
+        "NoShader -> Shader must match Shader -> Shader pixel exactly",
+        refStrip1Px,
+        afterNoShaderPx,
+      )
+      assertEquals(
+        "Shader -> NoShader -> Shader must match pure Shader pixel exactly",
+        refStrip1Px,
+        altStrip2Px,
+      )
+      assertEquals(
+        "Reversed alternating strip order must produce identical Shader opacity",
+        refStrip1Px,
+        revStrip1Px,
+      )
+    } finally {
+      seqShaderOnly.recycle()
+      seqNoShaderFirst.recycle()
+      seqAlternating.recycle()
+      seqReversedAlt.recycle()
+    }
+
+    // 2. Full CinematicBook3dStage render across all target poses (photo & typographic) verifying continuous groove shadow
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = File(context.cacheDir, "f1_test_editorial_cover_${System.nanoTime()}.png").also { f ->
+      val b = Bitmap.createBitmap(360, 540, Bitmap.Config.ARGB_8888)
+      val c = AndroidCanvas(b)
+      val p = Paint()
+      p.color = AndroidColor.rgb(224, 212, 192)
+      c.drawRect(0f, 0f, 360f, 540f, p)
+      FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      b.recycle()
+      tempFiles.add(f)
+    }
+
+    var activePose by mutableStateOf(BookStage3dPose(40f, -15f))
+    var activeCoverUri by mutableStateOf<String?>(coverFile.absolutePath)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedOverhang = 0f
+    var capturedFrontTarget = 0f
+    var capturedBackTarget = 0f
+    var capturedShadowGap = 0f
+    var capturedSpineR = 0f
+    var capturedForeR = 0f
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      val density = LocalDensity.current
+      capturedCoverWPx = with(density) { 148.dp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedOverhang = with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() }
+      capturedFrontTarget = with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() }
+      capturedBackTarget = with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() }
+      capturedShadowGap = with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() }
+      capturedSpineR = with(density) { DipeRadii.coverSpine.toPx() }
+      capturedForeR = with(density) { DipeRadii.coverForeEdge.toPx() }
+
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+        Box(
+          modifier =
+            Modifier.size(320.dp)
+              .background(PaperColorScheme.background)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeCoverUri,
+            publisherText = "Companhia das Letras",
+            publicationYear = 1956,
+            totalPages = 480,
+            pose = activePose,
+            coverWidthDp = 148.dp,
+            modifier = Modifier.size(320.dp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.waitForIdle()
+      latestMetrics?.renderedPhotoFrontCover == true
+    }
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float) =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = boxBounds.width * 0.5f,
+        centerY = boxBounds.height * 0.47f,
+        boardOverhangPx = capturedOverhang,
+        frontBoardTargetPx = capturedFrontTarget,
+        backBoardTargetPx = capturedBackTarget,
+        shadowGapPx = capturedShadowGap,
+        spineRadiusPx = capturedSpineR,
+        foreRadiusPx = capturedForeR,
+      )
+
+    fun grooveMidPoint(seg: BookStageGrooveSegment): Offset =
+      Offset(
+        (seg.quad.topLeft.x + seg.quad.topRight.x + seg.quad.bottomLeft.x + seg.quad.bottomRight.x) * 0.25f,
+        (seg.quad.topLeft.y + seg.quad.topRight.y + seg.quad.bottomLeft.y + seg.quad.bottomRight.y) * 0.25f,
+      )
+
+    fun sampleLum(bmp: Bitmap, pt: Offset): Float {
+      val x = pt.x.roundToInt().coerceIn(0, bmp.width - 1)
+      val y = pt.y.roundToInt().coerceIn(0, bmp.height - 1)
+      return Color(bmp.getPixel(x, y)).luminance()
+    }
+
+    // Previously affected front photo poses: 15/0, 40/-15, 50/+15, 355/0 must keep a darker groove trough than exit shoulder
+    for (pose in listOf(
+      BookStage3dPose(15f, 0f),
+      BookStage3dPose(40f, -15f),
+      BookStage3dPose(50f, 15f),
+      BookStage3dPose(355f, 0f),
+    )) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val visSegs = proj.frontGrooveSegments.filter { it.isVisible }
+        assertTrue("Front groove visible at $pose", visSegs.isNotEmpty())
+        val troughSeg = visSegs.maxByOrNull { it.depthFracMid }!!
+        val troughLum = sampleLum(bmp, grooveMidPoint(troughSeg))
+        val flatCoverPt = Offset(
+          (proj.frontFace.quad.topLeft.x + proj.frontFace.quad.topRight.x) * 0.5f,
+          (proj.frontFace.quad.topLeft.y + proj.frontFace.quad.bottomLeft.y) * 0.5f,
+        )
+        val flatLum = sampleLum(bmp, flatCoverPt)
+        assertTrue(
+          "Photo front French Groove trough ($troughLum) at $pose must remain clearly darker than flat cover ($flatLum)",
+          troughLum < flatLum - 0.03f,
+        )
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // Grazing/back poses (70/0, 150/+15, 180/0): groove remains coherent and never crashes or leaks bg
+    for (pose in listOf(
+      BookStage3dPose(70f, 0f),
+      BookStage3dPose(150f, 15f),
+      BookStage3dPose(180f, 0f),
+    )) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val segs = (if (pose.yawDeg > 90f) proj.backGrooveSegments else proj.frontGrooveSegments).filter { it.isVisible }
+        if (segs.isNotEmpty()) {
+          val minLum = segs.minOf { sampleLum(bmp, grooveMidPoint(it)) }
+          val maxLum = segs.maxOf { sampleLum(bmp, grooveMidPoint(it)) }
+          assertTrue("No paper white leak in groove at $pose (maxLum=$maxLum)", maxLum < 0.92f)
+          assertTrue("Groove retains tonal contrast at $pose (minLum=$minLum, maxLum=$maxLum)", maxLum - minLum > 0.04f)
+        }
       } finally {
         bmp.recycle()
       }
