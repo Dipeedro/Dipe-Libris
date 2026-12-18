@@ -181,11 +181,11 @@ internal object BookStage3dLighting {
 
     val cavityDarken =
       when {
-        isPhotoCover -> 0.13f
-        themeTone == BookStageThemeTone.INK -> 0.24f
-        else -> 0.20f
+        isPhotoCover -> 0.15f
+        themeTone == BookStageThemeTone.INK -> 0.26f
+        else -> 0.22f
       }
-    val slopeShadowGain = if (isPhotoCover) 0.56f else 0.72f
+    val slopeShadowGain = if (isPhotoCover) 0.58f else 0.74f
     val slopeLightGain =
       when {
         isPhotoCover -> 0.24f
@@ -193,11 +193,14 @@ internal object BookStage3dLighting {
         else -> 0.38f
       }
 
-    val shadowPull = depthFrac.coerceIn(0f, 1f) * cavityDarken + (-deltaLum).coerceAtLeast(0f) * slopeShadowGain
-    val lightLift = deltaLum.coerceAtLeast(0f) * slopeLightGain * (1f - depthFrac.coerceIn(0f, 1f) * 0.35f)
+    val clampedDepth = depthFrac.coerceIn(0f, 1f)
+    // Neighboring raised shoulders self-occlude grazing light inside the recessed channel floor.
+    val shoulderExposure = (1f - clampedDepth) * (1f - clampedDepth) * (1f - 0.25f * clampedDepth)
+    val shadowPull = clampedDepth * cavityDarken + (-deltaLum).coerceAtLeast(0f) * slopeShadowGain
+    val lightLift = deltaLum.coerceAtLeast(0f) * slopeLightGain * shoulderExposure
     val net = lightLift - shadowPull
-    val maxDark = if (isPhotoCover) 0.24f else 0.34f
-    val maxLight = if (isPhotoCover) 0.08f else 0.14f
+    val maxDark = if (isPhotoCover) 0.26f else 0.35f
+    val maxLight = if (isPhotoCover) 0.08f else 0.13f
     return net.coerceIn(-maxDark, maxLight)
   }
 

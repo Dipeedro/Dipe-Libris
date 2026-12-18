@@ -5,6 +5,7 @@ import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
+import android.graphics.RadialGradient as AndroidRadialGradient
 import android.graphics.Rect as AndroidRect
 import android.graphics.RectF
 import android.graphics.Shader as AndroidShader
@@ -55,8 +56,12 @@ private const val MAX_GROOVE_EDGES = MAX_GROOVE_SEGMENTS * 4
 internal class StageSortableSpinePart {
   var quad: BookStageQuad2D = BookStageQuad2D(Offset.Zero, Offset.Zero, Offset.Zero, Offset.Zero)
   var normal3d: StageVec3 = StageVec3(0f, 0f, -1f)
+  var normalStart3d: StageVec3 = StageVec3(0f, 0f, -1f)
+  var normalEnd3d: StageVec3 = StageVec3(0f, 0f, -1f)
   var depthZ: Float = 0f
   var shadeFactor: Float = 0f
+  var shadeFactorStart: Float = 0f
+  var shadeFactorEnd: Float = 0f
   var gridRow: Int = 0
   var gridCol: Int = 0
 }
@@ -111,6 +116,21 @@ internal class StageDrawScratch {
   val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
   val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
   val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    isDither = true
+  }
+  val shadowOvalRect = RectF()
+  val shadowMatrix = Matrix()
+  val shadowStopPositions = floatArrayOf(0.0f, 0.16f, 0.34f, 0.54f, 0.72f, 0.88f, 1.0f)
+  val shadowStopAlphaCurves = floatArrayOf(1.00f, 0.88f, 0.64f, 0.36f, 0.16f, 0.045f, 0.0f)
+  val shadowStopColors = IntArray(7)
+  var ambientShadowShader: AndroidRadialGradient? = null
+  var ambientCachedRgb: Int = 0
+  var ambientCachedAlphaInt: Int = -1
+  var contactShadowShader: AndroidRadialGradient? = null
+  var contactCachedRgb: Int = 0
+  var contactCachedAlphaInt: Int = -1
 
   val quadPath = Path()
   val accentPath = Path()
@@ -356,6 +376,7 @@ internal fun DrawScope.renderCinematicBookStage(
   renderGroundContactShadow(
     projection = projection,
     material = material,
+    scratch = scratch,
   )
 
   // Extract inner board quads directly from Stage 1A rim faces so rounded corners align 1:1
@@ -680,9 +701,63 @@ private fun BookStage3dProjection.faceByRole(role: BookStageFaceRole): BookStage
   return null
 }
 
+private fun populateCachedShadowShader(
+  color: Color,
+  maxAlpha: Float,
+  scratch: StageDrawScratch,
+  isAmbient: Boolean,
+): AndroidRadialGradient {
+  val baseRgb = color.toArgb() and 0x00FFFFFF
+  val maxAlphaInt = (maxAlpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+  val cachedShader =
+    if (isAmbient &&
+      scratch.ambientShadowShader != null &&
+      scratch.ambientCachedRgb == baseRgb &&
+      scratch.ambientCachedAlphaInt == maxAlphaInt
+    ) {
+      scratch.ambientShadowShader
+    } else if (!isAmbient &&
+      scratch.contactShadowShader != null &&
+      scratch.contactCachedRgb == baseRgb &&
+      scratch.contactCachedAlphaInt == maxAlphaInt
+    ) {
+      scratch.contactShadowShader
+    } else {
+      null
+    }
+  if (cachedShader != null) return cachedShader
+
+  val curves = scratch.shadowStopAlphaCurves
+  val cols = scratch.shadowStopColors
+  for (i in cols.indices) {
+    val a = (maxAlphaInt * curves[i]).roundToInt().coerceIn(0, 255)
+    cols[i] = (a shl 24) or baseRgb
+  }
+  val created =
+    AndroidRadialGradient(
+      0f,
+      0f,
+      1f,
+      cols,
+      scratch.shadowStopPositions,
+      AndroidShader.TileMode.CLAMP,
+    )
+  if (isAmbient) {
+    scratch.ambientShadowShader = created
+    scratch.ambientCachedRgb = baseRgb
+    scratch.ambientCachedAlphaInt = maxAlphaInt
+  } else {
+    scratch.contactShadowShader = created
+    scratch.contactCachedRgb = baseRgb
+    scratch.contactCachedAlphaInt = maxAlphaInt
+  }
+  return created
+}
+
 private fun DrawScope.renderGroundContactShadow(
   projection: BookStage3dProjection,
   material: BookStageMaterialPalette,
+  scratch: StageDrawScratch,
 ) {
   val s = projection.shadow
   if (s.spanPx <= 1f || s.opacityFactor <= 0.01f) return
@@ -697,22 +772,7 @@ private fun DrawScope.renderGroundContactShadow(
       8f,
       projection.thicknessPx * 0.24f + s.depthSpreadPx * 0.090f + projection.widthPx * 0.032f,
     )
-
   val ambientAlpha = (material.ambientShadowMaxAlpha * s.opacityFactor).coerceIn(0f, 0.46f)
-  val ambientBrush =
-    Brush.radialGradient(
-      0.0f to material.ambientShadowColor.copy(alpha = ambientAlpha),
-      0.52f to material.ambientShadowColor.copy(alpha = ambientAlpha * 0.44f),
-      1.0f to Color.Transparent,
-      center = Offset.Zero,
-      radius = 1f,
-    )
-  withTransform({
-    translate(left = ambientCenterX, top = ambientCenterY)
-    scale(scaleX = ambientRadiusX, scaleY = ambientRadiusY, pivot = Offset.Zero)
-  }) {
-    drawCircle(brush = ambientBrush, radius = 1f, center = Offset.Zero)
-  }
 
   val contactCenterX = s.centerX + s.contactBiasX * 0.85f + lightBiasShift * 0.4f
   val contactCenterY = s.bookBottomY + min(gap * 0.55f, 1.8.dp.toPx())
@@ -723,19 +783,58 @@ private fun DrawScope.renderGroundContactShadow(
       projection.thicknessPx * 0.13f + s.depthSpreadPx * 0.055f + projection.widthPx * 0.018f,
     )
   val contactAlpha = (material.contactShadowMaxAlpha * s.opacityFactor).coerceIn(0f, 0.74f)
-  val contactBrush =
-    Brush.radialGradient(
-      0.0f to material.contactShadowColor.copy(alpha = contactAlpha),
-      0.48f to material.contactShadowColor.copy(alpha = contactAlpha * 0.50f),
-      1.0f to Color.Transparent,
-      center = Offset.Zero,
-      radius = 1f,
+
+  val ambientShader =
+    populateCachedShadowShader(
+      color = material.ambientShadowColor,
+      maxAlpha = ambientAlpha,
+      scratch = scratch,
+      isAmbient = true,
     )
-  withTransform({
-    translate(left = contactCenterX, top = contactCenterY)
-    scale(scaleX = contactRadiusX, scaleY = contactRadiusY, pivot = Offset.Zero)
-  }) {
-    drawCircle(brush = contactBrush, radius = 1f, center = Offset.Zero)
+  val contactShader =
+    populateCachedShadowShader(
+      color = material.contactShadowColor,
+      maxAlpha = contactAlpha,
+      scratch = scratch,
+      isAmbient = false,
+    )
+
+  drawIntoCanvas { canvas ->
+    val native = canvas.nativeCanvas
+    scratch.shadowPaint.style = Paint.Style.FILL
+    scratch.shadowPaint.isAntiAlias = true
+    scratch.shadowPaint.isDither = true
+    scratch.shadowPaint.colorFilter = null
+    scratch.shadowPaint.alpha = 255
+
+    scratch.shadowMatrix.reset()
+    scratch.shadowMatrix.setScale(ambientRadiusX, ambientRadiusY)
+    scratch.shadowMatrix.postTranslate(ambientCenterX, ambientCenterY)
+    ambientShader.setLocalMatrix(scratch.shadowMatrix)
+    scratch.shadowPaint.shader = ambientShader
+    scratch.shadowOvalRect.set(
+      ambientCenterX - ambientRadiusX,
+      ambientCenterY - ambientRadiusY,
+      ambientCenterX + ambientRadiusX,
+      ambientCenterY + ambientRadiusY,
+    )
+    native.drawOval(scratch.shadowOvalRect, scratch.shadowPaint)
+
+    scratch.shadowMatrix.reset()
+    scratch.shadowMatrix.setScale(contactRadiusX, contactRadiusY)
+    scratch.shadowMatrix.postTranslate(contactCenterX, contactCenterY)
+    contactShader.setLocalMatrix(scratch.shadowMatrix)
+    scratch.shadowPaint.shader = contactShader
+    scratch.shadowOvalRect.set(
+      contactCenterX - contactRadiusX,
+      contactCenterY - contactRadiusY,
+      contactCenterX + contactRadiusX,
+      contactCenterY + contactRadiusY,
+    )
+    native.drawOval(scratch.shadowOvalRect, scratch.shadowPaint)
+
+    scratch.shadowPaint.shader = null
+    scratch.shadowPaint.alpha = 255
   }
 }
 
@@ -2121,8 +2220,12 @@ private fun DrawScope.renderCrownedSpine(
     col: Int,
     q: BookStageQuad2D,
     normal3d: StageVec3,
+    normalStart3d: StageVec3,
+    normalEnd3d: StageVec3,
     depthZ: Float,
     shadeFactor: Float,
+    shadeFactorStart: Float,
+    shadeFactorEnd: Float,
   ) {
     scratch.spineCellVisible[row * cols + col] = true
     val vTL = row * vertCols + col
@@ -2141,8 +2244,12 @@ private fun DrawScope.renderCrownedSpine(
     val item = ensureSpinePartItem(scratch, count++)
     item.quad = q
     item.normal3d = normal3d
+    item.normalStart3d = normalStart3d
+    item.normalEnd3d = normalEnd3d
     item.depthZ = depthZ
     item.shadeFactor = shadeFactor
+    item.shadeFactorStart = shadeFactorStart
+    item.shadeFactorEnd = shadeFactorEnd
     item.gridRow = row
     item.gridCol = col
   }
@@ -2155,8 +2262,12 @@ private fun DrawScope.renderCrownedSpine(
         col = col,
         q = seg.quad,
         normal3d = seg.normal3d,
+        normalStart3d = seg.normalStart3d,
+        normalEnd3d = seg.normalEnd3d,
         depthZ = seg.depthZ,
         shadeFactor = seg.shadeFactor,
+        shadeFactorStart = seg.shadeFactorStart,
+        shadeFactorEnd = seg.shadeFactorEnd,
       )
     }
   }
@@ -2172,8 +2283,12 @@ private fun DrawScope.renderCrownedSpine(
             col = col,
             q = topCq.quad,
             normal3d = topCq.normal3d,
+            normalStart3d = topCq.normalStart3d,
+            normalEnd3d = topCq.normalEnd3d,
             depthZ = topCq.depthZ,
             shadeFactor = topCq.shadeFactor,
+            shadeFactorStart = topCq.shadeFactorStart,
+            shadeFactorEnd = topCq.shadeFactorEnd,
           )
         }
         val botCq = projection.spineBottomCornerQuads[col * cornerSteps + k]
@@ -2184,8 +2299,12 @@ private fun DrawScope.renderCrownedSpine(
             col = col,
             q = botCq.quad,
             normal3d = botCq.normal3d,
+            normalStart3d = botCq.normalStart3d,
+            normalEnd3d = botCq.normalEnd3d,
             depthZ = botCq.depthZ,
             shadeFactor = botCq.shadeFactor,
+            shadeFactorStart = botCq.shadeFactorStart,
+            shadeFactorEnd = botCq.shadeFactorEnd,
           )
         }
       }
@@ -2308,13 +2427,37 @@ private fun DrawScope.renderCrownedSpine(
         blY += dyArcL * arcBotFracL
       }
 
-      val segColor =
+      val segStartArgb =
         BookStage3dLighting.shadeSpineSurface(
           material = material,
-          normal3d = seg.normal3d,
-          shadeFactor = seg.shadeFactor,
+          normal3d = seg.normalStart3d,
+          shadeFactor = seg.shadeFactorStart,
+        ).toArgb()
+      val segEndArgb =
+        BookStage3dLighting.shadeSpineSurface(
+          material = material,
+          normal3d = seg.normalEnd3d,
+          shadeFactor = seg.shadeFactorEnd,
+        ).toArgb()
+      val midLx = (tlX + blX) * 0.5f
+      val midLy = (tlY + blY) * 0.5f
+      val midRx = (trX + brX) * 0.5f
+      val midRy = (trY + brY) * 0.5f
+      val gradSpanSq = (midRx - midLx) * (midRx - midLx) + (midRy - midLy) * (midRy - midLy)
+      if (gradSpanSq > 0.04f && segStartArgb != segEndArgb) {
+        configureGrooveOverlayShaderPaint(
+          scratch.fillPaint,
+          AndroidLinearGradient(midLx, midLy, midRx, midRy, segStartArgb, segEndArgb, AndroidShader.TileMode.CLAMP),
         )
-      scratch.fillPaint.color = segColor.toArgb()
+      } else {
+        val segColor =
+          BookStage3dLighting.shadeSpineSurface(
+            material = material,
+            normal3d = seg.normal3d,
+            shadeFactor = seg.shadeFactor,
+          )
+        configureGrooveOverlaySolidPaint(scratch.fillPaint, segColor.toArgb())
+      }
       scratch.spineCellPath.reset()
       scratch.spineCellPath.moveTo(tlX, tlY)
       scratch.spineCellPath.lineTo(trX, trY)
@@ -2323,7 +2466,7 @@ private fun DrawScope.renderCrownedSpine(
       scratch.spineCellPath.close()
       native.drawPath(scratch.spineCellPath, scratch.fillPaint)
     }
-    scratch.fillPaint.isAntiAlias = true
+    resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
     // 2. Single-pass cloth weave texture over the unified spine path (eliminates multi-pass seam darkening)
     if (spineWeaveShader != null) {
@@ -2685,6 +2828,7 @@ private fun DrawScope.renderFrenchGrooveBand(
     native: android.graphics.Canvas,
     clipL: Float,
     clipR: Float,
+    applyTranslucentOverlays: Boolean,
   ) {
     scratch.localRectClipPath.reset()
     scratch.pageClipRectF.set(clipL, 0f, clipR, coverH)
@@ -2762,18 +2906,20 @@ private fun DrawScope.renderFrenchGrooveBand(
       backPrepared.upperCushionBrush?.let {
         drawRect(brush = it, size = Size(coverW, coverH))
       }
-      PaperGrainTextureProvider.brush()?.let { grainBrush ->
-        if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
-          drawRect(
-            brush = grainBrush,
-            size = Size(coverW, coverH),
-            alpha = backPrepared.compositionSpec.textureOpacity,
-          )
+      if (applyTranslucentOverlays) {
+        PaperGrainTextureProvider.brush()?.let { grainBrush ->
+          if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
+            drawRect(
+              brush = grainBrush,
+              size = Size(coverW, coverH),
+              alpha = backPrepared.compositionSpec.textureOpacity,
+            )
+          }
         }
       }
     }
 
-    if (grazingShadeAlpha > 0.005f) {
+    if (applyTranslucentOverlays && grazingShadeAlpha > 0.005f) {
       drawRect(color = Color(0xFF161310).copy(alpha = grazingShadeAlpha), size = Size(coverW, coverH))
     }
   }
@@ -2783,8 +2929,8 @@ private fun DrawScope.renderFrenchGrooveBand(
     native.save()
     native.clipPath(scratch.grooveMasterPath)
 
-    // 0. Solid opaque undercoat of the closed master contour; for photo/back covers paint the full-groove
-    //    artwork plane underneath so subpixel AA clip boundaries can never bleed a flat dark undercoat.
+    // 0. Solid opaque undercoat of the closed master contour; for photo/back covers paint ONLY the opaque
+    //    artwork plane underneath (zero translucent overlays yet) as a seamless AA backstop for Pass 1.
     configureGrooveOverlaySolidPaint(scratch.fillPaint, undercoatColor.toArgb())
     scratch.fillPaint.isAntiAlias = true
     native.drawPath(scratch.grooveMasterPath, scratch.fillPaint)
@@ -2825,12 +2971,22 @@ private fun DrawScope.renderFrenchGrooveBand(
         native.concat(scratch.grooveStripMatrix)
         if (isFront) {
           native.translate(-firstSeg.localXStart, 0f)
-          drawMappedCoverSlice(native, firstSeg.localXStart - 2f, lastSeg.localXEnd + 2f)
+          drawMappedCoverSlice(
+            native = native,
+            clipL = firstSeg.localXStart - 2f,
+            clipR = lastSeg.localXEnd + 2f,
+            applyTranslucentOverlays = false,
+          )
         } else {
           val coverX0 = coverW - lastSeg.localXEnd
           val coverX1 = coverW - firstSeg.localXStart
           native.translate(-coverX0, 0f)
-          drawMappedCoverSlice(native, coverX0 - 2f, coverX1 + 2f)
+          drawMappedCoverSlice(
+            native = native,
+            clipL = coverX0 - 2f,
+            clipR = coverX1 + 2f,
+            applyTranslucentOverlays = false,
+          )
         }
         native.restore()
       }
@@ -2910,15 +3066,12 @@ private fun DrawScope.renderFrenchGrooveBand(
       return@drawIntoCanvas
     }
 
-    // Pass 1 (Photo Front & Back Cover): Perspective-displaced groove strips over continuous artwork undercoat
+    // Pass 1 (Photo Front & Back Cover): Strictly disjoint perspective-displaced opaque slices
+    // over the Pass 0b artwork undercoat (zero strip overlap, zero duplicate grain/veil double-blend).
     for (orderIdx in 0 until visCount) {
       val colIdx = scratch.grooveOrder[orderIdx]
       val seg = segments[colIdx]
       val segW = (seg.localXEnd - seg.localXStart).coerceAtLeast(1e-3f)
-      val q = seg.quad
-
-      val overlapColPrev = colIdx > 0 && scratch.grooveVisibleMask[colIdx - 1]
-      val overlapColNext = colIdx < segments.lastIndex && scratch.grooveVisibleMask[colIdx + 1]
 
       val hasStripHomography =
         computeStageFaceHomography(
@@ -2935,30 +3088,76 @@ private fun DrawScope.renderFrenchGrooveBand(
 
       if (!hasStripHomography) continue
 
-      val screenW =
-        ((kotlin.math.hypot(q.topRight.x - q.topLeft.x, q.topRight.y - q.topLeft.y) +
-          kotlin.math.hypot(q.bottomRight.x - q.bottomLeft.x, q.bottomRight.y - q.bottomLeft.y)) * 0.5f)
-          .coerceAtLeast(0.15f)
-      val maxPad = max(0.05f, segW * 1.5f)
-      val minPad = min(0.20f, maxPad * 0.5f)
-      val padLocal = (segW * (0.45f / screenW)).coerceIn(minPad, maxPad)
-
       native.save()
       native.concat(scratch.grooveStripMatrix)
       if (isFront) {
         native.translate(-seg.localXStart, 0f)
-        val clipL = if (overlapColPrev) seg.localXStart - padLocal else seg.localXStart
-        val clipR = if (overlapColNext) seg.localXEnd + padLocal else seg.localXEnd
-        drawMappedCoverSlice(native, clipL, clipR)
+        drawMappedCoverSlice(
+          native = native,
+          clipL = seg.localXStart,
+          clipR = seg.localXEnd,
+          applyTranslucentOverlays = false,
+        )
       } else {
         val coverX0 = coverW - seg.localXEnd
         val coverX1 = coverW - seg.localXStart
         native.translate(-coverX0, 0f)
-        val clipL = if (overlapColNext) coverX0 - padLocal else coverX0
-        val clipR = if (overlapColPrev) coverX1 + padLocal else coverX1
-        drawMappedCoverSlice(native, clipL, clipR)
+        drawMappedCoverSlice(
+          native = native,
+          clipL = coverX0,
+          clipR = coverX1,
+          applyTranslucentOverlays = false,
+        )
       }
       native.restore()
+    }
+
+    // Pass 1.5: Apply paper grain (back cover) & cover grazing veil ONCE over unified groove contour
+    val backGrainBrush = if (!isFront) PaperGrainTextureProvider.brush() else null
+    val hasBackGrainOverlay = backGrainBrush != null && backPrepared.compositionSpec.textureOpacity > 0.02f
+    if (hasBackGrainOverlay) {
+      val firstSeg = segments.first()
+      val lastSeg = segments.last()
+      val bandW = (lastSeg.localXEnd - firstSeg.localXStart).coerceAtLeast(1e-2f)
+      val bandFullQuad =
+        BookStageQuad2D(
+          topLeft = lastSeg.fullHeightQuad.topLeft,
+          topRight = firstSeg.fullHeightQuad.topRight,
+          bottomRight = firstSeg.fullHeightQuad.bottomRight,
+          bottomLeft = lastSeg.fullHeightQuad.bottomLeft,
+        )
+      if (computeStageFaceHomography(
+          sourceWidth = bandW,
+          sourceHeight = coverH,
+          quad = bandFullQuad,
+          outMatrix = scratch.grooveStripMatrix,
+          srcScratch = scratch.srcPoints,
+          dstScratch = scratch.dstPoints,
+          matrixValuesScratch = scratch.matrixValues,
+          minAreaPx2 = 0.05f,
+          minSourceDimPx = 0.02f,
+        )
+      ) {
+        val coverX0 = coverW - lastSeg.localXEnd
+        native.save()
+        native.concat(scratch.grooveStripMatrix)
+        native.translate(-coverX0, 0f)
+        drawRect(
+          brush = backGrainBrush!!,
+          size = Size(coverW, coverH),
+          alpha = backPrepared.compositionSpec.textureOpacity,
+        )
+        native.restore()
+      }
+    }
+    if (grazingShadeAlpha > 0.005f) {
+      configureGrooveOverlaySolidPaint(
+        scratch.fillPaint,
+        Color(0xFF161310).copy(alpha = grazingShadeAlpha).toArgb(),
+      )
+      scratch.fillPaint.isAntiAlias = true
+      native.drawPath(scratch.grooveMasterPath, scratch.fillPaint)
+      resetGrooveOverlayPaintDefaults(scratch.fillPaint)
     }
 
     // Pass 2: C0-continuous sculptural groove shading overlay across exact shared screen quads (zero overlap double-blend, zero Mach banding)

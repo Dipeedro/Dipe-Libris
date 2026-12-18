@@ -1134,4 +1134,135 @@ class BookStage3dProjectionTest {
       }
     }
   }
+
+  // 15. F2: Continuidade de culling no French Groove, oclusao luminosa no sulco, normais dos cantos 8dp e shadow centralizada
+  @Test
+  fun frenchGrooveCullingContinuityShadingAndUnbiasedShadowR24F2() {
+    val coverW = 444f
+    val coverH = 666f
+    val spineR = 24f
+    val foreR = 48f
+
+    // 1. No isolated culled holes inside groove band across full 360° x ±24° sweep
+    for (yaw in 0 until 360 step 5) {
+      for (pitch in listOf(-24f, -15f, 0f, 15f, 24f)) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = 82f,
+            pose = BookStage3dPose(yaw.toFloat(), pitch),
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        fun assertNoIsolatedGap(segs: List<BookStageGrooveSegment>, label: String) {
+          val firstVis = segs.indexOfFirst { it.isVisible }
+          val lastVis = segs.indexOfLast { it.isVisible }
+          if (firstVis >= 0 && lastVis > firstVis + 1) {
+            for (i in firstVis..lastVis) {
+              if (!segs[i].isVisible) {
+                assertTrue(
+                  "$label at yaw=$yaw pitch=$pitch has positive-area culled hole at col=$i (area=${segs[i].quad.signedScreenArea()})",
+                  segs[i].quad.signedScreenArea() <= 1e-5f,
+                )
+              }
+            }
+          }
+        }
+        assertNoIsolatedGap(proj.frontGrooveSegments, "frontGroove")
+        assertNoIsolatedGap(proj.backGrooveSegments, "backGroove")
+      }
+    }
+
+    // 2. Shoulder self-occlusion keeps trough darkened even when rotated toward key or fill lights
+    val tiltedBoardNormal = StageVec3(0.64f, 0f, -0.768f).normalized()
+    val tiltedTroughNormal = StageVec3(0.84f, 0f, -0.542f).normalized()
+    val mixPhoto =
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = tiltedTroughNormal,
+        flatBoardNormal = tiltedBoardNormal,
+        depthFrac = 1.0f,
+        themeTone = BookStageThemeTone.PAPER,
+        isPhotoCover = true,
+      )
+    val mixTypo =
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = tiltedTroughNormal,
+        flatBoardNormal = tiltedBoardNormal,
+        depthFrac = 1.0f,
+        themeTone = BookStageThemeTone.INK,
+        isPhotoCover = false,
+      )
+    assertTrue("Photo groove trough stays darkened under fill light (mix=$mixPhoto)", mixPhoto < -0.10f)
+    assertTrue("Typo groove trough stays darkened under fill light (mix=$mixTypo)", mixTypo < -0.18f)
+    assertEquals(
+      0f,
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = tiltedBoardNormal,
+        flatBoardNormal = tiltedBoardNormal,
+        depthFrac = 0f,
+        themeTone = BookStageThemeTone.PAPER,
+        isPhotoCover = true,
+      ),
+      1e-5f,
+    )
+
+    // 3. Spine corner normals never flip upside-down on thin (60p) or thick (950p) books
+    for (pages in listOf(60, 480, 950)) {
+      val tPx = calculateStageBookThicknessPx(coverW, pages, 3f)
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = tPx,
+          pose = BookStage3dPose(0f, 0f),
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      for (cq in proj.spineTopCornerQuads) {
+        assertTrue("Top spine corner normal Y (${cq.normal3d.y}) must stay <= 0 at pages=$pages", cq.normal3d.y <= 1e-4f)
+      }
+      for (cq in proj.spineBottomCornerQuads) {
+        assertTrue("Bottom spine corner normal Y (${cq.normal3d.y}) must stay >= 0 at pages=$pages", cq.normal3d.y >= -1e-4f)
+      }
+    }
+
+    // 4. Straight-on contact shadow bias stays centered without vertex-density left skew, while tilted poses shift naturally
+    val straightShadow =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 82f,
+        pose = BookStage3dPose(0f, 0f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      ).shadow
+    assertTrue(
+      "Straight-on contactBiasX (${straightShadow.contactBiasX}) must stay centered within ±12px (no vertex-density skew)",
+      abs(straightShadow.contactBiasX) <= 12f,
+    )
+    val rightCornerLowShadow =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 82f,
+        pose = BookStage3dPose(-28f, -15f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      ).shadow
+    val leftCornerLowShadow =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 82f,
+        pose = BookStage3dPose(35f, -15f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      ).shadow
+    assertTrue(
+      "Poses with lower left vs lower right resting corners shift shadow oppositely (left=${leftCornerLowShadow.contactBiasX}, right=${rightCornerLowShadow.contactBiasX})",
+      leftCornerLowShadow.contactBiasX < -1f &&
+        rightCornerLowShadow.contactBiasX > 1f,
+    )
+  }
 }

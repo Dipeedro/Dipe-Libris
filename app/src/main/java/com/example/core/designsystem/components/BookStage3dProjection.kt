@@ -158,6 +158,10 @@ data class BookStageSpineSegment(
   val shadeFactor: Float,
   val isVisible: Boolean,
   val vertices3d: List<StageVec3> = emptyList(),
+  val normalStart3d: StageVec3 = normal3d,
+  val normalEnd3d: StageVec3 = normal3d,
+  val shadeFactorStart: Float = shadeFactor,
+  val shadeFactorEnd: Float = shadeFactor,
 )
 
 /**
@@ -187,6 +191,8 @@ data class BookStageCurvedQuad3D(
   val vertices3d: List<StageVec3> = emptyList(),
   val normalStart3d: StageVec3 = normal3d,
   val normalEnd3d: StageVec3 = normal3d,
+  val shadeFactorStart: Float = shadeFactor,
+  val shadeFactorEnd: Float = shadeFactor,
 )
 
 @Immutable
@@ -961,7 +967,10 @@ fun calculateBookStage3dProjection(
       val toCam = (cameraPos - c3).normalized()
       val anyEdgeFacing = worldSegNormal.dot(toCam) > 1e-4f || n0.dot(toCam0) > 1e-4f || n1.dot(toCam1) > 1e-4f
       val segVisible = anyEdgeFacing && quad.signedScreenArea() > 0.01f
-      val shade = ((-halfW - mid.localX) / spineCrownDepth.coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+      val invCrown = spineCrownDepth.coerceAtLeast(1e-4f)
+      val shade = ((-halfW - mid.localX) / invCrown).coerceIn(0f, 1f)
+      val shadeStart = ((-halfW - p0.localX) / invCrown).coerceIn(0f, 1f)
+      val shadeEnd = ((-halfW - p1.localX) / invCrown).coerceIn(0f, 1f)
       BookStageSpineSegment(
         index = i,
         uStart = p0.u,
@@ -972,6 +981,10 @@ fun calculateBookStage3dProjection(
         shadeFactor = shade,
         isVisible = segVisible,
         vertices3d = listOf(tl3, tr3, br3, bl3),
+        normalStart3d = n0,
+        normalEnd3d = n1,
+        shadeFactorStart = shadeStart,
+        shadeFactorEnd = shadeEnd,
       )
     }
 
@@ -1149,12 +1162,19 @@ fun calculateBookStage3dProjection(
       val facingRatio = worldN.dot((cameraPos - c3).normalized())
       val boardHalfSpaceVisible =
         if (isFront) frontFace.facingRatio > 1e-4f else backFace.facingRatio > 1e-4f
-      val anyFacing =
+      val quadArea = quad.signedScreenArea()
+      val anyVertexFacing =
+        facingRatio > 1e-4f ||
+          worldN0.dot((cameraPos - vTop0).normalized()) > 1e-4f ||
+          worldN1.dot((cameraPos - vTop1).normalized()) > 1e-4f ||
+          worldN0.dot((cameraPos - vBot0).normalized()) > 1e-4f ||
+          worldN1.dot((cameraPos - vBot1).normalized()) > 1e-4f
+      // Keep any CW-wound groove segment on a visible board intact (never split the groove into
+      // isolated screen-space patches at grazing poses where cover clip already removes [0..grooveW]).
+      val visible =
         boardHalfSpaceVisible &&
-          (facingRatio > 1e-4f ||
-            worldN0.dot((cameraPos - vTop0).normalized()) > 1e-4f ||
-            worldN1.dot((cameraPos - vTop1).normalized()) > 1e-4f)
-      val visible = anyFacing && quad.signedScreenArea() > 0.005f
+          quadArea > 1e-5f &&
+          (anyVertexFacing || facingRatio > -0.45f)
 
       val depthMax = if (isFront) frontGrooveDepthPx else backGrooveDepthPx
       val depthStart = if (isFront) s0.frontOffsetZ else s0.backOffsetZ
@@ -1244,7 +1264,7 @@ fun calculateBookStage3dProjection(
     val dxDa = (safeSpineR + bulge) * sinA
     val dyDa = ySign * safeSpineR * cosA
 
-    val dzDu: Float
+    var dzDu: Float
     val dzDa: Float
     if (u >= 0.5f) {
       val blend = smoothstep01(0.50f, 0.78f, u)
@@ -1260,6 +1280,11 @@ fun calculateBookStage3dProjection(
       val bOff = evalBackGrooveOffset(dx)
       dzDu = tangentZ - blend * bSlope * dxDu - blendD * bOff
       dzDa = -blend * bSlope * dxDa
+    }
+    // Keep dzDu monotonic toward -Z along spine progression u so the groove blend derivative never
+    // flips top/bottom corner normals upside-down on thin books near the 8dp wrap boundary.
+    if (tangentZ < -1e-5f && dzDu > tangentZ * 0.25f) {
+      dzDu = tangentZ * 0.25f
     }
 
     // Exact analytical surface partial cross product (-ySign) * (dr/du x dr/da)
@@ -1334,17 +1359,29 @@ fun calculateBookStage3dProjection(
               n01.dot((cameraPos - p01).normalized()) > 1e-4f ||
               n11.dot((cameraPos - p11).normalized()) > 1e-4f)
         val visible = anyCornerFacing && quad.signedScreenArea() > 0.005f
-        val bulgeShade = (bMid / spineCrownDepth.coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+        val invCrown = spineCrownDepth.coerceAtLeast(1e-4f)
+        val cosAMid = cos(aMid)
+        val bulgeShade = (bMid / invCrown).coerceIn(0f, 1f)
+        val bulgeShadeStart = (b0 / invCrown).coerceIn(0f, 1f)
+        val bulgeShadeEnd = (b1 / invCrown).coerceIn(0f, 1f)
+        val nStartMid =
+          transformVec(evalSpineCornerNormalLocal(sp0.u, sp0.tangentX, sp0.tangentZ, b0, aMid, ySign)).normalized()
+        val nEndMid =
+          transformVec(evalSpineCornerNormalLocal(sp1.u, sp1.tangentX, sp1.tangentZ, b1, aMid, ySign)).normalized()
         result.add(
           BookStageCurvedQuad3D(
             quad = quad,
             normal3d = worldN,
             center3d = c3,
             depthZ = c3.z,
-            shadeFactor = (bulgeShade * cos(aMid)).coerceIn(0f, 1f),
+            shadeFactor = (bulgeShade * cosAMid).coerceIn(0f, 1f),
             isVisible = visible,
             arcStepLenPx = stepArc,
             vertices3d = v3List,
+            normalStart3d = nStartMid,
+            normalEnd3d = nEndMid,
+            shadeFactorStart = (bulgeShadeStart * cosAMid).coerceIn(0f, 1f),
+            shadeFactorEnd = (bulgeShadeEnd * cosAMid).coerceIn(0f, 1f),
           ),
         )
       }
@@ -1607,8 +1644,14 @@ fun calculateBookStage3dProjection(
           )
         val localN = StageVec3(xSign * cos(aMid), ySign * sin(aMid), 0f).normalized()
         val worldN = transformVec(localN).normalized()
+        val worldN0 = transformVec(StageVec3(xSign * cos(a0), ySign * sin(a0), 0f).normalized()).normalized()
+        val worldN1 = transformVec(StageVec3(xSign * cos(a1), ySign * sin(a1), 0f).normalized()).normalized()
         val toCam = (cameraPos - c3).normalized()
-        val visible = worldN.dot(toCam) > 1e-4f && quad.signedScreenArea() > 0.04f
+        val anyEdgeFacing =
+          worldN.dot(toCam) > 1e-4f ||
+            worldN0.dot((cameraPos - o0).normalized()) > 1e-4f ||
+            worldN1.dot((cameraPos - o1).normalized()) > 1e-4f
+        val visible = anyEdgeFacing && quad.signedScreenArea() > 0.005f
         add(
           BookStageBoardCornerQuad3D(
             isFrontBoard = isFrontBoard,
@@ -2115,14 +2158,53 @@ fun calculateBookStage3dProjection(
   val spanPx = (maxX - minX).coerceAtLeast(0f)
   val shadowCenterX = (minX + maxX) * 0.5f
 
-  // Compute contact shadow bias toward the lowest-resting rounded points in screen Y
+  // Compute contact shadow bias uniformly across horizontal X bins so high vertex density
+  // on spine corners cannot skew the resting shadow left on straight-on or balanced poses.
+  val heightSpan = (maxY - minY).coerceAtLeast(1f)
+  val binCount = 32
+  val binMaxY = FloatArray(binCount) { Float.NEGATIVE_INFINITY }
+  val binHasPt = BooleanArray(binCount)
+  if (spanPx > 1e-3f) {
+    val invSpan = 1f / spanPx
+    fun recordShadowPt(px: Float, py: Float) {
+      val b = (((px - minX) * invSpan) * binCount).toInt().coerceIn(0, binCount - 1)
+      if (!binHasPt[b] || py > binMaxY[b]) {
+        binMaxY[b] = py
+        binHasPt[b] = true
+      }
+    }
+    for (p2 in silhouettePts2d) {
+      recordShadowPt(p2.x, p2.y)
+    }
+    // Include straight bottom/top rim spans so uniform bins do not skip the flat bottom edge between rounded corners.
+    val edgeSamples = 16
+    for (rim in listOf(
+      frontBottomRimTrimmedQuad,
+      backBottomRimTrimmedQuad,
+      frontTopRimTrimmedQuad,
+      backTopRimTrimmedQuad,
+    )) {
+      for (s in 0..edgeSamples) {
+        val t = s.toFloat() / edgeSamples.toFloat()
+        recordShadowPt(
+          rim.topLeft.x + (rim.topRight.x - rim.topLeft.x) * t,
+          rim.topLeft.y + (rim.topRight.y - rim.topLeft.y) * t,
+        )
+        recordShadowPt(
+          rim.bottomLeft.x + (rim.bottomRight.x - rim.bottomLeft.x) * t,
+          rim.bottomLeft.y + (rim.bottomRight.y - rim.bottomLeft.y) * t,
+        )
+      }
+    }
+  }
   var lowestYWeightedX = 0f
   var lowestWeightSum = 0f
-  val heightSpan = (maxY - minY).coerceAtLeast(1f)
-  for (p2 in silhouettePts2d) {
-    val proximityToBottom = 1f - ((maxY - p2.y) / heightSpan).coerceIn(0f, 1f)
+  for (b in 0 until binCount) {
+    if (!binHasPt[b]) continue
+    val binCenterX = minX + ((b + 0.5f) / binCount.toFloat()) * spanPx
+    val proximityToBottom = 1f - ((maxY - binMaxY[b]) / heightSpan).coerceIn(0f, 1f)
     val w = proximityToBottom * proximityToBottom * proximityToBottom
-    lowestYWeightedX += p2.x * w
+    lowestYWeightedX += binCenterX * w
     lowestWeightSum += w
   }
 

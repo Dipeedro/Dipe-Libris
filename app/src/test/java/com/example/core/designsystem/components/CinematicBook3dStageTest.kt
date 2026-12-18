@@ -1485,4 +1485,182 @@ class CinematicBook3dStageTest {
       }
     }
   }
+
+  @Test
+  fun frenchGrooveShadowSmoothnessAndContinuityR24F2() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context, 360, 540)
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 0f))
+    var activeCoverUri by mutableStateOf<String?>(coverFile.absolutePath)
+    var activePages by mutableStateOf<Int?>(480)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedOverhang = 0f
+    var capturedFrontTarget = 0f
+    var capturedBackTarget = 0f
+    var capturedShadowGap = 0f
+    var capturedSpineR = 0f
+    var capturedForeR = 0f
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      val density = LocalDensity.current
+      capturedCoverWPx = with(density) { 148.dp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedOverhang = with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() }
+      capturedFrontTarget = with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() }
+      capturedBackTarget = with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() }
+      capturedShadowGap = with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() }
+      capturedSpineR = with(density) { DipeRadii.coverSpine.toPx() }
+      capturedForeR = with(density) { DipeRadii.coverForeEdge.toPx() }
+
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(320.dp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeCoverUri,
+            publisherText = "Companhia das Letras",
+            publicationYear = 1956,
+            totalPages = activePages,
+            pose = activePose,
+            coverWidthDp = 148.dp,
+            modifier = Modifier.size(320.dp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000) {
+      composeTestRule.waitForIdle()
+      latestMetrics?.renderedPhotoFrontCover == true
+    }
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float) =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = boxBounds.width * 0.5f,
+        centerY = boxBounds.height * 0.47f,
+        boardOverhangPx = capturedOverhang,
+        frontBoardTargetPx = capturedFrontTarget,
+        backBoardTargetPx = capturedBackTarget,
+        shadowGapPx = capturedShadowGap,
+        spineRadiusPx = capturedSpineR,
+        foreRadiusPx = capturedForeR,
+      )
+
+    fun sampleLum(bmp: Bitmap, x: Int, y: Int): Float {
+      val cx = x.coerceIn(0, bmp.width - 1)
+      val cy = y.coerceIn(0, bmp.height - 1)
+      return Color(bmp.getPixel(cx, cy)).luminance()
+    }
+
+    // 1. Straight-on 0°/0° contact shadow sits centered underneath BOTH left & right bottom quarters and decays smoothly
+    val proj0 = exactProj(BookStage3dPose(0f, 0f), requireNotNull(latestMetrics).thicknessPx)
+    val bmp0 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val bgLum = sampleLum(bmp0, 6, 6)
+      val shadowY = (proj0.shadow.bookBottomY + 4f).roundToInt().coerceIn(0, bmp0.height - 1)
+      val leftQuarterX = (proj0.boundsLeft + proj0.shadow.spanPx * 0.25f).roundToInt()
+      val centerX = proj0.shadow.centerX.roundToInt()
+      val rightQuarterX = (proj0.boundsLeft + proj0.shadow.spanPx * 0.75f).roundToInt()
+
+      val leftLum = sampleLum(bmp0, leftQuarterX, shadowY)
+      val midLum = sampleLum(bmp0, centerX, shadowY)
+      val rightLum = sampleLum(bmp0, rightQuarterX, shadowY)
+
+      assertTrue("Center shadow must ground book bottom ($midLum vs bg=$bgLum)", midLum < bgLum - 0.04f)
+      assertTrue("Left bottom quarter must remain grounded ($leftLum vs bg=$bgLum)", leftLum < bgLum - 0.025f)
+      assertTrue("Right bottom quarter must remain grounded without left skew ($rightLum vs bg=$bgLum)", rightLum < bgLum - 0.025f)
+
+      // Downward vertical luminance ramp below contact shadow must be smooth (no staircase rings / reversals)
+      var prevLum = midLum
+      for (dy in 5..34) {
+        val y = (proj0.shadow.bookBottomY + dy).roundToInt().coerceAtMost(bmp0.height - 1)
+        val curLum = sampleLum(bmp0, centerX, y)
+        val delta = curLum - prevLum
+        assertTrue(
+          "Contact shadow vertical ramp must stay monotonic/smooth (dy=$dy prev=$prevLum cur=$curLum)",
+          delta >= -0.008f && delta <= 0.085f,
+        )
+        prevLum = curLum
+      }
+    } finally {
+      bmp0.recycle()
+    }
+
+    // 2. Grazing front (70°/0°, 355°/0°) & back (150°/+15°, 177°/0°) grooves keep clean tonal relief with zero gaps
+    for (pose in listOf(
+      BookStage3dPose(70f, 0f),
+      BookStage3dPose(355f, 0f),
+      BookStage3dPose(150f, 15f),
+      BookStage3dPose(177f, 0f),
+    )) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val segs = (if (pose.yawDeg in 91f..269f) proj.backGrooveSegments else proj.frontGrooveSegments).filter { it.isVisible }
+        assertTrue("Expected visible groove segments at $pose", segs.isNotEmpty())
+        val minLum = segs.minOf { seg ->
+          val mx = ((seg.quad.topLeft.x + seg.quad.topRight.x + seg.quad.bottomLeft.x + seg.quad.bottomRight.x) * 0.25f).roundToInt()
+          val my = ((seg.quad.topLeft.y + seg.quad.topRight.y + seg.quad.bottomLeft.y + seg.quad.bottomRight.y) * 0.25f).roundToInt()
+          sampleLum(bmp, mx, my)
+        }
+        val maxLum = segs.maxOf { seg ->
+          val mx = ((seg.quad.topLeft.x + seg.quad.topRight.x + seg.quad.bottomLeft.x + seg.quad.bottomRight.x) * 0.25f).roundToInt()
+          val my = ((seg.quad.topLeft.y + seg.quad.topRight.y + seg.quad.bottomLeft.y + seg.quad.bottomRight.y) * 0.25f).roundToInt()
+          sampleLum(bmp, mx, my)
+        }
+        assertTrue("No paper white gap in groove at $pose (maxLum=$maxLum)", maxLum < 0.88f)
+        assertTrue("Groove maintains sculpted contrast at $pose (min=$minLum, max=$maxLum)", maxLum - minLum > 0.015f)
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // 3. Themes (Sepia, Ink) & Typographic / Thickness variants render cleanly
+    for ((theme, pages, uri) in listOf(
+      Triple(AppThemeMode.SEPIA, 60, null),
+      Triple(AppThemeMode.INK, 950, null),
+      Triple(AppThemeMode.PAPER, 480, coverFile.absolutePath),
+    )) {
+      composeTestRule.runOnUiThread {
+        activeTheme = theme
+        activePages = pages
+        activeCoverUri = uri
+        activePose = BookStage3dPose(40f, -15f)
+      }
+      composeTestRule.waitForIdle()
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        assertTrue("Valid non-empty stage bitmap for $theme/$pages", bmp.width > 120 && bmp.height > 120)
+      } finally {
+        bmp.recycle()
+      }
+    }
+  }
 }
