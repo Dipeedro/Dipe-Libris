@@ -1265,4 +1265,163 @@ class BookStage3dProjectionTest {
         rightCornerLowShadow.contactBiasX > 1f,
     )
   }
+
+  @Test
+  fun r25CurvedSpineArcLengthVisibilityAndWovenHeadbandGeometry() {
+    val coverW = 440f
+    val coverH = 660f
+    val spineR = 24f
+    val foreR = 48f
+
+    // 1. Arc-length parameterization across curvedSpineBodySegments is exact, monotonic, and continuous
+    val proj270 =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = 86f,
+        pose = BookStage3dPose(270f, 0f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    assertTrue(
+      "Curved spine arc length (${proj270.spineArcLengthPx}) should exceed straight chord thickness (${proj270.thicknessPx})",
+      proj270.spineArcLengthPx > proj270.thicknessPx,
+    )
+    assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT, proj270.curvedSpineBodySegments.size)
+    assertEquals(0f, proj270.curvedSpineBodySegments.first().arcStart, 1e-4f)
+    assertEquals(1f, proj270.curvedSpineBodySegments.last().arcEnd, 1e-4f)
+    for (i in proj270.curvedSpineBodySegments.indices) {
+      val seg = proj270.curvedSpineBodySegments[i]
+      assertTrue("arcEnd > arcStart at seg=$i", seg.arcEnd > seg.arcStart)
+      if (i + 1 < proj270.curvedSpineBodySegments.size) {
+        assertEquals(
+          "Continuous arc boundary between seg $i and ${i + 1}",
+          seg.arcEnd,
+          proj270.curvedSpineBodySegments[i + 1].arcStart,
+          1e-5f,
+        )
+      }
+    }
+
+    // 2. Across spine-facing 360 sweep (185°..355°) & pitches (±15°), visible curved spine strips retain real arc coverage
+    // without collapsing like the old flat secant chord; fore-edge poses keep spine occluded.
+    for (pitch in listOf(-15f, 0f, 15f)) {
+      for (yaw in 190..350 step 10) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = 86f,
+            pose = BookStage3dPose(yaw.toFloat(), pitch),
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        val visSegs = proj.curvedSpineBodySegments.filter { it.isVisible }
+        assertTrue("Curved spine must stay visible at yaw=$yaw pitch=$pitch", proj.hasVisibleCurvedSpine && visSegs.isNotEmpty())
+        val visArcSpan = visSegs.sumOf { (it.arcEnd - it.arcStart).toDouble() }.toFloat()
+        assertTrue(
+          "Visible spine arc span ($visArcSpan) too small at yaw=$yaw pitch=$pitch",
+          visArcSpan >= 0.10f,
+        )
+        if (yaw in 210..330) {
+          assertTrue(
+            "Primary spine-facing angles must keep majority of spine text arc visible ($visArcSpan at yaw=$yaw)",
+            visArcSpan >= 0.55f,
+          )
+        }
+      }
+      val foreProj90 =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = 86f,
+          pose = BookStage3dPose(90f, pitch),
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      assertTrue(
+        "Direct fore-edge yaw=90.0 pitch=$pitch must occlude curved spine body segments",
+        foreProj90.curvedSpineBodySegments.none { it.isVisible },
+      )
+      for (obliqueForeYaw in listOf(45f, 75f, 105f, 135f)) {
+        val foreProj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = 86f,
+            pose = BookStage3dPose(obliqueForeYaw, pitch),
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        val hingeArc = foreProj.curvedSpineBodySegments.filter { it.isVisible }.sumOf { (it.arcEnd - it.arcStart).toDouble() }
+        assertTrue(
+          "Oblique fore-edge yaw=$obliqueForeYaw pitch=$pitch must not expose typography band ($hingeArc)",
+          hingeArc < 0.08,
+        )
+      }
+    }
+
+    // 3. Woven headband (trancelim) geometry present in both top and bottom spine end caps,
+    // stays recessed inside board rims, scales cleanly with page count (60p..950p), and faces camera on open tilts
+    val thinProjTop =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = calculateStageBookThicknessPx(coverW, 60, 4f),
+        pose = BookStage3dPose(270f, 18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    val thickProjTop =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = calculateStageBookThicknessPx(coverW, 950, 4f),
+        pose = BookStage3dPose(270f, 18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    val thickProjBot =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickProjTop.thicknessPx,
+        pose = BookStage3dPose(270f, -18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    val topBands = thickProjTop.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    val botBands = thickProjBot.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    val thinTopBands = thinProjTop.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    assertTrue("Top woven headband quads should exist", topBands.size >= 16)
+    assertTrue("Bottom woven headband quads should exist", botBands.size >= 16)
+    assertTrue("Thin 60p book retains woven headband geometry", thinTopBands.size >= 16)
+
+    // Stripe alternation and physical containment inside board height (-halfH..+halfH)
+    assertTrue("Headband includes alternating terracotta & off-white stripes", topBands.any { it.stripeIndex % 2 == 0 } && topBands.any { it.stripeIndex % 2 == 1 })
+    val halfH = coverH * 0.5f
+    for (q in topBands + botBands) {
+      for (v in q.vertices3d) {
+        assertTrue(
+          "Headband must remain inside protective board top/bottom height (y=${v.y} vs halfH=$halfH)",
+          abs(v.y) <= halfH + 0.05f,
+        )
+      }
+    }
+
+    // Thick 950p headband (rotated to yaw=270 -> thickness maps to world X) must span wider than thin 60p headband
+    val thinMaxSpanX = thinTopBands.maxOf { q -> q.vertices3d.maxOf { it.x } } - thinTopBands.minOf { q -> q.vertices3d.minOf { it.x } }
+    val thickMaxSpanX = topBands.maxOf { q -> q.vertices3d.maxOf { it.x } } - topBands.minOf { q -> q.vertices3d.minOf { it.x } }
+    assertTrue("Thick 950p headband thickness span ($thickMaxSpanX) exceeds 60p span ($thinMaxSpanX)", thickMaxSpanX > thinMaxSpanX * 1.4f)
+
+    // Open-end tilt reveals page edge & headband without false opposite-end page-face visibility
+    assertTrue("Top page edge visible at pitch=+18", thickProjTop.pageTopCenterFace.isVisible)
+    assertFalse("Bottom page edge occluded at pitch=+18", thickProjTop.pageBottomCenterFace.isVisible)
+    assertTrue("Top headband has visible strips at 270/+18", topBands.count { it.isVisible } >= 8)
+
+    assertTrue("Bottom page edge visible at pitch=-18", thickProjBot.pageBottomCenterFace.isVisible)
+    assertFalse("Top page edge occluded at pitch=-18", thickProjBot.pageTopCenterFace.isVisible)
+    assertTrue("Bottom headband has visible strips at 270/-18", botBands.count { it.isVisible } >= 8)
+  }
 }

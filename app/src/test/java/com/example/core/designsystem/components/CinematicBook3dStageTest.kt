@@ -1663,4 +1663,314 @@ class CinematicBook3dStageTest {
       }
     }
   }
+
+  @Test
+  fun spineEditorialFinishTypographyAndWovenHeadbandR25() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val photoCoverFile = createQuadrantCoverPng(context, 360, 540)
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(270f, 0f))
+    var activeCoverUri by mutableStateOf<String?>(null)
+    var activeTitle by mutableStateOf("Dom Casmurro")
+    var activeAuthor by mutableStateOf("Machado de Assis")
+    var activePages by mutableStateOf<Int?>(480)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedOverhang = 0f
+    var capturedFrontTarget = 0f
+    var capturedBackTarget = 0f
+    var capturedShadowGap = 0f
+    var capturedSpineR = 0f
+    var capturedForeR = 0f
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      val density = LocalDensity.current
+      capturedCoverWPx = with(density) { 148.dp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedOverhang = with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() }
+      capturedFrontTarget = with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() }
+      capturedBackTarget = with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() }
+      capturedShadowGap = with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() }
+      capturedSpineR = with(density) { DipeRadii.coverSpine.toPx() }
+      capturedForeR = with(density) { DipeRadii.coverForeEdge.toPx() }
+
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(320.dp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = activeTitle,
+            author = activeAuthor,
+            coverUri = activeCoverUri,
+            publisherText = "Garnier",
+            publicationYear = 1899,
+            totalPages = activePages,
+            pose = activePose,
+            coverWidthDp = 148.dp,
+            modifier = Modifier.size(320.dp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float) =
+      calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = boxBounds.width * 0.5f,
+        centerY = boxBounds.height * 0.47f,
+        boardOverhangPx = capturedOverhang,
+        frontBoardTargetPx = capturedFrontTarget,
+        backBoardTargetPx = capturedBackTarget,
+        shadowGapPx = capturedShadowGap,
+        spineRadiusPx = capturedSpineR,
+        foreRadiusPx = capturedForeR,
+      )
+
+    fun quadPoint(quad: BookStageQuad2D, u: Float, v: Float): Offset {
+      val top = Offset(quad.topLeft.x + (quad.topRight.x - quad.topLeft.x) * u, quad.topLeft.y + (quad.topRight.y - quad.topLeft.y) * u)
+      val bot = Offset(quad.bottomLeft.x + (quad.bottomRight.x - quad.bottomLeft.x) * u, quad.bottomLeft.y + (quad.bottomRight.y - quad.bottomLeft.y) * u)
+      return Offset(top.x + (bot.x - top.x) * v, top.y + (bot.y - top.y) * v)
+    }
+
+    fun sampleLum(bmp: Bitmap, x: Int, y: Int): Float =
+      Color(bmp.getPixel(x.coerceIn(0, bmp.width - 1), y.coerceIn(0, bmp.height - 1))).luminance()
+
+    fun spineInkRangeAcrossBand(
+      bmp: Bitmap,
+      proj: BookStage3dProjection,
+      vStart: Float,
+      vEnd: Float,
+      centralArcOnly: Boolean = false,
+    ): Pair<Float, Float> {
+      val visSegs =
+        proj.curvedSpineBodySegments.filter { seg ->
+          seg.isVisible &&
+            (!centralArcOnly || (seg.arcStart >= 0.20f && seg.arcEnd <= 0.80f))
+        }
+      var minL = 1f
+      var maxL = 0f
+      for (seg in visSegs) {
+        val segWidthApprox =
+          abs(seg.quad.topRight.x - seg.quad.topLeft.x) + abs(seg.quad.bottomRight.x - seg.quad.bottomLeft.x)
+        if (segWidthApprox < (if (centralArcOnly) 1.0f else 0.15f)) continue
+        val uSteps = listOf(0.35f, 0.5f, 0.65f)
+        val vSteps = 44
+        for (vs in 0..vSteps) {
+          val v = vStart + (vEnd - vStart) * (vs / vSteps.toFloat())
+          for (u in uSteps) {
+            val pt = quadPoint(seg.quad, u, v)
+            val l = sampleLum(bmp, pt.x.roundToInt(), pt.y.roundToInt())
+            if (l < minL) minL = l
+            if (l > maxL) maxL = l
+          }
+        }
+      }
+      return minL to maxL
+    }
+
+    // 1. Spine title ink remains visible across full spine-facing yaw/pitch range (no disappearance at 205°..335° / ±15°)
+    for (pose in listOf(
+      BookStage3dPose(205f, 0f),
+      BookStage3dPose(210f, 15f),
+      BookStage3dPose(240f, 15f),
+      BookStage3dPose(270f, 0f),
+      BookStage3dPose(270f, 15f),
+      BookStage3dPose(270f, -15f),
+      BookStage3dPose(300f, 0f),
+      BookStage3dPose(330f, -15f),
+      BookStage3dPose(335f, 0f),
+    )) {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val (minL, maxL) = spineInkRangeAcrossBand(bmp, proj, vStart = 0.14f, vEnd = 0.86f, centralArcOnly = true)
+        val contrast = maxL - minL
+        assertTrue(
+          "Spine typography ink disappeared or lacked contrast at $pose (minL=$minL, maxL=$maxL, contrast=$contrast)",
+          contrast > 0.08f,
+        )
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // Fore-edge pose (90/0) hides curved spine cleanly
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(90f, 0f) }
+    composeTestRule.waitForIdle()
+    val foreProj = exactProj(BookStage3dPose(90f, 0f), requireNotNull(latestMetrics).thicknessPx)
+    assertFalse("Spine must be occluded at fore-edge 90°", foreProj.hasVisibleCurvedSpine)
+
+    // 2. Editorial Author placement: lower band (0.72..0.85) contains distinct ink when author is non-blank,
+    // and reverts cleanly to bare cloth when author is blank (title shifts to center)
+    composeTestRule.runOnUiThread {
+      activePose = BookStage3dPose(270f, 0f)
+      activeAuthor = "Machado de Assis"
+    }
+    composeTestRule.waitForIdle()
+    val projWithAuthor = exactProj(BookStage3dPose(270f, 0f), requireNotNull(latestMetrics).thicknessPx)
+    val bmpWithAuthor = captureHostRegionBitmap(hostView, boxBounds)
+    val authorContrastWithText: Float
+    try {
+      val (minL, maxL) = spineInkRangeAcrossBand(bmpWithAuthor, projWithAuthor, vStart = 0.72f, vEnd = 0.85f, centralArcOnly = true)
+      authorContrastWithText = maxL - minL
+      assertTrue(
+        "Lower editorial author band should render crisp ink when author is present (contrast=$authorContrastWithText)",
+        authorContrastWithText > 0.10f,
+      )
+    } finally {
+      bmpWithAuthor.recycle()
+    }
+
+    composeTestRule.runOnUiThread { activeAuthor = "   " }
+    composeTestRule.waitForIdle()
+    val projBlankAuthor = exactProj(BookStage3dPose(270f, 0f), requireNotNull(latestMetrics).thicknessPx)
+    val bmpBlankAuthor = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val (minBlankL, maxBlankL) = spineInkRangeAcrossBand(bmpBlankAuthor, projBlankAuthor, vStart = 0.74f, vEnd = 0.85f, centralArcOnly = true)
+      val blankContrast = maxBlankL - minBlankL
+      assertTrue(
+        "Blank author should leave bottom band clear so title centers cleanly (blank=$blankContrast vs withAuthor=$authorContrastWithText)",
+        blankContrast < authorContrastWithText * 0.55f,
+      )
+    } finally {
+      bmpBlankAuthor.recycle()
+    }
+
+    // 3. Top and bottom woven headbands (terracotta + off-white) render visibly on open-end tilts with zero far-end corner bleed
+    composeTestRule.runOnUiThread {
+      activeTitle = "Quarto de Despejo: Diário de uma Favelada"
+      activeAuthor = "Carolina Maria de Jesus"
+      activePages = 950
+      activeTheme = AppThemeMode.PAPER
+      activePose = BookStage3dPose(270f, 18f)
+    }
+    composeTestRule.waitForIdle()
+    val projTopOpen = exactProj(BookStage3dPose(270f, 18f), requireNotNull(latestMetrics).thicknessPx)
+    val bmpTopOpen = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val bands =
+        projTopOpen.spineTopEndCap.quads.filter {
+          it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible
+        }
+      assertTrue("Top woven headband quads visible at 270/+18", bands.size >= 8)
+      var foundWarmTerracotta = false
+      var foundCreamStripe = false
+      for (q in bands) {
+        val center = quadPoint(q.quad, 0.5f, 0.5f)
+        for (dx in -1..1) {
+          for (dy in -1..1) {
+            val px = bmpTopOpen.getPixel(
+              (center.x.roundToInt() + dx).coerceIn(0, bmpTopOpen.width - 1),
+              (center.y.roundToInt() + dy).coerceIn(0, bmpTopOpen.height - 1),
+            )
+            val r = AndroidColor.red(px) / 255f
+            val g = AndroidColor.green(px) / 255f
+            val b = AndroidColor.blue(px) / 255f
+            val lum = Color(px).luminance()
+            if (r - b > 0.14f && r > g + 0.04f) foundWarmTerracotta = true
+            if (lum > 0.55f && r > 0.65f && g > 0.60f) foundCreamStripe = true
+          }
+        }
+      }
+      assertTrue("Top headband should render terracotta weave", foundWarmTerracotta)
+      assertTrue("Top headband should render off-white cream weave", foundCreamStripe)
+
+      // Zero far-end bottom corner bleed when top is tilted toward camera (+18°)
+      val farBotBandQuad = projTopOpen.spineBottomEndCap.quads.firstOrNull { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      if (farBotBandQuad != null) {
+        val farPt = quadPoint(farBotBandQuad.quad, 0.5f, 0.5f)
+        val farPx = bmpTopOpen.getPixel(
+          farPt.x.roundToInt().coerceIn(0, bmpTopOpen.width - 1),
+          farPt.y.roundToInt().coerceIn(0, bmpTopOpen.height - 1),
+        )
+        val farR = AndroidColor.red(farPx) / 255f
+        val farB = AndroidColor.blue(farPx) / 255f
+        assertFalse("Opposite bottom headband must not bleed terracotta at +18° pitch", farR - farB > 0.16f)
+      }
+    } finally {
+      bmpTopOpen.recycle()
+    }
+
+    // Bottom headband at 270°/-18°
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(270f, -18f) }
+    composeTestRule.waitForIdle()
+    val projBotOpen = exactProj(BookStage3dPose(270f, -18f), requireNotNull(latestMetrics).thicknessPx)
+    val bmpBotOpen = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val botBands =
+        projBotOpen.spineBottomEndCap.quads.filter {
+          it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible
+        }
+      assertTrue("Bottom woven headband quads visible at 270/-18", botBands.size >= 8)
+      var foundBotTerra = false
+      for (q in botBands) {
+        val center = quadPoint(q.quad, 0.5f, 0.5f)
+        val px = bmpBotOpen.getPixel(
+          center.x.roundToInt().coerceIn(0, bmpBotOpen.width - 1),
+          center.y.roundToInt().coerceIn(0, bmpBotOpen.height - 1),
+        )
+        val r = AndroidColor.red(px) / 255f
+        val g = AndroidColor.green(px) / 255f
+        val b = AndroidColor.blue(px) / 255f
+        if (r - b > 0.12f && r > g + 0.03f) foundBotTerra = true
+      }
+      assertTrue("Bottom headband should render warm terracotta weave at 270/-18", foundBotTerra)
+    } finally {
+      bmpBotOpen.recycle()
+    }
+
+    // 4. Thin 60p book + Sepia/Ink + Photo cover with R2.4 groove preserved
+    data class VariantCase(val theme: AppThemeMode, val pages: Int, val uri: String?, val pose: BookStage3dPose)
+    for (vc in listOf(
+      VariantCase(AppThemeMode.SEPIA, 60, null, BookStage3dPose(285f, 15f)),
+      VariantCase(AppThemeMode.INK, 480, null, BookStage3dPose(285f, -15f)),
+      VariantCase(AppThemeMode.PAPER, 480, photoCoverFile.absolutePath, BookStage3dPose(-28f, 15f)),
+    )) {
+      composeTestRule.runOnUiThread {
+        activeTheme = vc.theme
+        activePages = vc.pages
+        activeCoverUri = vc.uri
+        activePose = vc.pose
+      }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(vc.pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        assertTrue("Valid stage frame rendered for ${vc.theme}/${vc.pages}/${vc.pose}", bmp.width > 120 && bmp.height > 120)
+        if (vc.pose.yawDeg < 0f) {
+          val visGrooves = proj.frontGrooveSegments.filter { it.isVisible }
+          assertTrue("R2.4 Front French Groove remains intact", visGrooves.isNotEmpty())
+        } else {
+          val (minL, maxL) = spineInkRangeAcrossBand(bmp, proj, 0.16f, 0.84f)
+          assertTrue("Spine text legible on ${vc.theme}/${vc.pages} (contrast=${maxL - minL})", maxL - minL > 0.05f)
+        }
+      } finally {
+        bmp.recycle()
+      }
+    }
+  }
 }

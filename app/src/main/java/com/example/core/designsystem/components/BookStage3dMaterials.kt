@@ -63,6 +63,8 @@ internal data class BookStageMaterialPalette(
   val satinSpecularColor: Color,
   val rimHighlightColor: Color,
   val rimHighlightAlpha: Float,
+  val headbandTerracottaColor: Color,
+  val headbandOffWhiteColor: Color,
   val backRenderPalette: BackArtworkRenderPalette,
 )
 
@@ -184,6 +186,13 @@ internal fun resolveBookStageMaterialPalette(
         )
     }
 
+  val (headbandTerra, headbandCream) =
+    when (themeTone) {
+      BookStageThemeTone.PAPER -> Color(0xFFA9533E) to Color(0xFFEDE4D4)
+      BookStageThemeTone.SEPIA -> Color(0xFF9F4D37) to Color(0xFFE4D5BA)
+      BookStageThemeTone.INK -> Color(0xFF944836) to Color(0xFFD0C5B2)
+    }
+
   return BookStageMaterialPalette(
     themeTone = themeTone,
     isDarkBackSurface = isDarkBack,
@@ -211,6 +220,8 @@ internal fun resolveBookStageMaterialPalette(
     satinSpecularColor = Color(0xFFFFFAF0),
     rimHighlightColor = if (isDarkTheme) Color(0xFFDAD2C5) else Color.Transparent,
     rimHighlightAlpha = if (isDarkTheme) 0.20f else 0f,
+    headbandTerracottaColor = headbandTerra,
+    headbandOffWhiteColor = headbandCream,
     backRenderPalette = backPalette,
   )
 }
@@ -236,21 +247,33 @@ private data class ShadowToneTuple(
 internal object StageSurfaceTextureProvider {
   private val clothWeaveShader: BitmapShader? by lazy {
     runCatching {
-      val size = 32
+      val size = 96
       val pixels = IntArray(size * size)
+      fun hash2d(px: Int, py: Int, seed: Int): Int {
+        var h = (px * 0x27D4EB2D) xor (py * 0x165667B1) xor seed
+        h = h xor (h ushr 15)
+        h *= 0x85EBCA6B.toInt()
+        return h xor (h ushr 13)
+      }
       for (y in 0 until size) {
-        val warp = (y and 1) == 0
+        val rowBand = (y / 2)
+        val rowEdge = (y and 1)
         for (x in 0 until size) {
-          val weft = (x and 1) == 0
-          var h = (x * 0x27D4EB2D) xor (y * 0x165667B1)
-          h = h xor (h ushr 15)
-          h *= 0x85EBCA6B.toInt()
-          val jitter = ((h ushr 25) and 0x07) - 3
-          val weaveSignal = if (warp xor weft) 6 else -5
-          val v = weaveSignal + jitter
-          val isLight = v >= 0
-          val rgb = if (isLight) 248 else 26
-          val alpha = abs(v).coerceIn(2, 11)
+          val colBand = (x / 2)
+          val colEdge = (x and 1)
+          // Organic woven slub variation: warp runs smoothly vertically across ~6-10px threads,
+          // weft runs horizontally across ~6-10px threads, avoiding 1px checkerboard diagonals.
+          val warpSlubSeed = hash2d(colBand, rowBand / 4, 0x1357)
+          val weftSlubSeed = hash2d(colBand / 4, rowBand, 0x2468)
+          val fineGrain = ((hash2d(x, y, 0x9E37) ushr 24) and 0x0F) - 7
+          val warpSignal = (((warpSlubSeed ushr 24) and 0x07) - 3) + (if (colEdge == 0) 2 else -2)
+          val weftSignal = (((weftSlubSeed ushr 24) and 0x07) - 3) + (if (rowEdge == 0) 2 else -2)
+          val isWarpOnTop = ((colBand + rowBand) and 1) == 0
+          val weaveSignal = if (isWarpOnTop) warpSignal else weftSignal
+          val combined = ((weaveSignal * 7 + fineGrain * 3) / 10)
+          val isLight = combined >= 0
+          val rgb = if (isLight) 246 else 28
+          val alpha = abs(combined).coerceIn(1, 7)
           pixels[y * size + x] = AndroidColor.argb(alpha, rgb, rgb, rgb)
         }
       }

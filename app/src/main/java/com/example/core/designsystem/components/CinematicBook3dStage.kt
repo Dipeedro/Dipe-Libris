@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -320,31 +321,115 @@ fun CinematicBook3dStage(
         coverW,
         coverH,
         thicknessPx,
+        spineRadiusPx,
         typography,
         density,
       ) {
-        val spineMaxW = (coverH * 0.72f).roundToInt().coerceAtLeast(1)
-        val spineTitleStyle =
-          when {
-            thicknessPx >= with(density) { 36.dp.toPx() } ->
-              typography.bookSpineTitle.copy(fontSize = 11.5.sp, lineHeight = 13.sp)
-            else ->
-              typography.bookSpineTitle.copy(fontSize = 9.5.sp, lineHeight = 11.sp, letterSpacing = 0.1.sp)
+        val straightSpineH = (coverH - 2f * spineRadiusPx).coerceAtLeast(1f)
+        val ruleYTop = kotlin.math.max(with(density) { 6.dp.toPx() }, straightSpineH * 0.055f)
+        val ruleClearance = kotlin.math.max(with(density) { 7.dp.toPx() }, straightSpineH * 0.045f)
+        val availSpanPx = (straightSpineH - 2f * (ruleYTop + ruleClearance)).coerceAtLeast(24f)
+        val usableCrossPx = (thicknessPx * 0.78f).coerceAtLeast(8f)
+        val thicknessDp = thicknessPx / density.density.coerceAtLeast(0.5f)
+        val cleanTitle = title.trim()
+        val cleanAuthor = author.trim()
+
+        val spineAuthorLayout =
+          if (cleanAuthor.isNotEmpty() && thicknessDp >= 9.5f) {
+            var authorSp =
+              when {
+                thicknessDp >= 34f -> 8.6f
+                thicknessDp >= 22f -> 7.6f
+                else -> (thicknessDp * 0.34f).coerceIn(5.4f, 6.8f)
+              }
+            val authorMaxW = (availSpanPx * 0.44f).roundToInt().coerceAtLeast(24)
+            var measuredAuthor: TextLayoutResult
+            while (true) {
+              val authorStyle =
+                typography.editorialKicker.copy(
+                  fontSize = authorSp.sp,
+                  lineHeight = (authorSp * 1.15f).sp,
+                  letterSpacing = if (thicknessDp >= 22f) 0.22.sp else 0.10.sp,
+                )
+              measuredAuthor =
+                textMeasurer.measure(
+                  text = AnnotatedString(cleanAuthor),
+                  style = authorStyle,
+                  overflow = TextOverflow.Ellipsis,
+                  maxLines = 1,
+                  constraints = Constraints(maxWidth = authorMaxW),
+                )
+              val fitsCross = measuredAuthor.size.height <= usableCrossPx
+              val fitsSpan = !measuredAuthor.didOverflowWidth && !measuredAuthor.hasVisualOverflow
+              if (fitsCross && (fitsSpan || authorSp <= 5.0f)) {
+                break
+              }
+              authorSp = (authorSp - 0.5f).coerceAtLeast(5.0f)
+            }
+            if (measuredAuthor.size.height <= usableCrossPx * 1.15f) measuredAuthor else null
+          } else {
+            null
           }
-        val spineLayout =
-          textMeasurer.measure(
-            text = AnnotatedString(title),
-            style = spineTitleStyle,
-            overflow = TextOverflow.Ellipsis,
-            maxLines = 1,
-            constraints = Constraints(maxWidth = spineMaxW),
-          )
+
+        val authorReservePx =
+          if (spineAuthorLayout != null) {
+            spineAuthorLayout.size.width.toFloat() + kotlin.math.max(with(density) { 10.dp.toPx() }, straightSpineH * 0.045f)
+          } else {
+            0f
+          }
+        val titleMaxSpanPx = (availSpanPx - authorReservePx).coerceAtLeast(availSpanPx * 0.48f).roundToInt().coerceAtLeast(16)
+
+        var titleSp =
+          when {
+            thicknessDp >= 36f -> if (cleanTitle.length > 34) 10.0f else 11.6f
+            thicknessDp >= 24f -> if (cleanTitle.length > 30) 9.2f else 10.6f
+            else -> (thicknessDp * 0.43f).coerceIn(6.8f, 9.2f)
+          }
+        val allowTwoLines =
+          thicknessDp >= 28f &&
+            cleanTitle.length > 26 &&
+            usableCrossPx >= with(density) { 21.dp.toPx() }
+        var measuredTitle: TextLayoutResult
+        var candidateLines = if (allowTwoLines) 2 else 1
+        while (true) {
+          val spineTitleStyle =
+            typography.bookSpineTitle.copy(
+              fontSize = titleSp.sp,
+              lineHeight = (titleSp * 1.16f).sp,
+              letterSpacing = if (titleSp <= 8.5f) 0.1.sp else 0.2.sp,
+            )
+          measuredTitle =
+            textMeasurer.measure(
+              text = AnnotatedString(cleanTitle),
+              style = spineTitleStyle,
+              overflow = TextOverflow.Ellipsis,
+              maxLines = candidateLines,
+              constraints = Constraints(maxWidth = titleMaxSpanPx),
+            )
+          val fitsCross = measuredTitle.size.height <= usableCrossPx
+          val fitsSpan = !measuredTitle.didOverflowWidth && !measuredTitle.hasVisualOverflow
+          if (fitsCross && (fitsSpan || titleSp <= 7.2f)) {
+            break
+          }
+          if (!fitsCross && candidateLines > 1) {
+            candidateLines = 1
+            continue
+          }
+          if (titleSp <= 6.8f) {
+            break
+          }
+          titleSp = (titleSp - 0.6f).coerceAtLeast(6.8f)
+        }
+
         if (!showTypographicFront) {
           StageTypographicFrontLayouts(
-            titleLayout = spineLayout,
-            authorLayout = spineLayout,
+            titleLayout = measuredTitle,
+            authorLayout = measuredTitle,
             monogramLayout = null,
-            spineTitleLayout = spineLayout,
+            spineTitleLayout = measuredTitle,
+            spineAuthorLayout = spineAuthorLayout,
+            spineTitleText = cleanTitle,
+            spineAuthorText = cleanAuthor,
           )
         } else {
           val padStart = coverW * 0.14f
@@ -380,7 +465,10 @@ fun CinematicBook3dStage(
                 constraints = Constraints(maxWidth = textMaxW),
               ),
             monogramLayout = null,
-            spineTitleLayout = spineLayout,
+            spineTitleLayout = measuredTitle,
+            spineAuthorLayout = spineAuthorLayout,
+            spineTitleText = cleanTitle,
+            spineAuthorText = cleanAuthor,
           )
         }
       }

@@ -144,16 +144,24 @@ internal object BookStage3dLighting {
     shadeFactor: Float,
   ): Color {
     val directional = directionalLuminance(normal3d)
-    val crownLift = shadeFactor * 0.36f
-    val combined = (directional * 0.78f + crownLift * 0.22f).coerceIn(0.18f, 1.0f)
+    // Preserve exact hinge tone when shadeFactor == 0f so French Groove transition remains C0-continuous.
+    val crownProfile = shadeFactor.coerceIn(0f, 1f)
+    val crownLift = crownProfile * 0.44f
+    val shoulderRoll = (1f - crownProfile) * crownProfile * 4f * 0.04f
+    val ndh = (normal3d.x * HALF_X + normal3d.y * HALF_Y + normal3d.z * HALF_Z).coerceIn(0f, 1f)
+    val satinCrest = ndh.pow(2.8f) * crownProfile * 0.14f
+    val combined = (directional * 0.78f + crownLift * 0.22f + shoulderRoll + satinCrest).coerceIn(0.16f, 1.0f)
+    val isDarkSpine = material.spineBaseColor == material.spineShadowColor || material.themeTone == BookStageThemeTone.INK
+    val maxHiMix = if (isDarkSpine) 0.56f else 0.66f
+    val maxShMix = if (isDarkSpine) 0.70f else 0.76f
     return when {
       combined >= 0.64f -> {
-        val t = ((combined - 0.64f) / 0.36f).coerceIn(0f, 1f) * 0.55f
-        lerp(material.spineBaseColor, material.spineHighlightColor, t)
+        val u = ((combined - 0.64f) / 0.36f).coerceIn(0f, 1f)
+        lerp(material.spineBaseColor, material.spineHighlightColor, smoothHermite01(u) * maxHiMix)
       }
       else -> {
-        val t = ((0.64f - combined) / 0.46f).coerceIn(0f, 1f) * 0.68f
-        lerp(material.spineBaseColor, material.spineShadowColor, t)
+        val u = ((0.64f - combined) / 0.48f).coerceIn(0f, 1f)
+        lerp(material.spineBaseColor, material.spineShadowColor, smoothHermite01(u) * maxShMix)
       }
     }
   }
