@@ -2191,4 +2191,162 @@ class CinematicBook3dStageTest {
       bmpInk.recycle()
     }
   }
+
+  @Test
+  fun r26f1HeadbandMeetsSpineInnerEdgeWithoutGapAndPreservesAntiClipping() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context)
+
+    val stageSizeDp = 300.dp
+    val coverWidthDp = 152.dp
+    val bgColor = Color(0xFFF6F2EA)
+    val bgArgb = AndroidColor.rgb(0xF6, 0xF2, 0xEA)
+
+    var activePose by mutableStateOf(BookStage3dPose(45f, 15f))
+    var activeUri by mutableStateOf<String?>(coverFile.absolutePath)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 1f
+    var capturedCoverHPx = 1f
+    var capturedStageWPx = 1f
+    var capturedStageHPx = 1f
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = with(density) { stageSizeDp.toPx() }
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+        hostViewRef = LocalView.current
+        Box(
+          modifier =
+            Modifier
+              .size(stageSizeDp)
+              .background(bgColor)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeUri,
+            totalPages = 950,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float): BookStage3dProjection {
+      val densityScale = capturedCoverWPx / 152f
+      return calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+        boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * densityScale,
+        frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * densityScale,
+        backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * densityScale,
+        shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * densityScale,
+        spineRadiusPx = DipeRadii.coverSpine.value * densityScale,
+        foreRadiusPx = DipeRadii.coverForeEdge.value * densityScale,
+      )
+    }
+
+    // 1. Anti-clipping preserved at 45/+15: background above boundsTop remains pure
+    val proj45 = exactProj(BookStage3dPose(45f, 15f), requireNotNull(latestMetrics).thicknessPx)
+    val bmp45 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val checkY = (proj45.boundsTop - 6f).roundToInt().coerceIn(0, bmp45.height - 1)
+      for (xFrac in listOf(0.25f, 0.40f, 0.55f, 0.70f)) {
+        val checkX =
+          (proj45.boundsLeft + (proj45.boundsRight - proj45.boundsLeft) * xFrac)
+            .roundToInt()
+            .coerceIn(0, bmp45.width - 1)
+        assertEquals("Zero headband protrusion outside top silhouette", bgArgb, bmp45.getPixel(checkX, checkY))
+      }
+    } finally {
+      bmp45.recycle()
+    }
+
+    // 2. Oblique 45/+24: woven headband crest sits flush over the spine edge with visible terracotta weave
+    composeTestRule.runOnUiThread { activePose = BookStage3dPose(45f, 24f) }
+    composeTestRule.waitForIdle()
+    val proj45Steep = exactProj(BookStage3dPose(45f, 24f), requireNotNull(latestMetrics).thicknessPx)
+    val bmp45Steep = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val crestSegs =
+        proj45Steep.spineTopEndCap.quads.filter {
+          it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible && it.vStart == 0.30f
+        }
+      assertTrue("Expected visible headband crest segments at 45/+24", crestSegs.isNotEmpty())
+      var warmNearSpineCount = 0
+      for (q in crestSegs) {
+        val cx =
+          ((q.quad.topLeft.x + q.quad.topRight.x + q.quad.bottomRight.x + q.quad.bottomLeft.x) * 0.25f)
+            .roundToInt()
+            .coerceIn(0, bmp45Steep.width - 1)
+        val cy =
+          ((q.quad.topLeft.y + q.quad.topRight.y + q.quad.bottomRight.y + q.quad.bottomLeft.y) * 0.25f)
+            .roundToInt()
+            .coerceIn(0, bmp45Steep.height - 1)
+        val px = bmp45Steep.getPixel(cx, cy)
+        val r = AndroidColor.red(px) / 255f
+        val b = AndroidColor.blue(px) / 255f
+        if (r - b > 0.12f) warmNearSpineCount++
+      }
+      assertTrue("Woven terracotta must appear across the headband crest at 45/+24", warmNearSpineCount >= 2)
+    } finally {
+      bmp45Steep.recycle()
+    }
+
+    // 3. Spine-over top (270/+24 headband) and bottom (270/-24 tailband) both show continuous woven weave
+    for (pitch in listOf(24f, -24f)) {
+      composeTestRule.runOnUiThread {
+        activeUri = null
+        activePose = BookStage3dPose(270f, pitch)
+      }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(BookStage3dPose(270f, pitch), requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val cap = if (pitch > 0f) proj.spineTopEndCap else proj.spineBottomEndCap
+        val bands =
+          cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+        assertTrue("Expected visible weave quads at 270/$pitch", bands.isNotEmpty())
+        var terraHits = 0
+        for (hb in bands) {
+          val cx =
+            ((hb.quad.topLeft.x + hb.quad.topRight.x + hb.quad.bottomRight.x + hb.quad.bottomLeft.x) * 0.25f)
+              .roundToInt()
+              .coerceIn(0, bmp.width - 1)
+          val cy =
+            ((hb.quad.topLeft.y + hb.quad.topRight.y + hb.quad.bottomRight.y + hb.quad.bottomLeft.y) * 0.25f)
+              .roundToInt()
+              .coerceIn(0, bmp.height - 1)
+          for (dy in -2..2) {
+            val px = bmp.getPixel(cx, (cy + dy).coerceIn(0, bmp.height - 1))
+            val r = AndroidColor.red(px) / 255f
+            val b = AndroidColor.blue(px) / 255f
+            if (r - b > 0.14f) {
+              terraHits++
+              break
+            }
+          }
+        }
+        assertTrue("Expected continuous woven terracotta weave along 270/$pitch (hits=$terraHits)", terraHits >= 3)
+      } finally {
+        bmp.recycle()
+      }
+    }
+  }
 }
