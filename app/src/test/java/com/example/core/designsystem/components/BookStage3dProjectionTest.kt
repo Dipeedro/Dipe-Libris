@@ -1667,4 +1667,218 @@ class BookStage3dProjectionTest {
       }
     }
   }
+
+  // 18. R2.6-A: Fechamento interno curvo (SPINE_INNER_LINER), conexao sem vao ao headband/tailband e estabilidade em angulos rasantes
+  @Test
+  fun r26aSpineInnerLinerAndGrazingCornerContinuityRegression() {
+    val coverW = 468f
+    val coverH = 702f
+    val halfW = coverW * 0.5f
+    val halfH = coverH * 0.5f
+    val spineR = 24f
+    val foreR = 48f
+    val overhang = 7.2f
+    val frontTarget = 7.5f
+    val backTarget = 6.3f
+    val cornerSteps = BookStage3dDefaults.CORNER_CURVE_STEPS
+    val bandCols = BookStage3dDefaults.SPINE_SEGMENT_COUNT
+
+    for (pages in listOf(60, 480, 950)) {
+      val thickPx = calculateStageBookThicknessPx(coverW, pages, 3f)
+      val p0 =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickPx,
+          pose = BookStage3dPose(0f, 0f),
+          boardOverhangPx = overhang,
+          frontBoardTargetPx = frontTarget,
+          backBoardTargetPx = backTarget,
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      assertAllFinite(p0, "r26a-local-$pages")
+      val rimEdgeX = -halfW + p0.spineRadiusPx
+      val zFrontInner = p0.frontFace.vertices3d.first().z + p0.frontBoardThicknessPx
+      val zBackInner = p0.backFace.vertices3d.first().z - p0.backBoardThicknessPx
+
+      // Verify local corner patch normals never invert vertically relative to top/bottom end
+      for (isTop in listOf(true, false)) {
+        val ySign = if (isTop) -1f else +1f
+        val corners = if (isTop) p0.spineTopCornerQuads else p0.spineBottomCornerQuads
+        assertEquals(bandCols * cornerSteps, corners.size)
+        for (cq in corners) {
+          assertTrue(
+            "Local spine corner normal.y must not flip opposite ySign=$ySign (pages=$pages, n=${cq.normal3d})",
+            ySign * cq.normal3d.y >= -1e-4f,
+          )
+        }
+      }
+
+      for (isTop in listOf(true, false)) {
+        val label = if (isTop) "headband" else "tailband"
+        val ySign = if (isTop) -1f else +1f
+        val cap = if (isTop) p0.spineTopEndCap else p0.spineBottomEndCap
+        val liners = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER }
+        val bands = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+        assertEquals("24 cols x 2 rows = 48 SPINE_INNER_LINER quads for $label pages=$pages", bandCols * 2, liners.size)
+
+        // Exact Z closure between both boards (no end gaps at f = 0, 1)
+        val minZ = liners.minOf { q -> q.vertices3d.minOf { it.z } }
+        val maxZ = liners.maxOf { q -> q.vertices3d.maxOf { it.z } }
+        assertEquals("SPINE_INNER_LINER front Z flush for $label pages=$pages", zFrontInner, minZ, 0.05f)
+        assertEquals("SPINE_INNER_LINER back Z flush for $label pages=$pages", zBackInner, maxZ, 0.05f)
+
+        // Strict vertical and horizontal containment inside board rims and spine rimEdgeX
+        for (q in liners) {
+          for (v in q.vertices3d) {
+            assertTrue(
+              "SPINE_INNER_LINER must stay inside halfH ($halfH) for $label pages=$pages (y=${v.y})",
+              abs(v.y) < halfH - 0.05f,
+            )
+            assertTrue(
+              "SPINE_INNER_LINER must stay inside rimEdgeX ($rimEdgeX) for $label pages=$pages (x=${v.x})",
+              v.x <= rimEdgeX + 1e-3f,
+            )
+          }
+        }
+
+        // Exact watertight attachment between SPINE_INNER_LINER collar (vStart=0.5) and WOVEN_HEADBAND shoulder (vStart=0.30)
+        val collarRow = liners.filter { it.vStart == 0.5f }.sortedBy { it.stripeIndex }
+        val crestRow = bands.filter { it.vStart == 0.30f }.sortedBy { it.stripeIndex }
+        assertEquals(bandCols, collarRow.size)
+        assertEquals(bandCols, crestRow.size)
+        var endInnerX = Float.NEGATIVE_INFINITY
+        var midInnerX = Float.POSITIVE_INFINITY
+        for (col in 0 until bandCols) {
+          val cq = collarRow[col]
+          val bq = crestRow[col]
+          // Inward normal points toward cavity opening (+X, ySign * +Y)
+          assertTrue(
+            "SPINE_INNER_LINER collar normal.x must point into cavity (+X) for $label col=$col got ${cq.normal3d}",
+            cq.normal3d.x > 0.05f,
+          )
+          assertTrue(
+            "SPINE_INNER_LINER collar normal.y must face outward end ($ySign) for $label col=$col got ${cq.normal3d}",
+            ySign * cq.normal3d.y > 0.05f,
+          )
+          // Shared shoulder vertices match exactly (distance <= 1e-3)
+          val sharedMatches =
+            bq.vertices3d.count { bv -> cq.vertices3d.any { cv -> dist3d(bv, cv) <= 1e-3f } }
+          assertTrue(
+            "SPINE_INNER_LINER collar must share both posterior shoulder vertices with WOVEN_HEADBAND ($label pages=$pages col=$col matches=$sharedMatches)",
+            sharedMatches >= 2,
+          )
+          // Track spine curvature along Z using the upper inner rim vertices (higher |y| than shoulder)
+          val rimVerts = cq.vertices3d.filter { v -> bq.vertices3d.none { bv -> dist3d(bv, v) <= 1e-3f } }
+          assertTrue("Expected rim vertices on liner collar col=$col", rimVerts.isNotEmpty())
+          if (col == 0 || col == bandCols - 1) {
+            endInnerX = maxOf(endInnerX, rimVerts.maxOf { it.x })
+          }
+          if (col == 11 || col == 12) {
+            midInnerX = minOf(midInnerX, rimVerts.minOf { it.x })
+          }
+        }
+        assertTrue(
+          "SPINE_INNER_LINER mid-spine ($midInnerX) must follow spine bulge deeper than board ends ($endInnerX) for $label pages=$pages",
+          midInnerX < endInnerX - 0.25f,
+        )
+      }
+
+      // Visibility discipline: culled from exterior spine (yaw=270, pitch=0), visible inside cavity (yaw=45/90/150, pitch=±15)
+      val pExtSpine =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickPx,
+          pose = BookStage3dPose(270f, 0f),
+          boardOverhangPx = overhang,
+          frontBoardTargetPx = frontTarget,
+          backBoardTargetPx = backTarget,
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      assertFalse(
+        "SPINE_INNER_LINER collar must be culled from exterior spine view (270/0) for pages=$pages",
+        (pExtSpine.spineTopEndCap.quads + pExtSpine.spineBottomEndCap.quads).any {
+          it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER && it.vStart == 0.5f && it.isVisible
+        },
+      )
+      for (yaw in listOf(45f, 90f, 150f)) {
+        for (pitch in listOf(15f, -15f)) {
+          val pCav =
+            calculateBookStage3dProjection(
+              widthPx = coverW,
+              heightPx = coverH,
+              thicknessPx = thickPx,
+              pose = BookStage3dPose(yaw, pitch),
+              boardOverhangPx = overhang,
+              frontBoardTargetPx = frontTarget,
+              backBoardTargetPx = backTarget,
+              spineRadiusPx = spineR,
+              foreRadiusPx = foreR,
+            )
+          val activeCap = if (pitch > 0f) pCav.spineTopEndCap else pCav.spineBottomEndCap
+          assertTrue(
+            "SPINE_INNER_LINER must be visible inside cavity at pages=$pages yaw=$yaw pitch=$pitch",
+            activeCap.quads.any { it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER && it.isVisible },
+          )
+        }
+      }
+
+      // Grazing-angle sweep: no isolated corner dropouts and strict CW winding on every visible quad
+      for (yaw in listOf(0f, 30f, 45f, 60f, 90f, 150f, 180f, 270f, 355f)) {
+        for (pitch in listOf(-15f, -8f, -4f, -2f, 0f, 2f, 4f, 8f, 15f)) {
+          val pSweep =
+            calculateBookStage3dProjection(
+              widthPx = coverW,
+              heightPx = coverH,
+              thicknessPx = thickPx,
+              pose = BookStage3dPose(yaw, pitch),
+              boardOverhangPx = overhang,
+              frontBoardTargetPx = frontTarget,
+              backBoardTargetPx = backTarget,
+              spineRadiusPx = spineR,
+              foreRadiusPx = foreR,
+            )
+          assertAllFinite(pSweep, "r26a-sweep-$pages-$yaw-$pitch")
+          for (isTop in listOf(true, false)) {
+            val corners = if (isTop) pSweep.spineTopCornerQuads else pSweep.spineBottomCornerQuads
+            for (cq in corners) {
+              if (cq.isVisible) {
+                assertTrue("Visible corner quad must wind CW", cq.quad.signedScreenArea() > 0f)
+                val v = cq.vertices3d
+                assertTrue(((v[3] - v[0]).cross(v[1] - v[0])).dot(cq.normal3d) > 0f)
+              }
+            }
+            for (i in 0 until bandCols) {
+              for (k in 1 until cornerSteps - 1) {
+                val idx = i * cornerSteps + k
+                val mid = corners[idx]
+                if (!mid.isVisible &&
+                  corners[idx - 1].isVisible &&
+                  corners[idx + 1].isVisible &&
+                  mid.quad.signedScreenArea() > 1e-4f
+                ) {
+                  val cameraPos = StageVec3(0f, 0f, -pSweep.cameraDistPx)
+                  val dotCam = mid.normal3d.dot((cameraPos - mid.center3d).normalized())
+                  assertTrue(
+                    "Isolated spine corner dropout at pages=$pages yaw=$yaw pitch=$pitch isTop=$isTop col=$i k=$k (dot=$dotCam area=${mid.quad.signedScreenArea()})",
+                    dotCam <= -0.04f,
+                  )
+                }
+              }
+            }
+          }
+          for (cap in listOf(pSweep.spineTopEndCap, pSweep.spineBottomEndCap)) {
+            for (q in cap.quads) {
+              if (q.isVisible && q.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER) {
+                assertTrue("Visible SPINE_INNER_LINER quad must wind CW", q.quad.signedScreenArea() > 0f)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }

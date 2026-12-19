@@ -2349,4 +2349,168 @@ class CinematicBook3dStageTest {
       }
     }
   }
+
+  @Test
+  fun r26aInnerLinerSealsRearGapAcrossThemesAndGrazingPoses() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context)
+
+    val stageSizeDp = 300.dp
+    val coverWidthDp = 152.dp
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(45f, 15f))
+    var activePages by mutableStateOf<Int?>(950)
+    var activeUri by mutableStateOf<String?>(coverFile.absolutePath)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 1f
+    var capturedCoverHPx = 1f
+    var capturedStageWPx = 1f
+    var capturedStageHPx = 1f
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = with(density) { stageSizeDp.toPx() }
+      val bg = Color(0xFF00D0A0)
+      DipeLibrisTheme(themeMode = activeTheme) {
+        hostViewRef = LocalView.current
+        Box(
+          modifier =
+            Modifier
+              .size(stageSizeDp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeUri,
+            totalPages = activePages,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float): BookStage3dProjection {
+      val densityScale = capturedCoverWPx / 152f
+      return calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+        boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * densityScale,
+        frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * densityScale,
+        backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * densityScale,
+        shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * densityScale,
+        spineRadiusPx = DipeRadii.coverSpine.value * densityScale,
+        foreRadiusPx = DipeRadii.coverForeEdge.value * densityScale,
+      )
+    }
+
+    fun bgArgbFor(theme: AppThemeMode): Int =
+      when (theme) {
+        AppThemeMode.PAPER, AppThemeMode.SYSTEM -> AndroidColor.rgb(0xFC, 0xFB, 0xF8)
+        AppThemeMode.SEPIA -> AndroidColor.rgb(0xF3, 0xEC, 0xDC)
+        AppThemeMode.INK -> AndroidColor.rgb(0x16, 0x15, 0x14)
+      }
+
+    // 1. Paper, Sepia, Ink themes: zero background leak inside SPINE_INNER_LINER + anti-clipping preserved
+    for (theme in listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)) {
+      val bgRef = bgArgbFor(theme)
+      for ((pages, pose) in listOf(
+        950 to BookStage3dPose(45f, 15f),
+        950 to BookStage3dPose(90f, 15f),
+        950 to BookStage3dPose(45f, 24f),
+        950 to BookStage3dPose(45f, -15f),
+        60 to BookStage3dPose(45f, 15f),
+      )) {
+        composeTestRule.runOnUiThread {
+          activeTheme = theme
+          activePages = pages
+          activeUri = if (theme == AppThemeMode.PAPER) coverFile.absolutePath else null
+          activePose = pose
+        }
+        composeTestRule.waitForIdle()
+        val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+        val bmp = captureHostRegionBitmap(hostView, boxBounds)
+        try {
+          val bgPx = bmp.getPixel(4, 4)
+          val activeCap = if (pose.pitchDeg >= 0f) proj.spineTopEndCap else proj.spineBottomEndCap
+          val linerQuads =
+            activeCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER && it.isVisible }
+          assertTrue("Expected visible SPINE_INNER_LINER for $theme ${pages}p $pose", linerQuads.isNotEmpty())
+          for (lq in linerQuads) {
+            val cx =
+              ((lq.quad.topLeft.x + lq.quad.topRight.x + lq.quad.bottomRight.x + lq.quad.bottomLeft.x) * 0.25f)
+                .roundToInt()
+                .coerceIn(0, bmp.width - 1)
+            val cy =
+              ((lq.quad.topLeft.y + lq.quad.topRight.y + lq.quad.bottomRight.y + lq.quad.bottomLeft.y) * 0.25f)
+                .roundToInt()
+                .coerceIn(0, bmp.height - 1)
+            val px = bmp.getPixel(cx, cy)
+            assertEquals("Opaque liner pixel at $theme ${pages}p $pose", 255, AndroidColor.alpha(px))
+            assertTrue(
+              "SPINE_INNER_LINER must seal rear hollow with no background leak ($theme ${pages}p $pose px=${Integer.toHexString(px)} bg=${Integer.toHexString(bgPx)})",
+              px != bgPx && (theme == AppThemeMode.INK || px != bgRef),
+            )
+          }
+
+          // Anti-clipping check above top or below bottom outer bounds
+          val outY =
+            if (pose.pitchDeg >= 0f) {
+              (proj.boundsTop - 6f).roundToInt().coerceIn(0, bmp.height - 1)
+            } else {
+              (proj.boundsBottom + 6f).roundToInt().coerceIn(0, bmp.height - 1)
+            }
+          val outX = ((proj.boundsLeft + proj.boundsRight) * 0.5f).roundToInt().coerceIn(0, bmp.width - 1)
+          if (pose.pitchDeg >= 0f) {
+            assertEquals("Zero protrusion above top silhouette ($theme ${pages}p $pose)", bgPx, bmp.getPixel(outX, outY))
+          }
+        } finally {
+          bmp.recycle()
+        }
+      }
+    }
+
+    // 2. Grazing angle renders stay finite, opaque, and clean for both 60p and 950p
+    for (pose in listOf(
+      BookStage3dPose(45f, 0f),
+      BookStage3dPose(45f, 4f),
+      BookStage3dPose(45f, -4f),
+      BookStage3dPose(270f, 4f),
+    )) {
+      composeTestRule.runOnUiThread {
+        activeTheme = AppThemeMode.PAPER
+        activePages = 950
+        activeUri = coverFile.absolutePath
+        activePose = pose
+      }
+      composeTestRule.waitForIdle()
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        assertTrue(proj.boundsRight > proj.boundsLeft && proj.boundsBottom > proj.boundsTop)
+        val cx = ((proj.boundsLeft + proj.boundsRight) * 0.5f).roundToInt().coerceIn(0, bmp.width - 1)
+        val cy = ((proj.boundsTop + proj.boundsBottom) * 0.5f).roundToInt().coerceIn(0, bmp.height - 1)
+        assertEquals(255, AndroidColor.alpha(bmp.getPixel(cx, cy)))
+      } finally {
+        bmp.recycle()
+      }
+    }
+  }
 }

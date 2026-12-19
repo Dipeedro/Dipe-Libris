@@ -579,8 +579,22 @@ internal fun DrawScope.renderCinematicBookStage(
   // Woven headbands rest strictly atop the open page-block seam (`y <= yPageEnd` on top, `y >= yPageEnd`
   // on bottom), so whenever a page end face is open toward the camera (`isVisible`), its headband
   // is physically in front of the page plane and behind the nearer board rims & outer spine shell.
-  val topHeadbandActive = projection.pageTopCenterFace.isVisible
-  val botHeadbandActive = projection.pageBottomCenterFace.isVisible
+  val topHeadbandActive =
+    projection.pageTopCenterFace.isVisible ||
+      (projection.pageTopCenterFace.facingRatio > -0.01f &&
+        projection.spineTopEndCap.quads.any {
+          it.isVisible &&
+            it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND &&
+            it.vStart >= 0.30f
+        })
+  val botHeadbandActive =
+    projection.pageBottomCenterFace.isVisible ||
+      (projection.pageBottomCenterFace.facingRatio > -0.01f &&
+        projection.spineBottomEndCap.quads.any {
+          it.isVisible &&
+            it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND &&
+            it.vStart >= 0.30f
+        })
 
   drawBoardRimLayer(BookStageDepthLayer.FAR_BOARD_DETAIL)
   renderEndCapInteriorClosures(
@@ -2343,6 +2357,31 @@ private fun DrawScope.renderEndCapInteriorClosures(
           lightStrength = 0.06f,
           shadowStrength = 0.40f,
           ambientDepthBias = 0.18f,
+        )
+      }
+    }
+
+    // 2b. Curved internal rear liner behind headband/tailband connecting posterior shoulder to spine inner rim
+    val linerQuads = collectKind(BookStageSpineEndCapPartKind.SPINE_INNER_LINER)
+    if (linerQuads.isNotEmpty()) {
+      drawUnifiedEndCapQuads(
+        quads = linerQuads,
+        scratch = scratch,
+        isUniformPlanarColor = false,
+      ) { q ->
+        val baseTone =
+          if (q.vStart < 0.5f) {
+            lerp(material.spineShadowColor, material.overhangLipShadeColor, 0.25f)
+          } else {
+            lerp(material.spineShadowColor, cavityBaseColor, 0.20f)
+          }
+        BookStage3dLighting.shadeSurfaceColor(
+          baseColor = baseTone,
+          normal3d = q.normal3d,
+          specularColor = material.satinSpecularColor,
+          lightStrength = 0.04f,
+          shadowStrength = 0.44f,
+          ambientDepthBias = 0.20f,
         )
       }
     }

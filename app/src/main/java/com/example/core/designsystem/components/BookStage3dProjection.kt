@@ -240,6 +240,7 @@ data class BookStageCornerArcSample(
 enum class BookStageSpineEndCapPartKind {
   HEADBAND_STEP_WALL,
   WOVEN_HEADBAND,
+  SPINE_INNER_LINER,
   CORNER_CAVITY_BRIDGE,
   FRONT_INNER_CHEEK,
   BACK_INNER_CHEEK,
@@ -1328,7 +1329,9 @@ fun calculateBookStage3dProjection(
     // Exact analytical surface partial cross product (-ySign) * (dr/du x dr/da)
     val flip = -ySign
     val nx = flip * (-dzDu * dyDa)
-    val ny = flip * (dzDu * dxDa - dxDu * dzDa)
+    val rawNy = flip * (dzDu * dxDa - dxDu * dzDa)
+    // Never allow groove blend derivatives near angleRad -> pi/2 to invert end-facing normal ny.
+    val ny = if (ySign * rawNy < 0f) 0f else rawNy
     val nz = flip * (dxDu * dyDa)
     val raw = StageVec3(nx, ny, nz)
     return if (raw.length() > 1e-6f) {
@@ -1389,14 +1392,16 @@ fun calculateBookStage3dProjection(
         val spineSideVisible = transformVec(StageVec3(-1f, 0f, 0f)).normalized().dot((cameraPos - c3).normalized()) > 1e-4f
         val endSideVisible = transformVec(StageVec3(0f, ySign, 0f)).normalized().dot((cameraPos - c3).normalized()) > 1e-4f
         val boardSideVisible = if (spMid.u >= 0.5f) frontFace.facingRatio > 1e-4f else backFace.facingRatio > 1e-4f
+        val centerDot = worldN.dot((cameraPos - c3).normalized())
         val anyCornerFacing =
           (spineSideVisible || endSideVisible || boardSideVisible) &&
-            (worldN.dot((cameraPos - c3).normalized()) > 1e-4f ||
+            (centerDot > 1e-4f ||
               n00.dot((cameraPos - p00).normalized()) > 1e-4f ||
               n10.dot((cameraPos - p10).normalized()) > 1e-4f ||
               n01.dot((cameraPos - p01).normalized()) > 1e-4f ||
               n11.dot((cameraPos - p11).normalized()) > 1e-4f)
-        val visible = anyCornerFacing && quad.signedScreenArea() > 0.005f
+        // Lower sub-pixel threshold for thin 16-step 8dp strips at grazing pitch while preserving CW back-face culling.
+        val visible = anyCornerFacing && quad.signedScreenArea() > 1e-4f
         val invCrown = spineCrownDepth.coerceAtLeast(1e-4f)
         val cosAMid = cos(aMid)
         val bulgeShade = (bMid / invCrown).coerceIn(0f, 1f)
@@ -1422,6 +1427,35 @@ fun calculateBookStage3dProjection(
             shadeFactorEnd = (bulgeShadeEnd * cosAMid).coerceIn(0f, 1f),
           ),
         )
+      }
+    }
+    // Bridge isolated 1-cell grazing dropouts (positive CW area, nearly edge-on) between visible neighbors
+    // so masterSpinePath never develops notches or disconnects at the top/bottom rim.
+    if (result.size == totalUniformCount * cornerSteps) {
+      val toPromote = BooleanArray(result.size)
+      for (i in 0 until totalUniformCount) {
+        for (k in 0 until cornerSteps) {
+          val idx = i * cornerSteps + k
+          val qItem = result[idx]
+          if (qItem.isVisible) continue
+          if (qItem.quad.signedScreenArea() <= 1e-5f) continue
+          val dotCam = qItem.normal3d.dot((cameraPos - qItem.center3d).normalized())
+          if (dotCam <= -0.04f) continue
+          val hasArcNeighbors =
+            k > 0 && k < cornerSteps - 1 && result[idx - 1].isVisible && result[idx + 1].isVisible
+          val hasColNeighbors =
+            i > 0 && i < totalUniformCount - 1 &&
+              result[(i - 1) * cornerSteps + k].isVisible &&
+              result[(i + 1) * cornerSteps + k].isVisible
+          if (hasArcNeighbors || hasColNeighbors) {
+            toPromote[idx] = true
+          }
+        }
+      }
+      for (idx in result.indices) {
+        if (toPromote[idx]) {
+          result[idx] = result[idx].copy(isVisible = true)
+        }
       }
     }
     return result
@@ -2127,9 +2161,38 @@ fun calculateBookStage3dProjection(
         return when {
           vFrac <= 0.001f -> StageVec3(xFoot, footYOnPageCorner(xFoot), z)
           vFrac <= 0.30f -> StageVec3(xShoulder, yPageEnd + ySign * (h * crestShoulderFrac), z)
-          vFrac <= 0.70f -> StageVec3(xCrestInner, yPageEnd + ySign * (h * 0.93f), z)
+          vFrac <= 0.70f -> StageVec3(xCrestInner, yPageEnd + ySign * (h * 0.95f), z)
           else -> StageVec3(xInnerFoot, yPageEnd, z)
         }
+      }
+
+      // Curved internal rear liner (spineInnerLiner) sealing the hollow behind headband/tailband
+      // along spineBulgeAtLocalZ(z) from zFrontInner to zBackInner.
+      // Normals face inward toward the cavity opening (+X, ySign * +Y), closing the rear gap from
+      // front/fore-edge/oblique views while staying back-face culled from outside the spine.
+      val rimTopEndOff = (overhangVert * 0.03f).coerceIn(0.14f, min(0.45f, safeSpineR * 0.25f))
+      val rimTopSinA = if (safeSpineR > 1e-4f) (1f - rimTopEndOff / safeSpineR).coerceIn(0f, 1f) else 1f
+      val rimTopCosA = sqrt((1f - rimTopSinA * rimTopSinA).coerceAtLeast(0f))
+      val boardInnerAtRimTopX = -halfW + safeSpineR * (1f - rimTopCosA)
+      val yRimTop = yOuter - ySign * rimTopEndOff
+      val yRimLip = yOuter - ySign * (rimTopEndOff * 0.55f)
+
+      fun linerInnerRimPt(f: Float): StageVec3 {
+        val z = zFrontInner + f * (zBackInner - zFrontInner)
+        val shoulderPt = bandPointLocal(f, 0.30f)
+        val rimArch = spineTuckForZ(z, f, rimTopCosA * 0.72f)
+        val rawX = boardInnerAtRimTopX - rimArch + innerWallClearance * 0.35f
+        val minSafeX = -halfW + innerWallClearance * 0.35f
+        val maxSafeX = shoulderPt.x - 0.15f
+        val x = rawX.coerceIn(min(minSafeX, maxSafeX), max(minSafeX, maxSafeX))
+        return StageVec3(x, yRimTop, z)
+      }
+
+      fun linerOuterRimLipPt(f: Float): StageVec3 {
+        val z = zFrontInner + f * (zBackInner - zFrontInner)
+        val innerPt = linerInnerRimPt(f)
+        val x = max(innerPt.x + 0.15f, rimEdgeX - 0.15f).coerceAtMost(rimEdgeX)
+        return StageVec3(x, yRimLip, z)
       }
 
       for (col in 0 until bandCols) {
@@ -2166,7 +2229,7 @@ fun calculateBookStage3dProjection(
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
           rawLocalPts = listOf(p02, p12, p11, p01),
-          localNormal = StageVec3(-0.06f, ySign * 0.99f, 0.20f * dxdZSlope).normalized(),
+          localNormal = StageVec3(-0.04f, ySign * 0.999f, 0.18f * dxdZSlope).normalized(),
           stripeIndex = col,
           uStart = f0,
           uEnd = f1,
@@ -2182,6 +2245,44 @@ fun calculateBookStage3dProjection(
           uStart = f0,
           uEnd = f1,
           vStart = 0.70f,
+          vEnd = 1.0f,
+        )
+
+        // Internal rear liner: Row 0 bridges spine rim lip to curved inner wall; Row 1 connects
+        // curved inner wall down/forward to headband posterior shoulder (p01/p11).
+        val lr0 = linerInnerRimPt(f0)
+        val lr1 = linerInnerRimPt(f1)
+        val ll0 = linerOuterRimLipPt(f0)
+        val ll1 = linerOuterRimLipPt(f1)
+
+        val collarDx = ((p01.x - lr0.x) + (p11.x - lr1.x)) * 0.5f
+        val collarDy = abs(((p01.y - lr0.y) + (p11.y - lr1.y)) * 0.5f).coerceAtLeast(0.05f)
+        val collarN =
+          StageVec3(
+            collarDy.coerceAtLeast(0.05f),
+            ySign * collarDx.coerceAtLeast(0.10f),
+            -0.35f * dxdZSlope,
+          ).normalized()
+        val lipN = StageVec3(0.12f, ySign * 0.993f, -0.15f * dxdZSlope).normalized()
+
+        appendEndCapQuad(
+          partKind = BookStageSpineEndCapPartKind.SPINE_INNER_LINER,
+          rawLocalPts = listOf(lr0, lr1, ll1, ll0),
+          localNormal = lipN,
+          stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0f,
+          vEnd = 0.5f,
+        )
+        appendEndCapQuad(
+          partKind = BookStageSpineEndCapPartKind.SPINE_INNER_LINER,
+          rawLocalPts = listOf(lr0, lr1, p11, p01),
+          localNormal = collarN,
+          stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0.5f,
           vEnd = 1.0f,
         )
       }
