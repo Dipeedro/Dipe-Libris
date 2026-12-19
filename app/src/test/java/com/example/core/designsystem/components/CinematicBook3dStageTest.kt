@@ -1973,4 +1973,222 @@ class CinematicBook3dStageTest {
       }
     }
   }
+
+  @Test
+  fun r26WarmCejasCleanGrooveAndTuckedHeadbandRegression() {
+    // 1. Dynamic warm millboard/kraft cejas across Paper, Sepia, and Ink for cool/slate covers
+    val coolEntry = DefaultCoverTokens.paletteFor("A Hora da Estrela", "Clarice Lispector")
+    val coolTypoAnalysis = BookCoverAnalyzer.analyzeTypographicCover(coolEntry, "A Hora da Estrela", "Clarice Lispector")
+    val slateEdge =
+      BookCoverEdgePalette(
+        top = Color(0xFFD0D8E0),
+        mid = Color(0xFF56697A),
+        bottom = Color(0xFF1F2A33),
+      )
+
+    for (theme in listOf(BookStageThemeTone.PAPER, BookStageThemeTone.SEPIA, BookStageThemeTone.INK)) {
+      for (isPhoto in listOf(false, true)) {
+        val mat =
+          resolveBookStageMaterialPalette(
+            analysis = coolTypoAnalysis,
+            coverPaletteEntry = coolEntry.copy(clothColor = Color(0xFF475C6E)),
+            themeTone = theme,
+            edgePaletteOverride = if (isPhoto) slateEdge else null,
+            hasPhotoFrontCover = isPhoto,
+          )
+        // Warm kraft/millboard balance: never drift into cold slate-blue (blue excess must stay eliminated)
+        val outerBlueExcess = mat.boardRimOuterColor.blue - mat.boardRimOuterColor.red
+        val innerBlueExcess = mat.boardRimInnerColor.blue - mat.boardRimInnerColor.red
+        val lipBlueExcess = mat.overhangLipColor.blue - mat.overhangLipColor.red
+        assertTrue(
+          "Outer ceja must not look cold slate-blue on $theme/$isPhoto (excess=$outerBlueExcess)",
+          outerBlueExcess <= 0.01f,
+        )
+        assertTrue(
+          "Inner ceja must not look cold slate-blue on $theme/$isPhoto (excess=$innerBlueExcess)",
+          innerBlueExcess <= 0.01f,
+        )
+        assertTrue(
+          "Overhang lip must not look cold slate-blue on $theme/$isPhoto (excess=$lipBlueExcess)",
+          lipBlueExcess <= 0.01f,
+        )
+      }
+    }
+
+    // 2. Dark Ink typographic cover French Groove stays free of milky vertical bleaching on shoulder
+    val tiltedBoardNormal = StageVec3(0.55f, 0f, -0.835f).normalized()
+    val litShoulderNormal = StageVec3(0.18f, 0f, -0.984f).normalized()
+    val darkTypoShoulderMix =
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = litShoulderNormal,
+        flatBoardNormal = tiltedBoardNormal,
+        depthFrac = 0.65f,
+        themeTone = BookStageThemeTone.INK,
+        isPhotoCover = false,
+      )
+    assertTrue(
+      "Ink French Groove shoulder lift must remain restrained without milky white stripe ($darkTypoShoulderMix)",
+      darkTypoShoulderMix <= 0.04f,
+    )
+    val photoShoulderMix =
+      BookStage3dLighting.frenchGrooveShadingMix(
+        normal3d = litShoulderNormal,
+        flatBoardNormal = tiltedBoardNormal,
+        depthFrac = 0.65f,
+        themeTone = BookStageThemeTone.PAPER,
+        isPhotoCover = true,
+      )
+    assertTrue(
+      "Photo French Groove shoulder lift must remain restrained ($photoShoulderMix)",
+      photoShoulderMix <= 0.025f,
+    )
+
+    // 3. Render 45/+15 oblique stage & verify headband sits tucked strictly inside outer board bounds with clean weave
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+    val coverFile = createQuadrantCoverPng(context, 360, 540)
+    val bgColor = Color(0xFFFAF8F3)
+    val bgArgb = AndroidColor.rgb(0xFA, 0xF8, 0xF3)
+
+    var activePose by mutableStateOf(BookStage3dPose(45f, 15f))
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activeCoverUri by mutableStateOf<String?>(coverFile.absolutePath)
+    var latestMetrics: BookStage3dMetrics? = null
+    var capturedCoverWPx = 0f
+    var capturedCoverHPx = 0f
+    var capturedStageWPx = 0f
+    var capturedStageHPx = 0f
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      val stageSizeDp = 320.dp
+      val coverWidthDp = 152.dp
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = capturedStageWPx
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(bgColor)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeCoverUri,
+            totalPages = 950,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float): BookStage3dProjection {
+      val densityScale = capturedCoverWPx / 152f
+      return calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+        boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * densityScale,
+        frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * densityScale,
+        backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * densityScale,
+        shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * densityScale,
+        spineRadiusPx = DipeRadii.coverSpine.value * densityScale,
+        foreRadiusPx = DipeRadii.coverForeEdge.value * densityScale,
+      )
+    }
+
+    val proj45 = exactProj(BookStage3dPose(45f, 15f), requireNotNull(latestMetrics).thicknessPx)
+    val bmp45 = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      // Background well above top book bounds must stay completely untouched by headband protrusion
+      val checkY = (proj45.boundsTop - 6f).roundToInt().coerceIn(0, bmp45.height - 1)
+      for (xFrac in listOf(0.25f, 0.40f, 0.55f, 0.70f)) {
+        val checkX =
+          (proj45.boundsLeft + (proj45.boundsRight - proj45.boundsLeft) * xFrac)
+            .roundToInt()
+            .coerceIn(0, bmp45.width - 1)
+        val px = bmp45.getPixel(checkX, checkY)
+        assertEquals("Zero headband protrusion outside top book silhouette", bgArgb, px)
+      }
+
+      // Visible woven headband inside top spine hollow renders warm terracotta weave without milky spikes
+      val visBands =
+        proj45.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+      assertTrue(visBands.isNotEmpty())
+      var foundTerra = false
+      for (hb in visBands) {
+        val pt =
+          Offset(
+            (hb.quad.topLeft.x + hb.quad.topRight.x + hb.quad.bottomRight.x + hb.quad.bottomLeft.x) * 0.25f,
+            (hb.quad.topLeft.y + hb.quad.topRight.y + hb.quad.bottomRight.y + hb.quad.bottomLeft.y) * 0.25f,
+          )
+        for (dy in -1..1) {
+          val px = bmp45.getPixel(pt.x.roundToInt().coerceIn(0, bmp45.width - 1), (pt.y.roundToInt() + dy).coerceIn(0, bmp45.height - 1))
+          val r = AndroidColor.red(px) / 255f
+          val b = AndroidColor.blue(px) / 255f
+          if (r - b > 0.14f) foundTerra = true
+        }
+      }
+      assertTrue("Headband weave visible inside 45/+15 opening", foundTerra)
+    } finally {
+      bmp45.recycle()
+    }
+
+    // 4. Ink dark typographic groove at -28/+15 preserves low luminance without bright vertical stripe
+    composeTestRule.runOnUiThread {
+      activeTheme = AppThemeMode.INK
+      activeCoverUri = null
+      activePose = BookStage3dPose(-28f, 15f)
+    }
+    composeTestRule.waitForIdle()
+    val projInk = exactProj(BookStage3dPose(-28f, 15f), requireNotNull(latestMetrics).thicknessPx)
+    val bmpInk = captureHostRegionBitmap(hostView, boxBounds)
+    try {
+      val flatMidQuad = projInk.frontFace.quad
+      val flatSampleX =
+        ((flatMidQuad.topLeft.x * 0.85f + flatMidQuad.topRight.x * 0.15f))
+          .roundToInt()
+          .coerceIn(0, bmpInk.width - 1)
+      val flatSampleY =
+        ((flatMidQuad.topLeft.y + flatMidQuad.bottomLeft.y) * 0.5f)
+          .roundToInt()
+          .coerceIn(0, bmpInk.height - 1)
+      val flatCoverLum = argbLuminance(bmpInk.getPixel(flatSampleX, flatSampleY))
+      var maxGrooveLum = 0f
+      var minGrooveLum = 1f
+      for (gs in projInk.frontGrooveSegments) {
+        if (!gs.isVisible) continue
+        val cx = ((gs.quad.topLeft.x + gs.quad.topRight.x + gs.quad.bottomRight.x + gs.quad.bottomLeft.x) * 0.25f).roundToInt().coerceIn(0, bmpInk.width - 1)
+        val cy = ((gs.quad.topLeft.y + gs.quad.topRight.y + gs.quad.bottomRight.y + gs.quad.bottomLeft.y) * 0.25f).roundToInt().coerceIn(0, bmpInk.height - 1)
+        val lum = argbLuminance(bmpInk.getPixel(cx, cy))
+        if (lum > maxGrooveLum) maxGrooveLum = lum
+        if (lum < minGrooveLum) minGrooveLum = lum
+      }
+      assertTrue(
+        "Ink French Groove must stay below milky over-lift relative to flat cover (maxGroove=$maxGrooveLum vs flat=$flatCoverLum)",
+        maxGrooveLum <= flatCoverLum + 0.055f,
+      )
+      assertTrue(
+        "Ink French Groove trough must stay darker than flat cover (minGroove=$minGrooveLum vs flat=$flatCoverLum)",
+        minGrooveLum <= flatCoverLum + 0.005f,
+      )
+    } finally {
+      bmpInk.recycle()
+    }
+  }
 }

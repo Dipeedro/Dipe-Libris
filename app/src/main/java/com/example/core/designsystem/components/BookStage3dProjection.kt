@@ -257,6 +257,10 @@ data class BookStageSpineEndCapQuad3D(
   val depthZ: Float,
   val isVisible: Boolean,
   val stripeIndex: Int = 0,
+  val uStart: Float = 0f,
+  val uEnd: Float = 1f,
+  val vStart: Float = 0f,
+  val vEnd: Float = 1f,
 )
 
 /**
@@ -404,8 +408,8 @@ data class BookStage3dProjection(
 }
 
 object BookStage3dDefaults {
-  const val SPINE_SEGMENT_COUNT: Int = 16
-  const val CORNER_CURVE_STEPS: Int = 12
+  const val SPINE_SEGMENT_COUNT: Int = 24
+  const val CORNER_CURVE_STEPS: Int = 16
   const val GROOVE_SEGMENT_COUNT: Int = CORNER_CURVE_STEPS
   const val GROOVE_MAX_BOARD_DEPTH_RATIO: Float = 0.54f
   val BOARD_OVERHANG_DP: Dp = 2.4.dp
@@ -839,7 +843,7 @@ fun calculateBookStage3dProjection(
     FloatArray(halfLutSteps + 1) { step ->
       val arcFrac = halfCumLen[step] / totalHalfLen
       val angleFrac = (halfAngle[step] / (PI * 0.5).toFloat()).coerceIn(0f, 1f)
-      0.50f * arcFrac + 0.50f * angleFrac
+      0.38f * arcFrac + 0.62f * angleFrac
     }
 
   fun halfParameterAtArcFraction(frac: Float): Float {
@@ -1881,6 +1885,10 @@ fun calculateBookStage3dProjection(
       rawLocalPts: List<StageVec3>,
       localNormal: StageVec3,
       stripeIndex: Int = 0,
+      uStart: Float = 0f,
+      uEnd: Float = 1f,
+      vStart: Float = 0f,
+      vEnd: Float = 1f,
     ) {
       val ln = localNormal.normalized()
       // Enforce consistent outward clockwise winding: ((v3 - v0) x (v1 - v0)) . ln > 0
@@ -1916,6 +1924,10 @@ fun calculateBookStage3dProjection(
           depthZ = c3.z,
           isVisible = visible,
           stripeIndex = stripeIndex,
+          uStart = uStart,
+          uEnd = uEnd,
+          vStart = vStart,
+          vEnd = vEnd,
         ),
       )
     }
@@ -2028,70 +2040,95 @@ fun calculateBookStage3dProjection(
       )
     }
 
-    // Curved woven headband (trancelim / cabeceado): discrete terracotta & off-white cylindrical
-    // textile roll seated at the open paper-spine seam (x >= rimEdgeX where open tilts expose it)
+    // Refined woven headband (trancelim / cabeceado): compact, rounded textile bead seated cleanly
+    // inside the throat seam on the page-block edge from zFrontInner to zBackInner, staying well below
+    // outer board rims and strictly outside inner cheeks & spine corner patches.
     if (overhangVert > 0.35f && pageBlockDepth > 0.6f) {
-      val rimClearance = (overhangVert * 0.22f).coerceIn(0.25f, overhangVert * 0.45f)
-      val yBandRim = yOuter + ySign * rimClearance
-      val throatAnchorX = max(rimEdgeX, pageCornerCx)
-      val bandArchOutX = min(safeSpineR * 0.28f, (throatAnchorX - bandBaseX).coerceAtLeast(0.5f) * 0.55f).coerceAtLeast(0.4f)
-      val cordThicknessX =
-        (overhangVert * 0.95f + safeD * 0.036f).coerceIn(1.5f, max(2.2f, pageBlockWidth * 0.055f))
-      val collarOnPages =
-        (overhangVert * 2.1f + safeD * 0.075f).coerceIn(2.6f, max(3.6f, pageBlockWidth * 0.105f))
-      val innerAnchorX = throatAnchorX + collarOnPages
-      for (col in 0 until bandCols) {
-        val t0 = col.toFloat() / bandCols.toFloat()
-        val t1 = (col + 1).toFloat() / bandCols.toFloat()
-        val f0 = 0.03f + t0 * 0.94f
-        val f1 = 0.03f + t1 * 0.94f
-        val fMid = (f0 + f1) * 0.5f
-        val z0 = zFrontInner + f0 * (zBackInner - zFrontInner)
-        val z1 = zFrontInner + f1 * (zBackInner - zFrontInner)
-        val x0 = throatAnchorX - bandArchOutX * sin(PI * f0).toFloat()
-        val x1 = throatAnchorX - bandArchOutX * sin(PI * f1).toFloat()
-        val xCrest0 = (x0 + cordThicknessX).coerceAtMost(innerAnchorX - 0.5f)
-        val xCrest1 = (x1 + cordThicknessX).coerceAtMost(innerAnchorX - 0.5f)
-        val dxdZSlope = (-bandArchOutX * PI.toFloat() * cos(PI * fMid).toFloat()) / pageBlockDepth.coerceAtLeast(1f)
+      val throatBaseX = max(rimEdgeX, pageCornerCx)
+      val cordHeightMax = (overhangVert * 0.89f).coerceIn(0.65f, overhangVert * 0.92f)
+      val cordWidthMax =
+        (overhangVert * 1.85f + safeD * 0.042f).coerceIn(2.0f, min(overhangVert * 2.85f, max(3.0f, pageBlockWidth * 0.068f)))
+      val hollowTuckMax =
+        min(
+          min(cordWidthMax * 0.12f, (throatBaseX - bandBaseX).coerceAtLeast(0f) * 0.35f),
+          pageSpineRadiusX * 0.18f,
+        ).coerceAtLeast(0f)
 
-        // Outer curved vertical collar facing toward the spine throat
+      fun bandArchOffsetX(f: Float): Float = hollowTuckMax * sin(PI * f).toFloat()
+      fun bandEndTaper(f: Float): Float = 0.84f + 0.16f * sin(PI * f).toFloat()
+      fun bandPointLocal(f: Float, vFrac: Float): StageVec3 {
+        val taper = bandEndTaper(f)
+        val arch = bandArchOffsetX(f)
+        val w = cordWidthMax * taper
+        val h = cordHeightMax * taper
+        val z = zFrontInner + f * (zBackInner - zFrontInner)
+        // Outer foot (v=0) tucks softly into spine hollow (-arch); rolled bead crest holds
+        // gracefully inside the board rims (0.89 * overhang) before feathering onto pages.
+        val (xOff, yOff) =
+          when {
+            vFrac <= 0.28f -> {
+              val t = vFrac / 0.28f
+              (-arch * (1f - t) + 0.22f * t * w) to (ySign * h * sin(t * PI * 0.5).toFloat())
+            }
+            vFrac <= 0.76f -> {
+              val t = (vFrac - 0.28f) / 0.48f
+              ((0.22f + 0.54f * t) * w) to (ySign * h * (1f - 0.05f * t * t))
+            }
+            else -> {
+              val t = (vFrac - 0.76f) / 0.24f
+              ((0.76f + 0.24f * t) * w) to (ySign * h * 0.95f * cos(t * PI * 0.5).toFloat())
+            }
+          }
+        return StageVec3(throatBaseX + xOff, yPageEnd + yOff, z)
+      }
+
+      for (col in 0 until bandCols) {
+        val f0 = col.toFloat() / bandCols.toFloat()
+        val f1 = (col + 1).toFloat() / bandCols.toFloat()
+        val fMid = (f0 + f1) * 0.5f
+        val dxdZSlope = (-hollowTuckMax * PI.toFloat() * cos(PI * fMid).toFloat()) / pageBlockDepth.coerceAtLeast(1f)
+
+        val p00 = bandPointLocal(f0, 0f)
+        val p10 = bandPointLocal(f1, 0f)
+        val p01 = bandPointLocal(f0, 0.28f)
+        val p11 = bandPointLocal(f1, 0.28f)
+        val p02 = bandPointLocal(f0, 0.76f)
+        val p12 = bandPointLocal(f1, 0.76f)
+        val p03 = bandPointLocal(f0, 1.0f)
+        val p13 = bandPointLocal(f1, 1.0f)
+
+        // Outer spine-facing rounded bead wall
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
-          rawLocalPts =
-            listOf(
-              StageVec3(x0, yBandRim, z0),
-              StageVec3(x1, yBandRim, z1),
-              StageVec3(x1, yPageEnd, z1),
-              StageVec3(x0, yPageEnd, z0),
-            ),
-          localNormal = StageVec3(-1f, ySign * 0.18f, dxdZSlope).normalized(),
+          rawLocalPts = listOf(p01, p11, p10, p00),
+          localNormal = StageVec3(-0.88f, ySign * 0.48f, dxdZSlope).normalized(),
           stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0f,
+          vEnd = 0.28f,
         )
-        // Top/bottom woven cord crest facing cleanly toward the open top/bottom view
+        // Top/bottom woven cord crest
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
-          rawLocalPts =
-            listOf(
-              StageVec3(xCrest0, yBandRim, z0),
-              StageVec3(xCrest1, yBandRim, z1),
-              StageVec3(x1, yBandRim, z1),
-              StageVec3(x0, yBandRim, z0),
-            ),
-          localNormal = StageVec3(-0.14f, ySign * 0.99f, 0.25f * dxdZSlope).normalized(),
+          rawLocalPts = listOf(p02, p12, p11, p01),
+          localNormal = StageVec3(-0.08f, ySign * 0.99f, 0.20f * dxdZSlope).normalized(),
           stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0.28f,
+          vEnd = 0.76f,
         )
-        // Inner sloped woven apron seating flush onto the page-block edge
+        // Soft inner edge seating onto the page-block top/bottom face
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
-          rawLocalPts =
-            listOf(
-              StageVec3(innerAnchorX, yPageEnd, z0),
-              StageVec3(innerAnchorX, yPageEnd, z1),
-              StageVec3(xCrest1, yBandRim, z1),
-              StageVec3(xCrest0, yBandRim, z0),
-            ),
-          localNormal = StageVec3(0.24f, ySign * 0.97f, 0.20f * dxdZSlope).normalized(),
+          rawLocalPts = listOf(p03, p13, p12, p02),
+          localNormal = StageVec3(0.45f, ySign * 0.89f, 0.16f * dxdZSlope).normalized(),
           stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0.76f,
+          vEnd = 1.0f,
         )
       }
     }

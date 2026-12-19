@@ -695,8 +695,8 @@ class BookStage3dProjectionTest {
         foreRadiusPx = foreR,
       )
 
-    assertEquals(16, BookStage3dDefaults.SPINE_SEGMENT_COUNT)
-    assertEquals(12, BookStage3dDefaults.CORNER_CURVE_STEPS)
+    assertEquals(24, BookStage3dDefaults.SPINE_SEGMENT_COUNT)
+    assertEquals(16, BookStage3dDefaults.CORNER_CURVE_STEPS)
     val samples = proj.spineProfileSamples
     assertEquals(BookStage3dDefaults.SPINE_SEGMENT_COUNT + 1, samples.size)
     assertEquals(BookStage3dDefaults.CORNER_CURVE_STEPS + 1, proj.spineCornerArc8dpSamples.size)
@@ -738,7 +738,7 @@ class BookStage3dProjectionTest {
       (0 until midIdx).map { i ->
         hypot(samples[i + 1].localX - samples[i].localX, samples[i + 1].localZ - samples[i].localZ)
       }
-    assertTrue("All spine strip chords must be > 0.5px, min=${chordLens.min()}", chordLens.min() > 0.5f)
+    assertTrue("All spine strip chords must be > 0.25px, min=${chordLens.min()}", chordLens.min() > 0.25f)
     val ratio = chordLens.max() / chordLens.min().coerceAtLeast(1e-5f)
     assertTrue("Half-spine arc chord ratio must stay well-bounded, max/min=$ratio", ratio < 30f)
 
@@ -1048,8 +1048,12 @@ class BookStage3dProjectionTest {
     assertEquals(0f, gpLast.backOffsetZ, 1e-4f)
     assertEquals(0f, gpLast.frontSlopeDzDx, 1e-4f)
     assertEquals(0f, gpLast.backSlopeDzDx, 1e-4f)
-    assertEquals(proj.frontGrooveDepthPx, gpMid.frontOffsetZ, 1e-3f)
-    assertEquals(proj.backGrooveDepthPx, gpMid.backOffsetZ, 1e-3f)
+    val uMid = gpMid.u
+    val omtMid = 1f - uMid
+    val analyticalWeightMid = 64f * uMid * uMid * uMid * omtMid * omtMid * omtMid
+    assertEquals(proj.frontGrooveDepthPx * analyticalWeightMid, gpMid.frontOffsetZ, 1e-3f)
+    assertEquals(proj.backGrooveDepthPx * analyticalWeightMid, gpMid.backOffsetZ, 1e-3f)
+    assertTrue("Closest sample to u=0.5 reaches >95% max groove depth", gpMid.frontOffsetZ > proj.frontGrooveDepthPx * 0.95f)
     assertEquals(0f, dist3d(gpFirst.frontNormalLocal, StageVec3(0f, 0f, -1f)), 1e-4f)
     assertEquals(0f, dist3d(gpLast.frontNormalLocal, StageVec3(0f, 0f, -1f)), 1e-4f)
     assertEquals(0f, dist3d(gpFirst.backNormalLocal, StageVec3(0f, 0f, 1f)), 1e-4f)
@@ -1423,5 +1427,82 @@ class BookStage3dProjectionTest {
     assertTrue("Bottom page edge visible at pitch=-18", thickProjBot.pageBottomCenterFace.isVisible)
     assertFalse("Top page edge occluded at pitch=-18", thickProjBot.pageTopCenterFace.isVisible)
     assertTrue("Bottom headband has visible strips at 270/-18", botBands.count { it.isVisible } >= 8)
+  }
+
+  // 16. R2.6: Headband compacto em D, continuidade UV zFrontInner..zBackInner, zero colisao com cejas e suavidade 24x16
+  @Test
+  fun r26UpperSpineJunctionCompactHeadbandAndSmoothArchRegression() {
+    val coverW = 468f
+    val coverH = 702f
+    val spineR = 24f
+    val foreR = 48f
+
+    for (pages in listOf(60, 480, 950)) {
+      val thickPx = calculateStageBookThicknessPx(coverW, pages, 3f)
+      val localProj =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickPx,
+          pose = BookStage3dPose(0f, 0f),
+          spineRadiusPx = spineR,
+          foreRadiusPx = foreR,
+        )
+      assertAllFinite(localProj, "r26-local-pages-$pages")
+      assertEquals(24, localProj.curvedSpineBodySegments.size)
+      assertEquals(16, BookStage3dDefaults.CORNER_CURVE_STEPS)
+
+      val topBands =
+        localProj.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      val botBands =
+        localProj.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      assertEquals("24 cols x 3 D-profile rows = 72 top headband quads", 72, topBands.size)
+      assertEquals("24 cols x 3 D-profile rows = 72 bottom headband quads", 72, botBands.size)
+
+      // Continuous UV tiling [0..1] x {0..0.28, 0.28..0.76, 0.76..1.0}
+      assertEquals(0f, topBands.minOf { it.uStart }, 1e-4f)
+      assertEquals(1f, topBands.maxOf { it.uEnd }, 1e-4f)
+      assertEquals(0f, topBands.minOf { it.vStart }, 1e-4f)
+      assertEquals(1f, topBands.maxOf { it.vEnd }, 1e-4f)
+
+      // Strict containment inside protective board height in local book coordinates (< halfH)
+      val halfH = coverH * 0.5f
+      for (q in topBands + botBands) {
+        assertTrue(q.uEnd > q.uStart)
+        assertTrue(q.vEnd > q.vStart)
+        for (v in q.vertices3d) {
+          assertTrue(
+            "R2.6 headband must stay strictly inside outer board rims for pages=$pages (y=${v.y} vs halfH=$halfH)",
+            abs(v.y) < halfH - 0.1f,
+          )
+        }
+      }
+
+      // 3/4 oblique sweep across both top (+15) and bottom (-15): all visible headband quads wind CW
+      for (yaw in listOf(0f, 30f, 45f, 60f, 270f, 300f, 330f, 355f)) {
+        for (pitch in listOf(-15f, 15f)) {
+          val pOblique =
+            calculateBookStage3dProjection(
+              widthPx = coverW,
+              heightPx = coverH,
+              thicknessPx = thickPx,
+              pose = BookStage3dPose(yaw, pitch),
+              spineRadiusPx = spineR,
+              foreRadiusPx = foreR,
+            )
+          assertAllFinite(pOblique, "r26-$pages-$yaw-$pitch")
+          val activeBands =
+            if (pitch > 0f) {
+              pOblique.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+            } else {
+              pOblique.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+            }
+          assertTrue("Visible headband quads expected at pages=$pages yaw=$yaw pitch=$pitch", activeBands.isNotEmpty())
+          for (hb in activeBands) {
+            assertTrue("Visible R2.6 headband quad must wind CW", hb.quad.signedScreenArea() > 0f)
+          }
+        }
+      }
+    }
   }
 }

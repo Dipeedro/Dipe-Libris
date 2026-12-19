@@ -189,26 +189,27 @@ internal object BookStage3dLighting {
 
     val cavityDarken =
       when {
-        isPhotoCover -> 0.15f
+        isPhotoCover -> 0.16f
         themeTone == BookStageThemeTone.INK -> 0.26f
         else -> 0.22f
       }
-    val slopeShadowGain = if (isPhotoCover) 0.58f else 0.74f
+    val slopeShadowGain = if (isPhotoCover) 0.54f else 0.68f
     val slopeLightGain =
       when {
-        isPhotoCover -> 0.24f
-        themeTone == BookStageThemeTone.INK -> 0.34f
-        else -> 0.38f
+        isPhotoCover -> 0.085f
+        themeTone == BookStageThemeTone.INK -> 0.10f
+        else -> 0.13f
       }
 
     val clampedDepth = depthFrac.coerceIn(0f, 1f)
-    // Neighboring raised shoulders self-occlude grazing light inside the recessed channel floor.
-    val shoulderExposure = (1f - clampedDepth) * (1f - clampedDepth) * (1f - 0.25f * clampedDepth)
+    // Gentle shoulder highlight only near outer curve entry, never forming a bleached stripe on dark covers.
+    val shoulderExposure =
+      (1f - clampedDepth) * (1f - clampedDepth) * (0.25f + 0.75f * smoothHermite01((clampedDepth * 3.2f).coerceIn(0f, 1f)))
     val shadowPull = clampedDepth * cavityDarken + (-deltaLum).coerceAtLeast(0f) * slopeShadowGain
     val lightLift = deltaLum.coerceAtLeast(0f) * slopeLightGain * shoulderExposure
     val net = lightLift - shadowPull
-    val maxDark = if (isPhotoCover) 0.26f else 0.35f
-    val maxLight = if (isPhotoCover) 0.08f else 0.13f
+    val maxDark = if (isPhotoCover) 0.26f else 0.34f
+    val maxLight = if (isPhotoCover) 0.022f else 0.036f
     return net.coerceIn(-maxDark, maxLight)
   }
 
@@ -232,8 +233,8 @@ internal object BookStage3dLighting {
         isPhotoCover = isPhotoCover,
       )
     return when {
-      mix < -0.002f -> Color(0xFF14110D).copy(alpha = (-mix).coerceIn(0f, 0.38f))
-      mix > 0.002f -> Color(0xFFFFFAF0).copy(alpha = mix.coerceIn(0f, 0.16f))
+      mix < -0.002f -> Color(0xFF14110D).copy(alpha = (-mix).coerceIn(0f, 0.36f))
+      mix > 0.002f -> Color(0xFFF6EFE2).copy(alpha = mix.coerceIn(0f, 0.036f))
       else -> Color.Transparent
     }
   }

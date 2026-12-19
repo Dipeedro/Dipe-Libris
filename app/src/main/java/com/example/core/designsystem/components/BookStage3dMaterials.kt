@@ -113,20 +113,42 @@ internal fun resolveBookStageMaterialPalette(
   val spineRule =
     lerp(analysis.palette.accent, spineOn, 0.44f).copy(alpha = if (isDarkSpine) 0.72f else 0.56f)
 
-  // Hardcover board outer rim and turned-in cardboard thickness edge
+  // Hardcover board outer rim and turned-in cardboard thickness edge: warm editorial millboard/bookcloth
+  // derived dynamically from each cover's spine/edge/back identity without cold slate-gray drift.
+  val warmBoardBase =
+    when (themeTone) {
+      BookStageThemeTone.PAPER -> Color(0xFF8C765D)
+      BookStageThemeTone.SEPIA -> Color(0xFF82694D)
+      BookStageThemeTone.INK -> Color(0xFF5E4F40)
+    }
+  val warmRawKraft =
+    when (themeTone) {
+      BookStageThemeTone.PAPER -> Color(0xFF705C47)
+      BookStageThemeTone.SEPIA -> Color(0xFF67523C)
+      BookStageThemeTone.INK -> Color(0xFF4B3E31)
+    }
+  val bookBoardAnchor = lerp(lerp(effectiveEdge.mid, backPalette.boardEdgeColor, 0.42f), spineBase, 0.28f)
+  val coolCastBias = (bookBoardAnchor.blue - bookBoardAnchor.red).coerceAtLeast(0f)
+  val lowWarmthNeutral = ((0.06f - abs(bookBoardAnchor.red - bookBoardAnchor.blue)).coerceAtLeast(0f) / 0.06f)
+  val warmthMix = (0.34f + coolCastBias * 1.45f + lowWarmthNeutral * 0.22f).coerceIn(0.34f, 0.72f)
   val boardOuter =
-    lerp(effectiveEdge.mid, backPalette.boardEdgeColor, 0.45f).let { base ->
+    lerp(bookBoardAnchor, warmBoardBase, warmthMix).let { base ->
       when {
-        base.luminance() > 0.82f -> lerp(base, Color(0xFFD2C8B8), 0.35f)
-        isDarkTheme && base.luminance() < 0.095f -> lerp(base, Color(0xFF453E36), 0.42f)
-        base.luminance() < 0.05f -> lerp(base, Color(0xFF342E28), 0.35f)
+        base.luminance() > 0.78f -> lerp(base, Color(0xFFCBBBA4), 0.40f)
+        isDarkTheme && base.luminance() < 0.085f -> lerp(base, Color(0xFF564738), 0.44f)
+        base.luminance() < 0.055f -> lerp(base, Color(0xFF42362B), 0.38f)
         else -> base
       }
     }
   val boardInner =
-    lerp(boardOuter, Color(0xFF5C5245), if (boardOuter.luminance() > 0.45f) 0.36f else 0.24f)
-  val overhangLip = lerp(boardInner, analysis.palette.darkContrast, 0.32f)
-  val overhangLipShade = lerp(overhangLip, Color(0xFF12100E), 0.46f)
+    lerp(boardOuter, warmRawKraft, if (boardOuter.luminance() > 0.42f) 0.42f else 0.32f)
+  val overhangLip =
+    lerp(
+      boardInner,
+      lerp(analysis.palette.darkContrast, warmRawKraft, 0.52f),
+      0.38f,
+    )
+  val overhangLipShade = lerp(overhangLip, Color(0xFF1A140E), 0.46f)
 
   // Paper block: clean neutral ivory for Paper, distinctly warmer aged archival tone for Sepia, calm parchment for Ink
   val (paperBase, paperHighlight, paperShade, paperStriation) =
@@ -218,7 +240,7 @@ internal fun resolveBookStageMaterialPalette(
     contactShadowMaxAlpha = contactAlpha,
     ambientShadowMaxAlpha = ambientAlpha,
     satinSpecularColor = Color(0xFFFFFAF0),
-    rimHighlightColor = if (isDarkTheme) Color(0xFFDAD2C5) else Color.Transparent,
+    rimHighlightColor = if (isDarkTheme) Color(0xFFE0D2BE) else Color.Transparent,
     rimHighlightAlpha = if (isDarkTheme) 0.20f else 0f,
     headbandTerracottaColor = headbandTerra,
     headbandOffWhiteColor = headbandCream,
