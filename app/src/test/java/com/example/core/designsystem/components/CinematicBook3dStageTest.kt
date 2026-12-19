@@ -2513,4 +2513,220 @@ class CinematicBook3dStageTest {
       }
     }
   }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w480dp-h900dp-xxhdpi")
+  fun r26bAdaptiveHeadbandAndTailbandReactToCoverGroundPreservingFallbackAndLiner() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+
+    fun saveSolidWithSeal(name: String, bgRgb: Int, sealRgb: Int): File {
+      val bmp = Bitmap.createBitmap(240, 360, Bitmap.Config.ARGB_8888)
+      val c = AndroidCanvas(bmp)
+      val p = Paint()
+      p.color = bgRgb
+      c.drawRect(0f, 0f, 240f, 360f, p)
+      p.color = sealRgb
+      c.drawCircle(120f, 180f, 70f, p)
+      val file = File(context.cacheDir, "r26b_test_${name}_${System.nanoTime()}.png")
+      FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      bmp.recycle()
+      tempFiles.add(file)
+      return file
+    }
+
+    val blueFile = saveSolidWithSeal("blue", AndroidColor.rgb(0x1E, 0x4D, 0x7A), AndroidColor.rgb(0xEE, 0xB8, 0x22))
+    val greenFile = saveSolidWithSeal("green", AndroidColor.rgb(0x2D, 0x6A, 0x4F), AndroidColor.rgb(0xEE, 0x9B, 0x22))
+    val complexFile = createQuadrantCoverPng(context, 240, 360)
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(90f, 18f))
+    var activeUri by mutableStateOf<String?>(blueFile.absolutePath)
+    var latestMetrics: BookStage3dMetrics? = null
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var capturedCoverWPx = 1f
+    var capturedCoverHPx = 1f
+    var capturedStageWPx = 1f
+    var capturedStageHPx = 1f
+
+    val stageSizeDp = 300.dp
+    val coverWidthDp = 152.dp
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      capturedCoverWPx = with(density) { coverWidthDp.toPx() }
+      capturedCoverHPx = capturedCoverWPx * 1.5f
+      capturedStageWPx = with(density) { stageSizeDp.toPx() }
+      capturedStageHPx = capturedStageWPx
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(Color(0xFF00D0A0))
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Grande Sertão: Veredas",
+            author = "João Guimarães Rosa",
+            coverUri = activeUri,
+            totalPages = 950,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    val hostView = requireNotNull(hostViewRef)
+
+    fun exactProj(pose: BookStage3dPose, thicknessPx: Float): BookStage3dProjection {
+      val densityScale = capturedCoverWPx / 152f
+      return calculateBookStage3dProjection(
+        widthPx = capturedCoverWPx,
+        heightPx = capturedCoverHPx,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = capturedStageWPx * 0.5f,
+        centerY = capturedStageHPx * 0.47f,
+        boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * densityScale,
+        frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * densityScale,
+        backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * densityScale,
+        shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * densityScale,
+        spineRadiusPx = DipeRadii.coverSpine.value * densityScale,
+        foreRadiusPx = DipeRadii.coverForeEdge.value * densityScale,
+      )
+    }
+
+    fun sampleHeadbandAccentRgb(uri: String, theme: AppThemeMode, pose: BookStage3dPose): FloatArray {
+      composeTestRule.runOnUiThread {
+        activeTheme = theme
+        activePose = pose
+        activeUri = uri
+      }
+      composeTestRule.waitForIdle()
+      // Pump frames so rememberAsyncImagePainter switches away from previous book and LaunchedEffect resolves.
+      composeTestRule.mainClock.advanceTimeBy(32)
+      composeTestRule.waitForIdle()
+      val deadline = System.currentTimeMillis() + 8_000L
+      while (BookCoverAnalyzer.getCached(uri) == null && System.currentTimeMillis() < deadline) {
+        composeTestRule.mainClock.advanceTimeBy(16)
+        composeTestRule.waitForIdle()
+        Thread.sleep(20)
+      }
+      composeTestRule.mainClock.advanceTimeBy(32)
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeBy(400)
+      composeTestRule.waitForIdle()
+      composeTestRule.mainClock.advanceTimeBy(50)
+      composeTestRule.waitForIdle()
+
+      val proj = exactProj(pose, requireNotNull(latestMetrics).thicknessPx)
+      val cap = if (pose.pitchDeg >= 0f) proj.spineTopEndCap else proj.spineBottomEndCap
+      val linerQuads = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER && it.isVisible }
+      val bandQuads = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+      assertTrue("Expected visible SPINE_INNER_LINER for $theme $pose", linerQuads.isNotEmpty())
+      assertTrue("Expected visible WOVEN_HEADBAND for $theme $pose", bandQuads.isNotEmpty())
+
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      try {
+        val bgPx = bmp.getPixel(4, 4)
+        for (lq in linerQuads) {
+          val lx = ((lq.quad.topLeft.x + lq.quad.topRight.x + lq.quad.bottomRight.x + lq.quad.bottomLeft.x) * 0.25f)
+            .roundToInt().coerceIn(0, bmp.width - 1)
+          val ly = ((lq.quad.topLeft.y + lq.quad.topRight.y + lq.quad.bottomRight.y + lq.quad.bottomLeft.y) * 0.25f)
+            .roundToInt().coerceIn(0, bmp.height - 1)
+          assertTrue("R2.6-A SPINE_INNER_LINER must remain sealed", bmp.getPixel(lx, ly) != bgPx)
+        }
+
+        // Find the most chromatic stripe pixels inside the woven headband bounds.
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (bq in bandQuads) {
+          for (pt in listOf(bq.quad.topLeft, bq.quad.topRight, bq.quad.bottomRight, bq.quad.bottomLeft)) {
+            if (pt.x < minX) minX = pt.x
+            if (pt.x > maxX) maxX = pt.x
+            if (pt.y < minY) minY = pt.y
+            if (pt.y > maxY) maxY = pt.y
+          }
+        }
+        val pixels = mutableListOf<Pair<Float, Int>>()
+        val bgR = AndroidColor.red(bgPx)
+        val bgG = AndroidColor.green(bgPx)
+        val bgB = AndroidColor.blue(bgPx)
+        for (bq in bandQuads) {
+          for (u in listOf(0.25f, 0.50f, 0.75f)) {
+            val topX = bq.quad.topLeft.x + (bq.quad.topRight.x - bq.quad.topLeft.x) * u
+            val topY = bq.quad.topLeft.y + (bq.quad.topRight.y - bq.quad.topLeft.y) * u
+            val botX = bq.quad.bottomLeft.x + (bq.quad.bottomRight.x - bq.quad.bottomLeft.x) * u
+            val botY = bq.quad.bottomLeft.y + (bq.quad.bottomRight.y - bq.quad.bottomLeft.y) * u
+            for (v in listOf(0.35f, 0.50f, 0.65f)) {
+              val x = (topX + (botX - topX) * v).roundToInt().coerceIn(0, bmp.width - 1)
+              val y = (topY + (botY - topY) * v).roundToInt().coerceIn(0, bmp.height - 1)
+              val px = bmp.getPixel(x, y)
+              val distToBg = abs(AndroidColor.red(px) - bgR) + abs(AndroidColor.green(px) - bgG) + abs(AndroidColor.blue(px) - bgB)
+              if (distToBg < 120) continue
+              val r = AndroidColor.red(px) / 255f
+              val g = AndroidColor.green(px) / 255f
+              val b = AndroidColor.blue(px) / 255f
+              val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+              if (lum > 0.58f) continue
+              val maxC = maxOf(r, g, b)
+              val minC = minOf(r, g, b)
+              pixels.add((maxC - minC) to px)
+            }
+          }
+        }
+        assertTrue("Expected non-background woven headband pixels for $theme $pose", pixels.isNotEmpty())
+        val topChromatic = pixels.sortedByDescending { it.first }.take(12)
+        var rSum = 0f
+        var gSum = 0f
+        var bSum = 0f
+        for ((_, px) in topChromatic) {
+          rSum += AndroidColor.red(px) / 255f
+          gSum += AndroidColor.green(px) / 255f
+          bSum += AndroidColor.blue(px) / 255f
+        }
+        val n = topChromatic.size.coerceAtLeast(1).toFloat()
+        return floatArrayOf(rSum / n, gSum / n, bSum / n)
+      } finally {
+        bmp.recycle()
+      }
+    }
+
+    // Blue cover yields warm ochre/bronze complement (R > B); Green yields dusty burgundy/oxblood (R > G > ~B);
+    // Complex 4-quadrant cover falls back to classic warm terracotta (R distinctly above G and B).
+    for (theme in listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)) {
+      val blueTop = sampleHeadbandAccentRgb(blueFile.absolutePath, theme, BookStage3dPose(90f, 18f))
+      val greenTop = sampleHeadbandAccentRgb(greenFile.absolutePath, theme, BookStage3dPose(90f, 18f))
+      val complexTop = sampleHeadbandAccentRgb(complexFile.absolutePath, theme, BookStage3dPose(90f, 18f))
+
+      assertTrue(
+        "Blue/$theme headband must shift warm ochre (R>B): r=${blueTop[0]} g=${blueTop[1]} b=${blueTop[2]}",
+        blueTop[0] > blueTop[2] + 0.08f,
+      )
+      assertTrue(
+        "Green/$theme headband must shift dusty burgundy/oxblood (R>G): r=${greenTop[0]} g=${greenTop[1]} b=${greenTop[2]}",
+        greenTop[0] > greenTop[1] + 0.06f,
+      )
+      // Distinct chromatic signatures between Blue (ochre) and Green (burgundy)
+      val bgDiff = abs(blueTop[1] - greenTop[1]) + abs(blueTop[2] - greenTop[2])
+      assertTrue("Blue vs Green headbands must differ visibly ($bgDiff) for $theme", bgDiff > 0.06f)
+      // Complex 4-quadrant cover stays warm terracotta fallback (R clearly exceeds B)
+      assertTrue(
+        "Complex/$theme headband must keep terracotta fallback: r=${complexTop[0]} g=${complexTop[1]} b=${complexTop[2]}",
+        complexTop[0] > complexTop[2] + 0.14f,
+      )
+    }
+
+    // Bottom tailband reacts identically to cover ground.
+    val blueBot = sampleHeadbandAccentRgb(blueFile.absolutePath, AppThemeMode.PAPER, BookStage3dPose(90f, -18f))
+    assertTrue("Blue tailband must also render warm ochre (R>B): r=${blueBot[0]} b=${blueBot[2]}", blueBot[0] > blueBot[2] + 0.06f)
+  }
 }

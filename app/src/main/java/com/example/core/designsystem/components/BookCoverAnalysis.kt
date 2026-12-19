@@ -164,6 +164,8 @@ data class BookCoverVisualAnalysis(
       dominant = palette.dominant,
       seed = compositionSeed,
     ),
+  val groundColor: Color = palette.dominant,
+  val groundConfidence: Float = 0f,
 )
 
 internal object BookCoverAnalyzer {
@@ -811,6 +813,14 @@ internal object BookCoverAnalyzer {
         seed = seed,
       )
 
+    val groundEstimate =
+      estimateCoverGround(
+        activeSamples = activeSamples,
+        rows = rows,
+        cols = cols,
+        fallbackColor = dominant,
+      )
+
     return BookCoverVisualAnalysis(
       palette =
         BookCoverPalette(
@@ -828,6 +838,8 @@ internal object BookCoverAnalyzer {
       compositionSeed = seed,
       metrics = metrics,
       defaultComposition = defaultComposition,
+      groundColor = groundEstimate.color,
+      groundConfidence = groundEstimate.confidence,
     )
   }
 
@@ -933,6 +945,241 @@ internal object BookCoverAnalyzer {
       compositionSeed = hash,
       metrics = metrics,
       defaultComposition = defaultComposition,
+      groundColor = base,
+      groundConfidence = 0.88f,
+    )
+  }
+
+  private data class GroundEstimate(
+    val color: Color,
+    val confidence: Float,
+  )
+
+  private data class GroundCluster(
+    var rSum: Float = 0f,
+    var gSum: Float = 0f,
+    var bSum: Float = 0f,
+    var weightSum: Float = 0f,
+    var count: Int = 0,
+    val sideWeights: FloatArray = FloatArray(4),
+  ) {
+    fun add(
+      r: Float,
+      g: Float,
+      b: Float,
+      weight: Float,
+      sideMask: Int,
+    ) {
+      rSum += r * weight
+      gSum += g * weight
+      bSum += b * weight
+      weightSum += weight
+      count++
+      for (side in 0 until 4) {
+        if ((sideMask and (1 shl side)) != 0) {
+          sideWeights[side] += weight
+        }
+      }
+    }
+
+    fun averageColor(): Color {
+      val denom = weightSum.coerceAtLeast(1e-4f)
+      return Color(
+        red = (rSum / denom).coerceIn(0f, 1f),
+        green = (gSum / denom).coerceIn(0f, 1f),
+        blue = (bSum / denom).coerceIn(0f, 1f),
+        alpha = 1f,
+      )
+    }
+
+    fun mergeFrom(other: GroundCluster) {
+      rSum += other.rSum
+      gSum += other.gSum
+      bSum += other.bSum
+      weightSum += other.weightSum
+      count += other.count
+      for (side in 0 until 4) {
+        sideWeights[side] += other.sideWeights[side]
+      }
+    }
+  }
+
+  private data class RingEvaluation(
+    val winnerColor: Color,
+    val share: Float,
+    val coherence: Float,
+    val strongSides: Int,
+    val dominanceMargin: Float,
+    val confidence: Float,
+  )
+
+  /**
+   * Estimates the cover's true background ("ground") color exclusively from perimeter rings
+   * without saturation boosting, resisting vivid titles, central illustrations, and thin borders.
+   * Split, busy, or multi-quadrant covers intentionally receive low [GroundEstimate.confidence].
+   */
+  private fun estimateCoverGround(
+    activeSamples: List<SamplePoint>,
+    rows: Int,
+    cols: Int,
+    fallbackColor: Color,
+  ): GroundEstimate {
+    if (activeSamples.isEmpty()) return GroundEstimate(fallbackColor, 0f)
+
+    fun ringOf(s: SamplePoint): Int {
+      val rowDist = min(s.row, (rows - 1) - s.row)
+      val colDist = min(s.col, (cols - 1) - s.col)
+      return min(rowDist, colDist)
+    }
+
+    val ring0Samples = activeSamples.filter { ringOf(it) == 0 }
+    val ring1Samples = activeSamples.filter { ringOf(it) == 1 }
+    val perimeterSamples = activeSamples.filter { ringOf(it) <= 1 }
+
+    val evalPerim =
+      evaluateGroundRing(
+        samples = perimeterSamples,
+        rows = rows,
+        cols = cols,
+        ringWeight = { s -> if (ringOf(s) == 0) 1.0f else 0.78f },
+      ) ?: return GroundEstimate(fallbackColor, 0f)
+
+    // Detect thin decorative borders: outer ring differs sharply from a highly coherent inner frame.
+    if (ring0Samples.size >= 8 && ring1Samples.size >= 8) {
+      val eval0 = evaluateGroundRing(ring0Samples, rows, cols) { 1.0f }
+      val eval1 = evaluateGroundRing(ring1Samples, rows, cols) { 1.0f }
+      if (eval0 != null && eval1 != null) {
+        val frameGap = perceptualDistance(eval0.winnerColor, eval1.winnerColor)
+        if (frameGap > 0.22f && eval1.share >= 0.65f && eval1.strongSides >= 3) {
+          return GroundEstimate(
+            color = eval1.winnerColor,
+            confidence = (eval1.confidence * 0.85f).coerceIn(0f, 1f),
+          )
+        }
+      }
+    }
+
+    return GroundEstimate(
+      color = evalPerim.winnerColor,
+      confidence = evalPerim.confidence.coerceIn(0f, 1f),
+    )
+  }
+
+  private fun evaluateGroundRing(
+    samples: List<SamplePoint>,
+    rows: Int,
+    cols: Int,
+    ringWeight: (SamplePoint) -> Float,
+  ): RingEvaluation? {
+    if (samples.isEmpty()) return null
+
+    val buckets = HashMap<Int, GroundCluster>(24)
+    val sideTotals = FloatArray(4)
+    var totalWeight = 0f
+
+    for (s in samples) {
+      val w = ringWeight(s)
+      if (w <= 0f) continue
+      val key =
+        if (s.sat < 0.085f) {
+          (s.lum * 6f).toInt().coerceIn(0, 5)
+        } else {
+          val hIdx = (s.hueDeg / 24f).toInt().coerceIn(0, 14)
+          val lIdx =
+            when {
+              s.lum < 0.25f -> 0
+              s.lum < 0.50f -> 1
+              s.lum < 0.75f -> 2
+              else -> 3
+            }
+          100 + hIdx * 4 + lIdx
+        }
+
+      var sideMask = 0
+      if (s.row <= 1) sideMask = sideMask or 1
+      if (s.row >= rows - 2) sideMask = sideMask or 2
+      if (s.col <= 1) sideMask = sideMask or 4
+      if (s.col >= cols - 2) sideMask = sideMask or 8
+      if (sideMask == 0) sideMask = 15
+
+      for (side in 0 until 4) {
+        if ((sideMask and (1 shl side)) != 0) sideTotals[side] += w
+      }
+      totalWeight += w
+      buckets.getOrPut(key) { GroundCluster() }.add(s.r, s.g, s.b, w, sideMask)
+    }
+
+    if (buckets.isEmpty() || totalWeight <= 1e-4f) return null
+
+    // Merge perceptually close adjacent buckets to absorb smooth gradients and paper grain.
+    val ordered = buckets.values.sortedByDescending { it.weightSum }
+    val merged = ArrayList<GroundCluster>(ordered.size)
+    for (cluster in ordered) {
+      val cColor = cluster.averageColor()
+      val host = merged.firstOrNull { perceptualDistance(it.averageColor(), cColor) <= 0.10f }
+      if (host != null) {
+        host.mergeFrom(cluster)
+      } else {
+        merged.add(cluster)
+      }
+    }
+    merged.sortByDescending { it.weightSum }
+
+    val winner = merged.first()
+    val winnerColor = winner.averageColor()
+    val share = (winner.weightSum / totalWeight).coerceIn(0f, 1f)
+
+    // Runner-up must be genuinely distinct from the winning ground color.
+    val runnerUp =
+      merged.drop(1).firstOrNull { perceptualDistance(it.averageColor(), winnerColor) > 0.14f }
+    val runnerUpShare = ((runnerUp?.weightSum ?: 0f) / totalWeight).coerceIn(0f, 1f)
+    val dominanceMargin = (share - runnerUpShare).coerceIn(0f, 1f)
+
+    var strongSides = 0
+    for (side in 0 until 4) {
+      val denom = sideTotals[side]
+      if (denom > 1e-4f && (winner.sideWeights[side] / denom) >= 0.18f) {
+        strongSides++
+      }
+    }
+
+    // Intra-cluster coherence: measures how tightly perimeter samples agree with winner.
+    var distSum = 0f
+    var closeWeight = 0f
+    for (s in samples) {
+      val w = ringWeight(s)
+      val d = perceptualDistance(Color(s.r, s.g, s.b, 1f), winnerColor)
+      if (d <= 0.16f) {
+        distSum += d * w
+        closeWeight += w
+      }
+    }
+    val meanClusterDist = if (closeWeight > 1e-4f) distSum / closeWeight else 0.16f
+    val coherence = (1f - (meanClusterDist / 0.16f)).coerceIn(0f, 1f)
+
+    val shareScore = ((share - 0.25f) / 0.55f).coerceIn(0f, 1f)
+    val sideCoverageScore = (strongSides / 4f).coerceIn(0f, 1f)
+    val dominanceScore = ((dominanceMargin - 0.08f) / 0.52f).coerceIn(0f, 1f)
+    var confidence =
+      (shareScore * 0.36f +
+        coherence * 0.20f +
+        sideCoverageScore * 0.24f +
+        dominanceScore * 0.20f)
+        .coerceIn(0f, 1f)
+
+    // Strict ambiguity caps for split, multi-quadrant, or single-edge-only covers.
+    if (share < 0.32f) confidence = min(confidence, 0.22f)
+    if (strongSides <= 1) confidence = min(confidence, 0.28f)
+    if (dominanceMargin < 0.14f) confidence = min(confidence, 0.24f)
+    if (strongSides == 2 && dominanceMargin < 0.25f) confidence = min(confidence, 0.25f)
+
+    return RingEvaluation(
+      winnerColor = winnerColor,
+      share = share,
+      coherence = coherence,
+      strongSides = strongSides,
+      dominanceMargin = dominanceMargin,
+      confidence = confidence,
     )
   }
 

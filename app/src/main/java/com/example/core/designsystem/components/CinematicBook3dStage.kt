@@ -2,6 +2,8 @@ package com.example.core.designsystem.components
 
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -158,8 +160,12 @@ fun CinematicBook3dStage(
     }
   val painter = imageRequest?.let { rememberAsyncImagePainter(model = it) }
   val painterState = painter?.state
+  val painterMatchesActiveRequest =
+    painterState is AsyncImagePainter.State.Success &&
+      imageRequest != null &&
+      painterState.result.request.data == imageRequest.data
   val isInvalidRemotePlaceholder =
-    if (painterState is AsyncImagePainter.State.Success && activeUri?.startsWith("http") == true) {
+    if (painterMatchesActiveRequest && activeUri?.startsWith("http") == true) {
       val drawable = painterState.result.drawable
       val w = drawable.intrinsicWidth
       val h = drawable.intrinsicHeight
@@ -168,8 +174,8 @@ fun CinematicBook3dStage(
       false
     }
 
-  LaunchedEffect(activeUri, painterState, isInvalidRemotePlaceholder) {
-    if (activeUri != null && painterState is AsyncImagePainter.State.Success && !isInvalidRemotePlaceholder) {
+  LaunchedEffect(activeUri, painterState, painterMatchesActiveRequest, isInvalidRemotePlaceholder) {
+    if (activeUri != null && painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
       painterState.result.memoryCacheKey?.let { key ->
         StageRecentCoverKeys.put(activeUri, key)
       }
@@ -181,14 +187,16 @@ fun CinematicBook3dStage(
   }
 
   val loadedDrawable: Drawable? =
-    if (painterState is AsyncImagePainter.State.Success && !isInvalidRemotePlaceholder) {
+    if (painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
       painterState.result.drawable
     } else {
       null
     }
   val isPhotoLoading =
     activeUri != null &&
-      (painterState is AsyncImagePainter.State.Empty || painterState is AsyncImagePainter.State.Loading)
+      (painterState is AsyncImagePainter.State.Empty ||
+        painterState is AsyncImagePainter.State.Loading ||
+        (painterState is AsyncImagePainter.State.Success && !painterMatchesActiveRequest))
   val showTypographicFront = activeUri == null || (!isPhotoLoading && loadedDrawable == null)
 
   val typographicAnalysis =
@@ -200,13 +208,14 @@ fun CinematicBook3dStage(
       )
     }
 
+  var hasResolvedPhotoAnalysis by remember(activeUri) { mutableStateOf(false) }
   var resolvedAnalysis by remember(activeUri, typographicAnalysis) {
     mutableStateOf(typographicAnalysis)
   }
   LaunchedEffect(activeUri, loadedDrawable, typographicAnalysis) {
-    resolvedAnalysis =
-      if (loadedDrawable != null && activeUri != null) {
-        val signature = BookCoverAnalyzer.signatureForDrawable(loadedDrawable)
+    if (loadedDrawable != null && activeUri != null) {
+      val signature = BookCoverAnalyzer.signatureForDrawable(loadedDrawable)
+      val photoAnalysis =
         BookCoverAnalyzer.getCached(activeUri, signature)
           ?: BookCoverAnalyzer.analyzeDrawableBounded(
             cacheKey = activeUri,
@@ -214,20 +223,53 @@ fun CinematicBook3dStage(
             prioritize = true,
             lazyStaggerMs = 0L,
           )
-          ?: typographicAnalysis
+      if (photoAnalysis != null) {
+        resolvedAnalysis = photoAnalysis
+        hasResolvedPhotoAnalysis = true
       } else {
-        typographicAnalysis
+        resolvedAnalysis = typographicAnalysis
+        hasResolvedPhotoAnalysis = false
       }
+    } else {
+      resolvedAnalysis = typographicAnalysis
+      hasResolvedPhotoAnalysis = false
+    }
   }
 
+  val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
   val materialPalette =
-    remember(resolvedAnalysis, coverPaletteEntry, themeTone, loadedDrawable) {
+    remember(resolvedAnalysis, coverPaletteEntry, themeTone, loadedDrawable, enableAdaptiveHeadband) {
       resolveBookStageMaterialPalette(
         analysis = resolvedAnalysis,
         coverPaletteEntry = coverPaletteEntry,
         themeTone = themeTone,
         hasPhotoFrontCover = loadedDrawable != null,
+        enableAdaptiveHeadband = enableAdaptiveHeadband,
       )
+    }
+  val animatedHeadbandAccent by animateColorAsState(
+    targetValue = materialPalette.headbandTerracottaColor,
+    animationSpec = tween(durationMillis = 220),
+    label = "headband_accent",
+  )
+  val animatedHeadbandCompanion by animateColorAsState(
+    targetValue = materialPalette.headbandOffWhiteColor,
+    animationSpec = tween(durationMillis = 220),
+    label = "headband_companion",
+  )
+  val renderMaterialPalette =
+    remember(materialPalette, animatedHeadbandAccent, animatedHeadbandCompanion) {
+      if (
+        animatedHeadbandAccent == materialPalette.headbandTerracottaColor &&
+          animatedHeadbandCompanion == materialPalette.headbandOffWhiteColor
+      ) {
+        materialPalette
+      } else {
+        materialPalette.copy(
+          headbandTerracottaColor = animatedHeadbandAccent,
+          headbandOffWhiteColor = animatedHeadbandCompanion,
+        )
+      }
     }
 
   val coverAspectRatio =
@@ -716,7 +758,7 @@ fun CinematicBook3dStage(
     ) {
       renderCinematicBookStage(
         projection = projection,
-        material = materialPalette,
+        material = renderMaterialPalette,
         coverW = coverW,
         coverH = coverH,
         spineRadiusPx = spineRadiusPx,

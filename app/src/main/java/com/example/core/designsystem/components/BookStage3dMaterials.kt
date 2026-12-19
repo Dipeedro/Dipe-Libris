@@ -78,6 +78,7 @@ internal fun resolveBookStageMaterialPalette(
   themeTone: BookStageThemeTone,
   edgePaletteOverride: BookCoverEdgePalette? = null,
   hasPhotoFrontCover: Boolean = false,
+  enableAdaptiveHeadband: Boolean = true,
 ): BookStageMaterialPalette {
   val isDarkTheme = themeTone == BookStageThemeTone.INK
   val backPalette = resolveBackArtworkRenderPalette(analysis = analysis, isDarkTheme = isDarkTheme)
@@ -208,12 +209,15 @@ internal fun resolveBookStageMaterialPalette(
         )
     }
 
-  val (headbandTerra, headbandCream) =
-    when (themeTone) {
-      BookStageThemeTone.PAPER -> Color(0xFFA9533E) to Color(0xFFEDE4D4)
-      BookStageThemeTone.SEPIA -> Color(0xFF9F4D37) to Color(0xFFE4D5BA)
-      BookStageThemeTone.INK -> Color(0xFF944836) to Color(0xFFD0C5B2)
-    }
+  val headbandResolution =
+    BookStage3dHeadbandPalette.resolve(
+      groundColor = analysis.groundColor,
+      groundConfidence = analysis.groundConfidence,
+      themeTone = themeTone,
+      enableAdaptive = enableAdaptiveHeadband,
+    )
+  val headbandTerra = headbandResolution.accentColor
+  val headbandCream = headbandResolution.companionColor
 
   return BookStageMaterialPalette(
     themeTone = themeTone,
