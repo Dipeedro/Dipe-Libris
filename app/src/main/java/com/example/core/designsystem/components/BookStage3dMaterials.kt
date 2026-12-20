@@ -13,7 +13,13 @@ import androidx.compose.ui.graphics.toArgb
 import com.example.core.designsystem.DipeCoverPaletteEntry
 import com.example.core.designsystem.InkColorScheme
 import com.example.core.designsystem.SepiaColorScheme
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Reading theme tone supported by Libris without adding new global design tokens.
@@ -31,6 +37,18 @@ internal fun resolveBookStageThemeTone(colorScheme: ColorScheme): BookStageTheme
     colorScheme.background == SepiaColorScheme.background -> BookStageThemeTone.SEPIA
     else -> BookStageThemeTone.PAPER
   }
+
+/**
+ * Physical surface finish profile differentiating heavy bookcloth, matte printed covers,
+ * and uncoated editorial back-cover paper without altering global theme tokens or cover colors.
+ */
+@Immutable
+internal data class BookStageSurfaceFinish(
+  val sheenScale: Float,
+  val microTextureAlpha: Int,
+  val grazingReliefGain: Float,
+  val grazingWeaveLiftAlpha: Int,
+)
 
 /**
  * Cohesive physical materials derived from the cover identity, [BookCoverVisualAnalysis],
@@ -65,6 +83,9 @@ internal data class BookStageMaterialPalette(
   val rimHighlightAlpha: Float,
   val headbandTerracottaColor: Color,
   val headbandOffWhiteColor: Color,
+  val typographicClothFinish: BookStageSurfaceFinish,
+  val photoMatteFinish: BookStageSurfaceFinish,
+  val backPaperFinish: BookStageSurfaceFinish,
   val backRenderPalette: BackArtworkRenderPalette,
 )
 
@@ -219,6 +240,28 @@ internal fun resolveBookStageMaterialPalette(
   val headbandTerra = headbandResolution.accentColor
   val headbandCream = headbandResolution.companionColor
 
+  val typographicClothFinish =
+    BookStageSurfaceFinish(
+      sheenScale = if (isDarkTheme) 0.20f else 0.25f,
+      microTextureAlpha = if (isDarkTheme) 210 else 228,
+      grazingReliefGain = 0.42f,
+      grazingWeaveLiftAlpha = if (isDarkTheme) 11 else 14,
+    )
+  val photoMatteFinish =
+    BookStageSurfaceFinish(
+      sheenScale = if (isDarkTheme) 0.26f else 0.34f,
+      microTextureAlpha = 155,
+      grazingReliefGain = 0f,
+      grazingWeaveLiftAlpha = 0,
+    )
+  val backPaperFinish =
+    BookStageSurfaceFinish(
+      sheenScale = if (isDarkTheme) 0.12f else 0.15f,
+      microTextureAlpha = if (isDarkTheme) 195 else 218,
+      grazingReliefGain = 0f,
+      grazingWeaveLiftAlpha = 0,
+    )
+
   return BookStageMaterialPalette(
     themeTone = themeTone,
     isDarkBackSurface = isDarkBack,
@@ -248,6 +291,9 @@ internal fun resolveBookStageMaterialPalette(
     rimHighlightAlpha = if (isDarkTheme) 0.20f else 0f,
     headbandTerracottaColor = headbandTerra,
     headbandOffWhiteColor = headbandCream,
+    typographicClothFinish = typographicClothFinish,
+    photoMatteFinish = photoMatteFinish,
+    backPaperFinish = backPaperFinish,
     backRenderPalette = backPalette,
   )
 }
@@ -268,42 +314,300 @@ private data class ShadowToneTuple(
 
 /**
  * Provides cached lightweight tileable grain shaders (`Shader` + `Paint`-friendly bitmaps)
- * generated once per process for hardcover cloth weave and page-block fiber texture.
+ * generated once per process with physically distinct microstructures:
+ * - [clothWeaveShader]: heavy organic linen/bookcloth (warp/weft slubbed fibers, zero-mean).
+ * - [mattePhotoMicroShader]: ultra-discreet isotropic matte finish (zero cloth grid, zero washout).
+ * - [editorialPaperBackShader]: fine uncoated cotton paper with short random non-orthogonal fibers.
+ * - [pageFiberShader]: micro paper-block edge grain.
  */
 internal object StageSurfaceTextureProvider {
-  private val clothWeaveShader: BitmapShader? by lazy {
-    runCatching {
-      val size = 96
-      val pixels = IntArray(size * size)
-      fun hash2d(px: Int, py: Int, seed: Int): Int {
-        var h = (px * 0x27D4EB2D) xor (py * 0x165667B1) xor seed
-        h = h xor (h ushr 15)
-        h *= 0x85EBCA6B.toInt()
-        return h xor (h ushr 13)
+  internal const val CLOTH_TILE_SIZE = 192
+  internal const val MATTE_PHOTO_TILE_SIZE = 128
+  internal const val EDITORIAL_PAPER_TILE_SIZE = 160
+
+  private fun hash2d(px: Int, py: Int, seed: Int): Int {
+    var h = (px * 0x27D4EB2D) xor (py * 0x165667B1) xor seed
+    h = h xor (h ushr 15)
+    h *= 0x85EBCA6B.toInt()
+    h = h xor (h ushr 13)
+    return h
+  }
+
+  private fun hashUnitSigned(px: Int, py: Int, seed: Int): Float =
+    (((hash2d(px, py, seed) ushr 8) and 0xFFFF) / 32767.5f) - 1f
+
+  private fun wrapCoord(v: Float, period: Int): Float {
+    val m = v % period.toFloat()
+    return if (m < 0f) m + period.toFloat() else m
+  }
+
+  private fun periodicValueNoise1d(pos: Float, nodeCount: Int, lineIdx: Int, seed: Int): Float {
+    val scaled = wrapCoord(pos, nodeCount)
+    val i0 = floor(scaled).toInt() % nodeCount
+    val i1 = (i0 + 1) % nodeCount
+    val t = scaled - floor(scaled)
+    val smoothT = t * t * (3f - 2f * t)
+    val v0 = hashUnitSigned(lineIdx, i0, seed)
+    val v1 = hashUnitSigned(lineIdx, i1, seed)
+    return v0 + (v1 - v0) * smoothT
+  }
+
+  /**
+   * Generates a tile-seamless 192x192 heavy organic linen/bookcloth relief texture.
+   * Mean luminance delta is explicitly centered at zero so base cover hues are never muddied or bleached.
+   */
+  internal fun generateClothWeavePixels(size: Int = CLOTH_TILE_SIZE): IntArray {
+    val threadPitch = 3f
+    val threadCount = (size / threadPitch).roundToInt().coerceAtLeast(8)
+    val slubNodes = 24
+    val twoPiOverSize = (2.0 * PI) / size.toDouble()
+    val raw = FloatArray(size * size)
+
+    var sumPos = 0.0
+    var sumNeg = 0.0
+    for (y in 0 until size) {
+      val yf = y.toFloat()
+      val yAngle2 = (y * 2) * twoPiOverSize
+      val yAngle5 = (y * 5) * twoPiOverSize
+      val macroY = sin(y * twoPiOverSize).toFloat()
+      for (x in 0 until size) {
+        val xf = x.toFloat()
+        val xAngle2 = (x * 2) * twoPiOverSize
+        val xAngle5 = (x * 5) * twoPiOverSize
+        val macroX = cos(x * twoPiOverSize).toFloat()
+
+        // First locate approximate thread index to apply gentle per-thread organic drift (no rigid CAD grid)
+        val roughCol = ((x / threadPitch).toInt()) % threadCount
+        val roughRow = ((y / threadPitch).toInt()) % threadCount
+        val warpPhase = hashUnitSigned(roughCol, 11, 0x31A7) * PI.toFloat()
+        val weftPhase = hashUnitSigned(roughRow, 29, 0x7B53) * PI.toFloat()
+        val warpDrift =
+          0.22f * sin(yAngle2.toFloat() + warpPhase) +
+            0.12f * cos(yAngle5.toFloat() + warpPhase * 0.7f)
+        val weftDrift =
+          0.22f * sin(xAngle2.toFloat() + weftPhase) +
+            0.12f * cos(xAngle5.toFloat() + weftPhase * 0.7f)
+
+        val uWrapped = wrapCoord(xf + warpDrift, size) / threadPitch
+        val vWrapped = wrapCoord(yf + weftDrift, size) / threadPitch
+        val colIdx = floor(uWrapped).toInt() % threadCount
+        val rowIdx = floor(vWrapped).toInt() % threadCount
+        val colFrac = uWrapped - floor(uWrapped)
+        val rowFrac = vWrapped - floor(vWrapped)
+
+        // Occasional subtle thread thickness/slub modulation along natural flax yarn
+        val warpSlub = periodicValueNoise1d((yf / size.toFloat()) * slubNodes, slubNodes, colIdx, 0x1357)
+        val weftSlub = periodicValueNoise1d((xf / size.toFloat()) * slubNodes, slubNodes, rowIdx, 0x2468)
+        val warpBaseGain = 0.90f + 0.14f * hashUnitSigned(colIdx, 3, 0x4C19)
+        val weftBaseGain = 0.90f + 0.14f * hashUnitSigned(rowIdx, 7, 0x6D2B)
+
+        val isWarpOnTop = ((colIdx + rowIdx) and 1) == 0
+        val across = if (isWarpOnTop) colFrac else rowFrac
+        val along = if (isWarpOnTop) rowFrac else colFrac
+        val slub = if (isWarpOnTop) warpSlub else weftSlub
+        val threadGain = if (isWarpOnTop) warpBaseGain else weftBaseGain
+        val twistPhase = hashUnitSigned(colIdx, rowIdx, 0x55AA) * 0.8f
+
+        // Rounded woven crown + crevice valley between threads + gentle under-over tuck
+        val edgeProfile = sin(across * PI.toFloat()).coerceIn(0f, 1f).pow(0.72f)
+        val tuckProfile = 0.74f + 0.26f * sin(along * PI.toFloat()).coerceIn(0f, 1f)
+        val spunTwist = 0.90f + 0.10f * sin(((along * 1.4f + across * 0.8f + twistPhase) * 2f * PI.toFloat()))
+        val microFiber = hashUnitSigned(x, y, 0x9E37) * 0.08f
+        val macroWave = (macroX * 0.55f + macroY * 0.45f) * 0.055f
+
+        val height = edgeProfile * tuckProfile * spunTwist * (threadGain + 0.16f * slub) + microFiber + macroWave
+        // Center relief around neutral yarn mid-height so valleys absorb light while crowns catch grazing light
+        val relief = ((height - 0.56f) * 2.05f).coerceIn(-1f, 1f)
+        raw[y * size + x] = relief
+        if (relief >= 0f) sumPos += relief else sumNeg -= relief
       }
+    }
+
+    // Enforce true zero-mean luminance balance weighted by highlight/shadow delta so cloth
+    // adds tactile relief without darkening or bleaching base cover colors.
+    val lumPosDelta = 0.2126 * 248 + 0.7152 * 243 + 0.0722 * 234 - 128.0
+    val lumNegDelta = 128.0 - (0.2126 * 22 + 0.7152 * 19 + 0.0722 * 16)
+    val negWeight = 23.0f
+    val posGain =
+      if (sumPos > 1e-3) {
+        ((sumNeg * negWeight * lumNegDelta) / (sumPos * lumPosDelta)).toFloat().coerceIn(14f, 26f)
+      } else {
+        negWeight
+      }
+    val pixels = IntArray(size * size)
+    for (i in raw.indices) {
+      val r = raw[i]
+      if (r >= 0f) {
+        val a = (r * posGain).roundToInt().coerceIn(0, 22)
+        pixels[i] = AndroidColor.argb(a, 248, 243, 234)
+      } else {
+        val a = (-r * negWeight).roundToInt().coerceIn(0, 24)
+        pixels[i] = AndroidColor.argb(a, 22, 19, 16)
+      }
+    }
+    return pixels
+  }
+
+  /**
+   * Generates a tile-seamless 128x128 isotropic ultra-discreet matte finish for photographic covers.
+   * Zero warp/weft grid, zero fibers, and minimal zero-mean variance to protect original image fidelity.
+   */
+  internal fun generateMattePhotoMicroPixels(size: Int = MATTE_PHOTO_TILE_SIZE): IntArray {
+    var field = FloatArray(size * size) { idx ->
+      hashUnitSigned(idx % size, idx / size, 0x2F6E)
+    }
+    var next = FloatArray(size * size)
+    val mask = size - 1
+    // Two wrapped 3x3 smoothing passes yield soft isotropic matte coating with zero pixel grit
+    repeat(2) {
       for (y in 0 until size) {
-        val rowBand = (y / 2)
-        val rowEdge = (y and 1)
+        val y0 = (y - 1) and mask
+        val y2 = (y + 1) and mask
         for (x in 0 until size) {
-          val colBand = (x / 2)
-          val colEdge = (x and 1)
-          // Organic woven slub variation: warp runs smoothly vertically across ~6-10px threads,
-          // weft runs horizontally across ~6-10px threads, avoiding 1px checkerboard diagonals.
-          val warpSlubSeed = hash2d(colBand, rowBand / 4, 0x1357)
-          val weftSlubSeed = hash2d(colBand / 4, rowBand, 0x2468)
-          val fineGrain = ((hash2d(x, y, 0x9E37) ushr 24) and 0x0F) - 7
-          val warpSignal = (((warpSlubSeed ushr 24) and 0x07) - 3) + (if (colEdge == 0) 2 else -2)
-          val weftSignal = (((weftSlubSeed ushr 24) and 0x07) - 3) + (if (rowEdge == 0) 2 else -2)
-          val isWarpOnTop = ((colBand + rowBand) and 1) == 0
-          val weaveSignal = if (isWarpOnTop) warpSignal else weftSignal
-          val combined = ((weaveSignal * 7 + fineGrain * 3) / 10)
-          val isLight = combined >= 0
-          val rgb = if (isLight) 246 else 28
-          val alpha = abs(combined).coerceIn(1, 7)
-          pixels[y * size + x] = AndroidColor.argb(alpha, rgb, rgb, rgb)
+          val x0 = (x - 1) and mask
+          val x2 = (x + 1) and mask
+          val avg =
+            (field[y0 * size + x0] + field[y0 * size + x] + field[y0 * size + x2] +
+              field[y * size + x0] + field[y * size + x] * 2f + field[y * size + x2] +
+              field[y2 * size + x0] + field[y2 * size + x] + field[y2 * size + x2]) / 10f
+          next[y * size + x] = avg
         }
       }
-      val bmp = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+      val tmp = field
+      field = next
+      next = tmp
+    }
+
+    var mean = 0.0
+    var maxAbs = 0.001f
+    for (v in field) mean += v
+    val meanF = (mean / field.size).toFloat()
+    for (i in field.indices) {
+      val c = field[i] - meanF
+      field[i] = c
+      if (abs(c) > maxAbs) maxAbs = abs(c)
+    }
+
+    val pixels = IntArray(size * size)
+    for (i in field.indices) {
+      val norm = (field[i] / maxAbs).coerceIn(-1f, 1f)
+      if (norm >= 0f) {
+        val a = (norm * 5.2f).roundToInt().coerceIn(0, 5)
+        pixels[i] = AndroidColor.argb(a, 250, 249, 246)
+      } else {
+        val a = (-norm * 5.2f).roundToInt().coerceIn(0, 5)
+        pixels[i] = AndroidColor.argb(a, 26, 24, 22)
+      }
+    }
+    return pixels
+  }
+
+  /**
+   * Generates a tile-seamless 160x160 fine uncoated editorial cotton paper texture with short
+   * randomly oriented fibers (explicitly non-woven and distinct from hardcover cloth).
+   */
+  internal fun generateEditorialPaperBackPixels(size: Int = EDITORIAL_PAPER_TILE_SIZE): IntArray {
+    val rawNoise = FloatArray(size * size) { idx ->
+      hashUnitSigned(idx % size, idx / size, 0x7A31)
+    }
+    val field = FloatArray(size * size)
+    // Gentle wrapped 3x3 smoothing produces uniform velvety paper tooth
+    for (y in 0 until size) {
+      val ym = (y - 1 + size) % size
+      val yp = (y + 1) % size
+      for (x in 0 until size) {
+        val xm = (x - 1 + size) % size
+        val xp = (x + 1) % size
+        val smooth =
+          (rawNoise[ym * size + xm] + rawNoise[ym * size + x] + rawNoise[ym * size + xp] +
+            rawNoise[y * size + xm] + rawNoise[y * size + x] * 2f + rawNoise[y * size + xp] +
+            rawNoise[yp * size + xm] + rawNoise[yp * size + x] + rawNoise[yp * size + xp]) / 10f
+        field[y * size + x] = smooth * 0.95f
+      }
+    }
+
+    // Add 136 short, curved, randomly oriented cotton/rag fibers wrapped toroidally
+    val fiberCount = 136
+    for (f in 0 until fiberCount) {
+      val cx = (hashUnitSigned(f, 1, 0x51C3) * 0.5f + 0.5f) * size
+      val cy = (hashUnitSigned(f, 2, 0x62D9) * 0.5f + 0.5f) * size
+      val angle = (hashUnitSigned(f, 3, 0x73E1) * 0.5f + 0.5f) * PI.toFloat()
+      val length = 5.5f + (hashUnitSigned(f, 4, 0x84F7) * 0.5f + 0.5f) * 6.5f
+      val bow = hashUnitSigned(f, 5, 0x95A5) * 0.85f
+      val sign = if ((f and 1) == 0) 1f else -1f
+      val strength = (0.36f + (hashUnitSigned(f, 6, 0xA6B7) * 0.5f + 0.5f) * 0.34f) * sign
+
+      val dirX = cos(angle)
+      val dirY = sin(angle)
+      val perpX = -dirY
+      val perpY = dirX
+      val steps = (length * 1.8f).roundToInt().coerceAtLeast(8)
+      for (s in 0..steps) {
+        val t = s.toFloat() / steps.toFloat()
+        val u = (t - 0.5f) * length
+        val curve = bow * sin(t * PI.toFloat())
+        val taper = sin(t * PI.toFloat()).coerceIn(0f, 1f)
+        val px = wrapCoord(cx + dirX * u + perpX * curve, size)
+        val py = wrapCoord(cy + dirY * u + perpY * curve, size)
+        val ix = floor(px).toInt() % size
+        val iy = floor(py).toInt() % size
+        val fx = px - floor(px)
+        val fy = py - floor(py)
+        val ix1 = (ix + 1) % size
+        val iy1 = (iy + 1) % size
+        val delta = strength * taper
+        field[iy * size + ix] += delta * (1f - fx) * (1f - fy)
+        field[iy * size + ix1] += delta * fx * (1f - fy)
+        field[iy1 * size + ix] += delta * (1f - fx) * fy
+        field[iy1 * size + ix1] += delta * fx * fy
+      }
+    }
+
+    var mean = 0.0
+    var maxAbs = 0.001f
+    for (v in field) mean += v
+    val meanF = (mean / field.size).toFloat()
+    for (i in field.indices) {
+      val c = field[i] - meanF
+      field[i] = c
+      if (abs(c) > maxAbs) maxAbs = abs(c)
+    }
+
+    val pixels = IntArray(size * size)
+    for (i in field.indices) {
+      val norm = (field[i] / maxAbs).coerceIn(-1f, 1f)
+      val shaped = if (norm >= 0f) norm.pow(0.88f) else -((-norm).pow(0.88f))
+      if (shaped >= 0f) {
+        val a = (shaped * 12.5f).roundToInt().coerceIn(0, 13)
+        pixels[i] = AndroidColor.argb(a, 252, 248, 238)
+      } else {
+        val a = (-shaped * 11.5f).roundToInt().coerceIn(0, 12)
+        pixels[i] = AndroidColor.argb(a, 124, 112, 98)
+      }
+    }
+    return pixels
+  }
+
+  private val clothWeaveShader: BitmapShader? by lazy {
+    runCatching {
+      val pixels = generateClothWeavePixels(CLOTH_TILE_SIZE)
+      val bmp = Bitmap.createBitmap(pixels, CLOTH_TILE_SIZE, CLOTH_TILE_SIZE, Bitmap.Config.ARGB_8888)
+      BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }.getOrNull()
+  }
+
+  private val mattePhotoMicroShader: BitmapShader? by lazy {
+    runCatching {
+      val pixels = generateMattePhotoMicroPixels(MATTE_PHOTO_TILE_SIZE)
+      val bmp = Bitmap.createBitmap(pixels, MATTE_PHOTO_TILE_SIZE, MATTE_PHOTO_TILE_SIZE, Bitmap.Config.ARGB_8888)
+      BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }.getOrNull()
+  }
+
+  private val editorialPaperBackShader: BitmapShader? by lazy {
+    runCatching {
+      val pixels = generateEditorialPaperBackPixels(EDITORIAL_PAPER_TILE_SIZE)
+      val bmp = Bitmap.createBitmap(pixels, EDITORIAL_PAPER_TILE_SIZE, EDITORIAL_PAPER_TILE_SIZE, Bitmap.Config.ARGB_8888)
       BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }.getOrNull()
   }
@@ -332,6 +636,10 @@ internal object StageSurfaceTextureProvider {
   }
 
   fun clothWeaveShader(): BitmapShader? = clothWeaveShader
+
+  fun mattePhotoMicroShader(): BitmapShader? = mattePhotoMicroShader
+
+  fun editorialPaperBackShader(): BitmapShader? = editorialPaperBackShader
 
   fun pageFiberShader(): BitmapShader? = pageFiberShader
 }

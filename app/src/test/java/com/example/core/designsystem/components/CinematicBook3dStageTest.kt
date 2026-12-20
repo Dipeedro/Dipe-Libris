@@ -2729,4 +2729,352 @@ class CinematicBook3dStageTest {
     val blueBot = sampleHeadbandAccentRgb(blueFile.absolutePath, AppThemeMode.PAPER, BookStage3dPose(90f, -18f))
     assertTrue("Blue tailband must also render warm ochre (R>B): r=${blueBot[0]} b=${blueBot[2]}", blueBot[0] > blueBot[2] + 0.06f)
   }
+
+  @Test
+  fun r27b1PhysicalMaterialDifferentiationAcrossCoversAndThemes() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+
+    // 1. Validate procedural textures are tile-seamless, zero-mean, and physically distinct.
+    fun analyzeTexture(pixels: IntArray, size: Int): Triple<Float, Int, Float> {
+      var signedLumSum = 0.0
+      var maxAlpha = 0
+      var edgeDiffSum = 0.0
+      for (y in 0 until size) {
+        val row = y * size
+        for (x in 0 until size) {
+          val argb = pixels[row + x]
+          val a = AndroidColor.alpha(argb)
+          if (a > maxAlpha) maxAlpha = a
+          val r = AndroidColor.red(argb)
+          val g = AndroidColor.green(argb)
+          val b = AndroidColor.blue(argb)
+          val lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+          // Signed contribution relative to mid-gray (128)
+          signedLumSum += (lum - 128.0) * (a / 255.0)
+        }
+        val left = pixels[row]
+        val right = pixels[row + size - 1]
+        val dl = (AndroidColor.alpha(left) * (AndroidColor.red(left) - 128)) / 255.0
+        val dr = (AndroidColor.alpha(right) * (AndroidColor.red(right) - 128)) / 255.0
+        edgeDiffSum += abs(dl - dr)
+      }
+      val meanSigned = (signedLumSum / pixels.size).toFloat()
+      val wrapEdgeDiff = (edgeDiffSum / size).toFloat()
+      return Triple(meanSigned, maxAlpha, wrapEdgeDiff)
+    }
+
+    val clothPixels = StageSurfaceTextureProvider.generateClothWeavePixels()
+    val mattePixels = StageSurfaceTextureProvider.generateMattePhotoMicroPixels()
+    val paperPixels = StageSurfaceTextureProvider.generateEditorialPaperBackPixels()
+
+    val (clothMean, clothMaxA, clothWrapDiff) = analyzeTexture(clothPixels, StageSurfaceTextureProvider.CLOTH_TILE_SIZE)
+    val (matteMean, matteMaxA, matteWrapDiff) = analyzeTexture(mattePixels, StageSurfaceTextureProvider.MATTE_PHOTO_TILE_SIZE)
+    val (paperMean, paperMaxA, paperWrapDiff) = analyzeTexture(paperPixels, StageSurfaceTextureProvider.EDITORIAL_PAPER_TILE_SIZE)
+
+    assertTrue("Cloth weave must stay near zero-mean luminance shift (got $clothMean)", abs(clothMean) < 1.2f)
+    assertTrue("Matte photo finish must stay near zero-mean (got $matteMean)", abs(matteMean) < 0.6f)
+    assertTrue("Editorial paper must stay near zero-mean (got $paperMean)", abs(paperMean) < 0.8f)
+
+    assertTrue("Cloth peak relief ($clothMaxA) must exceed editorial paper ($paperMaxA)", clothMaxA > paperMaxA)
+    assertTrue("Editorial paper ($paperMaxA) must exceed ultra-discreet matte photo ($matteMaxA)", paperMaxA > matteMaxA)
+    assertTrue("Matte photo peak alpha must stay ultra-discreet (<=5, got $matteMaxA)", matteMaxA <= 5)
+
+    assertTrue("Cloth tile wrap edge must stay continuous (got $clothWrapDiff)", clothWrapDiff < 6.5f)
+    assertTrue("Matte photo tile wrap edge must stay seamless (got $matteWrapDiff)", matteWrapDiff < 1.5f)
+    assertTrue("Editorial paper tile wrap edge must stay seamless (got $paperWrapDiff)", paperWrapDiff < 2.5f)
+
+    // Measure orthogonal woven periodicity (warp/weft 6px pitch vs 3px half-pitch shift) on cloth vs paper & matte
+    fun wovenContrastScore(pixels: IntArray, size: Int): Float {
+      var sameSum = 0.0
+      var halfSum = 0.0
+      var count = 0
+      fun signedVal(px: Int): Double {
+        val a = AndroidColor.alpha(px) / 255.0
+        return (AndroidColor.red(px) - 128.0) * a
+      }
+      for (y in 0 until size) {
+        val row = y * size
+        for (x in 0 until size) {
+          val v = signedVal(pixels[row + x])
+          sameSum += v * signedVal(pixels[row + ((x + 6) % size)])
+          halfSum += v * signedVal(pixels[row + ((x + 3) % size)])
+          count++
+        }
+      }
+      return ((sameSum - halfSum) / count.coerceAtLeast(1)).toFloat()
+    }
+
+    val clothWovenScore = wovenContrastScore(clothPixels, StageSurfaceTextureProvider.CLOTH_TILE_SIZE)
+    val paperWovenScore = wovenContrastScore(paperPixels, StageSurfaceTextureProvider.EDITORIAL_PAPER_TILE_SIZE)
+    val matteWovenScore = wovenContrastScore(mattePixels, StageSurfaceTextureProvider.MATTE_PHOTO_TILE_SIZE)
+    assertTrue(
+      "Cloth ($clothWovenScore) must carry strong woven thread signature unlike paper ($paperWovenScore) and matte ($matteWovenScore)",
+      clothWovenScore > 4f && clothWovenScore > abs(paperWovenScore) * 4f && clothWovenScore > abs(matteWovenScore) * 8f,
+    )
+
+    // 2. Validate distinct physical finish parameters across Paper, Sepia, and Ink.
+    val entry = DefaultCoverTokens.paletteFor("Memórias Póstumas", "Machado de Assis")
+    val analysis = BookCoverAnalyzer.analyzeTypographicCover(entry, "Memórias Póstumas", "Machado de Assis")
+    for (tone in listOf(BookStageThemeTone.PAPER, BookStageThemeTone.SEPIA, BookStageThemeTone.INK)) {
+      val mat = resolveBookStageMaterialPalette(analysis, entry, tone)
+      assertTrue(
+        "Photo matte sheenScale must restrain glossy glare on $tone (got ${mat.photoMatteFinish.sheenScale})",
+        mat.photoMatteFinish.sheenScale in 0.20f..0.38f,
+      )
+      assertTrue(
+        "Back uncoated paper must be more diffuse than matte photo and cloth on $tone",
+        mat.backPaperFinish.sheenScale < mat.typographicClothFinish.sheenScale &&
+          mat.typographicClothFinish.sheenScale < mat.photoMatteFinish.sheenScale,
+      )
+      assertTrue("Heavy cloth must enable grazing-light weave reveal on $tone", mat.typographicClothFinish.grazingReliefGain > 0.2f)
+      assertEquals("Photo matte must not use cloth grazing relief", 0f, mat.photoMatteFinish.grazingReliefGain, 1e-4f)
+      assertEquals("Back paper must not use cloth grazing relief", 0f, mat.backPaperFinish.grazingReliefGain, 1e-4f)
+    }
+
+    // 3. Render typographic cloth, solid matte photo, and editorial paper back cover at identical pose/scale
+    //    across all three themes (Paper, Sepia, Ink) and assert visual differentiation + color fidelity.
+    val solidPhotoFile = File(context.cacheDir, "r27b1_solid_matte_photo.png")
+    val solidRgb = AndroidColor.rgb(46, 98, 128) // Clean deep petrol/teal photo cover
+    val solidBmp = Bitmap.createBitmap(360, 540, Bitmap.Config.ARGB_8888)
+    solidBmp.eraseColor(solidRgb)
+    FileOutputStream(solidPhotoFile).use { out -> solidBmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+    solidBmp.recycle()
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 0f))
+    var activeUri by mutableStateOf<String?>(null)
+    var latestMetrics: BookStage3dMetrics? = null
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var coverWpx = 0f
+    var coverHpx = 0f
+    var stageWpx = 0f
+    var stageHpx = 0f
+
+    val stageSizeDp = 320.dp
+    val coverWidthDp = 188.dp
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      coverWpx = with(density) { coverWidthDp.toPx() }
+      coverHpx = coverWpx * 1.5f
+      stageWpx = with(density) { stageSizeDp.toPx() }
+      stageHpx = stageWpx
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier
+              .size(stageSizeDp)
+              .background(
+                when (activeTheme) {
+                  AppThemeMode.PAPER -> PaperColorScheme.background
+                  AppThemeMode.SEPIA -> SepiaColorScheme.background
+                  AppThemeMode.INK -> InkColorScheme.background
+                  AppThemeMode.SYSTEM -> PaperColorScheme.background
+                },
+              )
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Memórias Póstumas",
+            author = "Machado de Assis",
+            coverUri = activeUri,
+            totalPages = 320,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    val hostView = requireNotNull(hostViewRef)
+    fun regionStdDev(bmp: Bitmap, left: Int, top: Int, w: Int, h: Int): Float {
+      val l0 = left.coerceIn(0, bmp.width - 1)
+      val t0 = top.coerceIn(0, bmp.height - 1)
+      val r0 = (l0 + w).coerceIn(l0 + 1, bmp.width)
+      val b0 = (t0 + h).coerceIn(t0 + 1, bmp.height)
+      var sum = 0.0
+      var sumSq = 0.0
+      var n = 0
+      for (y in t0 until b0) {
+        for (x in l0 until r0) {
+          val lum = argbLuminance(bmp.getPixel(x, y)).toDouble()
+          sum += lum
+          sumSq += lum * lum
+          n++
+        }
+      }
+      val mean = sum / n.coerceAtLeast(1)
+      val variance = (sumSq / n.coerceAtLeast(1) - mean * mean).coerceAtLeast(0.0)
+      return kotlin.math.sqrt(variance).toFloat()
+    }
+
+    // Measures pixel-to-pixel high-frequency surface texture energy (robust to smooth background gradients)
+    fun highFreqRoughness(bmp: Bitmap, left: Int, top: Int, w: Int, h: Int): Float {
+      val l0 = left.coerceIn(0, bmp.width - 2)
+      val t0 = top.coerceIn(0, bmp.height - 2)
+      val r0 = (l0 + w).coerceIn(l0 + 1, bmp.width - 1)
+      val b0 = (t0 + h).coerceIn(t0 + 1, bmp.height - 1)
+      var diffSum = 0.0
+      var n = 0
+      for (y in t0 until b0) {
+        for (x in l0 until r0) {
+          val c = argbLuminance(bmp.getPixel(x, y))
+          val rx = argbLuminance(bmp.getPixel(x + 1, y))
+          val dy = argbLuminance(bmp.getPixel(x, y + 1))
+          diffSum += (abs(c - rx) + abs(c - dy)) * 0.5
+          n++
+        }
+      }
+      return (diffSum / n.coerceAtLeast(1)).toFloat()
+    }
+
+    fun meanRgb(bmp: Bitmap, left: Int, top: Int, w: Int, h: Int): FloatArray {
+      val l0 = left.coerceIn(0, bmp.width - 1)
+      val t0 = top.coerceIn(0, bmp.height - 1)
+      val r0 = (l0 + w).coerceIn(l0 + 1, bmp.width)
+      val b0 = (t0 + h).coerceIn(t0 + 1, bmp.height)
+      var rs = 0.0
+      var gs = 0.0
+      var bs = 0.0
+      var n = 0
+      for (y in t0 until b0) {
+        for (x in l0 until r0) {
+          val p = bmp.getPixel(x, y)
+          rs += AndroidColor.red(p)
+          gs += AndroidColor.green(p)
+          bs += AndroidColor.blue(p)
+          n++
+        }
+      }
+      val d = n.coerceAtLeast(1).toDouble()
+      return floatArrayOf((rs / d).toFloat(), (gs / d).toFloat(), (bs / d).toFloat())
+    }
+
+    val reportDir = File("build/reports/r27b1").apply { mkdirs() }
+    val themes = listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)
+    val sheetTileW = 320
+    val sheetTileH = 320
+    val sheet = Bitmap.createBitmap(sheetTileW * 4, sheetTileH * themes.size, Bitmap.Config.ARGB_8888)
+    val sheetCanvas = android.graphics.Canvas(sheet)
+    sheetCanvas.drawColor(AndroidColor.rgb(28, 28, 30))
+    val tileDst = android.graphics.Rect()
+    val copyPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+    try {
+      for ((rowIdx, theme) in themes.withIndex()) {
+        composeTestRule.runOnUiThread {
+          activeTheme = theme
+          activeUri = null
+          activePose = BookStage3dPose(0f, 0f)
+        }
+        composeTestRule.waitForIdle()
+        val cx = (stageWpx * 0.5f).roundToInt()
+        val cy = (stageHpx * 0.47f).roundToInt()
+        val patchLeft = cx - (coverWpx * 0.18f).roundToInt()
+        val patchTop = cy - (coverHpx * 0.06f).roundToInt()
+        val patchW = (coverWpx * 0.36f).roundToInt()
+        val patchH = (coverHpx * 0.16f).roundToInt()
+
+        val typoBmp = captureHostRegionBitmap(hostView, boxBounds)
+        val typoStd: Float
+        val typoRough: Float
+        try {
+          tileDst.set(0, rowIdx * sheetTileH, sheetTileW, (rowIdx + 1) * sheetTileH)
+          sheetCanvas.drawBitmap(typoBmp, null, tileDst, copyPaint)
+          typoStd = regionStdDev(typoBmp, patchLeft, patchTop, patchW, patchH)
+          typoRough = highFreqRoughness(typoBmp, patchLeft, patchTop, patchW, patchH)
+        } finally {
+          typoBmp.recycle()
+        }
+
+        // 3/4 grazing angle for heavy bookcloth
+        composeTestRule.runOnUiThread {
+          activePose = BookStage3dPose(34f, 10f)
+        }
+        composeTestRule.waitForIdle()
+        val typoAngledBmp = captureHostRegionBitmap(hostView, boxBounds)
+        try {
+          tileDst.set(sheetTileW, rowIdx * sheetTileH, sheetTileW * 2, (rowIdx + 1) * sheetTileH)
+          sheetCanvas.drawBitmap(typoAngledBmp, null, tileDst, copyPaint)
+        } finally {
+          typoAngledBmp.recycle()
+        }
+
+        // Now switch to matte photo cover at identical pose/scale/theme
+        composeTestRule.runOnUiThread {
+          activeUri = solidPhotoFile.absolutePath
+          activePose = BookStage3dPose(0f, 0f)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(400)
+        composeTestRule.waitForIdle()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (latestMetrics?.renderedPhotoFrontCover != true && System.currentTimeMillis() < deadline) {
+          composeTestRule.mainClock.advanceTimeBy(32)
+          composeTestRule.waitForIdle()
+          Thread.sleep(20)
+        }
+        composeTestRule.waitForIdle()
+        val photoBmp = captureHostRegionBitmap(hostView, boxBounds)
+        val photoStd: Float
+        val photoRough: Float
+        val photoMean: FloatArray
+        try {
+          tileDst.set(sheetTileW * 2, rowIdx * sheetTileH, sheetTileW * 3, (rowIdx + 1) * sheetTileH)
+          sheetCanvas.drawBitmap(photoBmp, null, tileDst, copyPaint)
+          photoStd = regionStdDev(photoBmp, patchLeft, patchTop, patchW, patchH)
+          photoRough = highFreqRoughness(photoBmp, patchLeft, patchTop, patchW, patchH)
+          photoMean = meanRgb(photoBmp, patchLeft, patchTop, patchW, patchH)
+        } finally {
+          photoBmp.recycle()
+        }
+
+        // Check back editorial paper cover at yaw = 180°
+        composeTestRule.runOnUiThread {
+          activePose = BookStage3dPose(180f, 0f)
+        }
+        composeTestRule.waitForIdle()
+        val backBmp = captureHostRegionBitmap(hostView, boxBounds)
+        val backRough: Float
+        val backStd: Float
+        try {
+          tileDst.set(sheetTileW * 3, rowIdx * sheetTileH, sheetTileW * 4, (rowIdx + 1) * sheetTileH)
+          sheetCanvas.drawBitmap(backBmp, null, tileDst, copyPaint)
+          backStd = regionStdDev(backBmp, patchLeft, patchTop, patchW, patchH)
+          backRough = highFreqRoughness(backBmp, patchLeft, patchTop, patchW, patchH)
+        } finally {
+          backBmp.recycle()
+        }
+
+        assertTrue(
+          "Heavy bookcloth ($typoStd / rough=$typoRough) must show clearly richer tactile variation than matte photo ($photoStd / rough=$photoRough) on $theme",
+          typoStd > photoStd * 1.8f && typoRough > photoRough * 2.0f,
+        )
+        assertTrue(
+          "Matte photo cover must remain calm and free of cloth texture (std=$photoStd, rough=$photoRough) on $theme",
+          photoStd < 0.012f && photoRough < 0.008f,
+        )
+        // Original photo color fidelity preserved cleanly without washout or plastic bleaching
+        assertTrue(
+          "Matte photo RGB must faithfully match source (46,98,128), got=${photoMean.contentToString()} on $theme",
+          abs(photoMean[0] - 46f) < 10f && abs(photoMean[1] - 98f) < 10f && abs(photoMean[2] - 128f) < 10f,
+        )
+        assertTrue(
+          "Back editorial paper must remain finer and smoother than woven cloth (backRough=$backRough, clothRough=$typoRough, backStd=$backStd) on $theme",
+          backRough < typoRough && backStd < 0.045f,
+        )
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b1_materials_sheet.png")).use { out ->
+        sheet.compress(Bitmap.CompressFormat.PNG, 100, out)
+      }
+      sheet.recycle()
+    }
+  }
 }
