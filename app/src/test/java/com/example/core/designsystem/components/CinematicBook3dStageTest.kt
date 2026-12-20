@@ -3277,5 +3277,229 @@ class CinematicBook3dStageTest {
     assertEquals(null, resVeryLong.authorLayout)
     assertNoTitleEllipsis(resVeryLong, veryLongTitle)
   }
+
+  @Test
+  fun r27b2ContinuousClothOnTypographicBackCover() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    installTestImageLoader(context)
+
+    // 1. Verify material profile hierarchy across all 3 themes
+    val entry = DefaultCoverTokens.paletteFor("Memórias Póstumas", "Machado de Assis")
+    val analysis = BookCoverAnalyzer.analyzeTypographicCover(entry, "Memórias Póstumas", "Machado de Assis")
+    for (tone in listOf(BookStageThemeTone.PAPER, BookStageThemeTone.SEPIA, BookStageThemeTone.INK)) {
+      val mat = resolveBookStageMaterialPalette(analysis, entry, tone)
+      assertTrue(
+        "Typographic back cloth microTextureAlpha must be slightly more discreet than front on $tone",
+        mat.typographicBackClothFinish.microTextureAlpha < mat.typographicClothFinish.microTextureAlpha &&
+          mat.typographicBackClothFinish.microTextureAlpha >= 160,
+      )
+      assertTrue(
+        "Typographic back cloth sheenScale must sit between editorial paper and front cloth on $tone",
+        mat.backPaperFinish.sheenScale < mat.typographicBackClothFinish.sheenScale &&
+          mat.typographicBackClothFinish.sheenScale < mat.typographicClothFinish.sheenScale,
+      )
+      assertTrue(
+        "Typographic back cloth must preserve grazing-light reveal on $tone",
+        mat.typographicBackClothFinish.grazingReliefGain > 0.2f &&
+          mat.typographicBackClothFinish.grazingWeaveLiftAlpha > 0,
+      )
+      assertEquals(
+        "Editorial back paper for photo books must remain free of cloth grazing relief on $tone",
+        0f,
+        mat.backPaperFinish.grazingReliefGain,
+        1e-4f,
+      )
+    }
+
+    // 2. Render 5-column comparison sheet across Paper, Sepia, and Ink:
+    //    Col 0: Typographic front (0°, 0°)
+    //    Col 1: Typographic 3/4 back + spine (218°, 8°)
+    //    Col 2: Typographic back (180°, 0°)
+    //    Col 3: Back <-> Spine transition close oblique (242°, 4°)
+    //    Col 4: Photo back cover (180°, 0°) confirming editorial paper (no cloth)
+    val solidPhotoFile = File(context.cacheDir, "r27b2_solid_photo.png")
+    val solidBmp = Bitmap.createBitmap(360, 540, Bitmap.Config.ARGB_8888)
+    solidBmp.eraseColor(AndroidColor.rgb(46, 98, 128))
+    FileOutputStream(solidPhotoFile).use { out -> solidBmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+    solidBmp.recycle()
+
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 0f))
+    var activeUri by mutableStateOf<String?>(null)
+    var latestMetrics: BookStage3dMetrics? = null
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var coverWpx = 0f
+    var coverHpx = 0f
+    var stageWpx = 0f
+    var stageHpx = 0f
+
+    val stageSizeDp = 320.dp
+    val coverWidthDp = 164.dp
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      hostViewRef = LocalView.current
+      coverWpx = with(density) { coverWidthDp.toPx() }
+      coverHpx = coverWpx * 1.5f
+      stageWpx = with(density) { stageSizeDp.toPx() }
+      stageHpx = stageWpx
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        Box(
+          modifier =
+            Modifier
+              .size(stageSizeDp)
+              .background(
+                when (activeTheme) {
+                  AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+                  AppThemeMode.SEPIA -> SepiaColorScheme.background
+                  AppThemeMode.INK -> InkColorScheme.background
+                },
+              )
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Memórias Póstumas",
+            author = "Machado de Assis",
+            coverUri = activeUri,
+            publisherText = "Garnier",
+            publicationYear = 1881,
+            totalPages = 380,
+            pose = activePose,
+            coverWidthDp = coverWidthDp,
+            modifier = Modifier.size(stageSizeDp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+
+    val hostView = requireNotNull(hostViewRef)
+
+    fun highFreqRoughness(bmp: Bitmap, left: Int, top: Int, w: Int, h: Int): Float {
+      val l0 = left.coerceIn(0, bmp.width - 2)
+      val t0 = top.coerceIn(0, bmp.height - 2)
+      val r0 = (l0 + w).coerceIn(l0 + 1, bmp.width - 1)
+      val b0 = (t0 + h).coerceIn(t0 + 1, bmp.height - 1)
+      var diffSum = 0.0
+      var count = 0
+      for (y in t0 until b0) {
+        for (x in l0 until r0) {
+          val c = argbLuminance(bmp.getPixel(x, y))
+          val rx = argbLuminance(bmp.getPixel(x + 1, y))
+          val dy = argbLuminance(bmp.getPixel(x, y + 1))
+          diffSum += (abs(c - rx) + abs(c - dy)) * 0.5
+          count++
+        }
+      }
+      return (diffSum / count.coerceAtLeast(1)).toFloat()
+    }
+
+    fun captureInto(
+      sheetCanvas: AndroidCanvas,
+      col: Int,
+      row: Int,
+      tileW: Int,
+      tileH: Int,
+      copyPaint: Paint,
+      tileDst: android.graphics.Rect,
+    ): Bitmap {
+      val bmp = captureHostRegionBitmap(hostView, boxBounds)
+      tileDst.set(col * tileW, row * tileH, (col + 1) * tileW, (row + 1) * tileH)
+      sheetCanvas.drawBitmap(bmp, null, tileDst, copyPaint)
+      return bmp
+    }
+
+    val reportDir = File("build/reports/r27b2").apply { mkdirs() }
+    val tileW = 280
+    val tileH = 280
+    val sheet = Bitmap.createBitmap(tileW * 5, tileH * 3, Bitmap.Config.ARGB_8888)
+    val sheetCanvas = AndroidCanvas(sheet)
+    val copyPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val tileDst = android.graphics.Rect()
+
+    // Uniform upper-right cloth/paper patch clear of top-left colophon text, center dot, and lower decorative arch
+    val centerX = (stageWpx * 0.5f).roundToInt()
+    val centerY = (stageHpx * 0.47f).roundToInt()
+    val patchLeft = centerX + (coverWpx * 0.04f).roundToInt()
+    val patchTop = centerY - (coverHpx * 0.30f).roundToInt()
+    val patchW = (coverWpx * 0.28f).roundToInt()
+    val patchH = (coverHpx * 0.16f).roundToInt()
+
+    try {
+      for ((rowIdx, theme) in listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK).withIndex()) {
+        // Col 0: Typographic front (0°, 0°)
+        composeTestRule.runOnUiThread {
+          activeTheme = theme
+          activeUri = null
+          activePose = BookStage3dPose(0f, 0f)
+        }
+        composeTestRule.waitForIdle()
+        val frontBmp = captureInto(sheetCanvas, 0, rowIdx, tileW, tileH, copyPaint, tileDst)
+        val frontRough = try { highFreqRoughness(frontBmp, patchLeft, patchTop, patchW, patchH) } finally { frontBmp.recycle() }
+
+        // Col 1: Typographic 3/4 back + curved spine (218°, 8°)
+        composeTestRule.runOnUiThread { activePose = BookStage3dPose(218f, 8f) }
+        composeTestRule.waitForIdle()
+        captureInto(sheetCanvas, 1, rowIdx, tileW, tileH, copyPaint, tileDst).recycle()
+
+        // Col 2: Typographic back (180°, 0°)
+        composeTestRule.runOnUiThread { activePose = BookStage3dPose(180f, 0f) }
+        composeTestRule.waitForIdle()
+        val typoBackBmp = captureInto(sheetCanvas, 2, rowIdx, tileW, tileH, copyPaint, tileDst)
+        val typoBackRough = try { highFreqRoughness(typoBackBmp, patchLeft, patchTop, patchW, patchH) } finally { typoBackBmp.recycle() }
+
+        // Col 3: Back <-> Spine transition (242°, 4°)
+        composeTestRule.runOnUiThread { activePose = BookStage3dPose(242f, 4f) }
+        composeTestRule.waitForIdle()
+        captureInto(sheetCanvas, 3, rowIdx, tileW, tileH, copyPaint, tileDst).recycle()
+
+        // Col 4: Photo book back (180°, 0°) -> editorial paper preserved
+        composeTestRule.runOnUiThread {
+          activeUri = solidPhotoFile.absolutePath
+          activePose = BookStage3dPose(180f, 0f)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(400)
+        composeTestRule.waitForIdle()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (latestMetrics?.renderedPhotoFrontCover != true && !latestMetrics?.visibleFaceRoles.orEmpty().contains(BookStageFaceRole.BACK_COVER) && System.currentTimeMillis() < deadline) {
+          composeTestRule.mainClock.advanceTimeBy(32)
+          composeTestRule.waitForIdle()
+          Thread.sleep(20)
+        }
+        // Wait briefly for Coil bitmap load while viewing back cover so isPhotoFront/isTypographicBook resolves
+        var waitMs = 0L
+        while (waitMs < 1500L) {
+          composeTestRule.mainClock.advanceTimeBy(32)
+          composeTestRule.waitForIdle()
+          Thread.sleep(20)
+          waitMs += 50L
+        }
+        val photoBackBmp = captureInto(sheetCanvas, 4, rowIdx, tileW, tileH, copyPaint, tileDst)
+        val photoBackRough = try { highFreqRoughness(photoBackBmp, patchLeft, patchTop, patchW, patchH) } finally { photoBackBmp.recycle() }
+
+        assertTrue(
+          "Typographic back cloth ($typoBackRough) must show richer woven relief than editorial paper photo back ($photoBackRough) on $theme",
+          typoBackRough > photoBackRough * 1.30f,
+        )
+        assertTrue(
+          "Typographic back cloth ($typoBackRough) must stay slightly more discreet than front cloth ($frontRough) on $theme",
+          typoBackRough < frontRough * 1.05f,
+        )
+        assertTrue(
+          "Editorial paper photo back must remain discreet on $theme (rough=$photoBackRough)",
+          photoBackRough < 0.012f,
+        )
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b2_back_cloth_sheet.png")).use { out ->
+        sheet.compress(Bitmap.CompressFormat.PNG, 100, out)
+      }
+      sheet.recycle()
+    }
+  }
 }
+
 

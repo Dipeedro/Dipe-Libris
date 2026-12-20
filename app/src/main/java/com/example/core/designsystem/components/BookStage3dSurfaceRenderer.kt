@@ -548,6 +548,8 @@ internal fun DrawScope.renderCinematicBookStage(
   val hasVisibleBackGroove =
     projection.grooveWidthPx > 0.5f && projection.backGrooveSegments.any { it.isVisible }
 
+  val isTypographicBook = loadedDrawable == null && !isPhotoLoading && frontLayouts != null
+
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
       BookStageFaceRole.BACK_COVER ->
@@ -560,6 +562,7 @@ internal fun DrawScope.renderCinematicBookStage(
           grooveClipWidthPx = if (hasVisibleBackGroove) projection.grooveWidthPx else 0f,
           material = material,
           backPrepared = backPrepared,
+          isTypographicBook = isTypographicBook,
           scratch = scratch,
         )
 
@@ -3279,6 +3282,7 @@ private fun DrawScope.renderFrenchGrooveBand(
 
   val isPhotoFront = isFront && loadedDrawable != null
   val isTypoFront = isFront && !isPhotoFront && !isPhotoLoading && frontLayouts != null
+  val isTypoBack = !isFront && loadedDrawable == null && !isPhotoLoading && frontLayouts != null
   val backPalette = material.backRenderPalette
 
   val spineHingeColor =
@@ -3448,19 +3452,36 @@ private fun DrawScope.renderFrenchGrooveBand(
       backPrepared.upperCushionBrush?.let {
         drawRect(brush = it, size = Size(coverW, coverH))
       }
-      if (applyTranslucentOverlays && backPrepared.compositionSpec.textureOpacity > 0.02f) {
-        StageSurfaceTextureProvider.editorialPaperBackShader()?.let { paperShader ->
-          val backFinish = material.backPaperFinish
-          val paperAlpha =
-            (backFinish.microTextureAlpha * (0.72f + 0.28f * backPrepared.compositionSpec.textureOpacity.coerceIn(0f, 1f)))
-              .roundToInt()
-              .coerceIn(130, 235)
-          scratch.shaderPaint.shader = paperShader
-          scratch.shaderPaint.colorFilter = null
-          scratch.shaderPaint.alpha = paperAlpha
-          native.drawRect(0f, 0f, coverW, coverH, scratch.shaderPaint)
-          scratch.shaderPaint.shader = null
-          scratch.shaderPaint.alpha = 255
+      if (applyTranslucentOverlays) {
+        if (isTypoBack) {
+          StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
+            val backClothAlpha =
+              typographicBackClothAlpha(
+                facingRatio = boardFace.facingRatio,
+                normal3d = flatBoardNormal,
+                finish = material.typographicBackClothFinish,
+              )
+            scratch.shaderPaint.shader = weave
+            scratch.shaderPaint.colorFilter = null
+            scratch.shaderPaint.alpha = backClothAlpha
+            native.drawRect(0f, 0f, coverW, coverH, scratch.shaderPaint)
+            scratch.shaderPaint.shader = null
+            scratch.shaderPaint.alpha = 255
+          }
+        } else if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
+          StageSurfaceTextureProvider.editorialPaperBackShader()?.let { paperShader ->
+            val backFinish = material.backPaperFinish
+            val paperAlpha =
+              (backFinish.microTextureAlpha * (0.72f + 0.28f * backPrepared.compositionSpec.textureOpacity.coerceIn(0f, 1f)))
+                .roundToInt()
+                .coerceIn(130, 235)
+            scratch.shaderPaint.shader = paperShader
+            scratch.shaderPaint.colorFilter = null
+            scratch.shaderPaint.alpha = paperAlpha
+            native.drawRect(0f, 0f, coverW, coverH, scratch.shaderPaint)
+            scratch.shaderPaint.shader = null
+            scratch.shaderPaint.alpha = 255
+          }
         }
       }
     }
@@ -3665,9 +3686,16 @@ private fun DrawScope.renderFrenchGrooveBand(
       native.restore()
     }
 
-    // Pass 1.5: Apply editorial paper texture (back cover) & cover grazing veil ONCE over unified groove contour
-    val backPaperShader = if (!isFront) StageSurfaceTextureProvider.editorialPaperBackShader() else null
-    val hasBackGrainOverlay = backPaperShader != null && backPrepared.compositionSpec.textureOpacity > 0.02f
+    // Pass 1.5: Apply woven cloth (typographic back) or editorial paper (photo back) ONCE over unified groove contour
+    val backSurfaceShader =
+      when {
+        isFront -> null
+        isTypoBack -> StageSurfaceTextureProvider.clothWeaveShader()
+        else -> StageSurfaceTextureProvider.editorialPaperBackShader()
+      }
+    val hasBackGrainOverlay =
+      backSurfaceShader != null &&
+        (isTypoBack || backPrepared.compositionSpec.textureOpacity > 0.02f)
     if (hasBackGrainOverlay) {
       val firstSeg = segments.first()
       val lastSeg = segments.last()
@@ -3692,17 +3720,25 @@ private fun DrawScope.renderFrenchGrooveBand(
         )
       ) {
         val coverX0 = coverW - lastSeg.localXEnd
-        val backFinish = material.backPaperFinish
-        val paperAlpha =
-          (backFinish.microTextureAlpha * (0.72f + 0.28f * backPrepared.compositionSpec.textureOpacity.coerceIn(0f, 1f)))
-            .roundToInt()
-            .coerceIn(130, 235)
+        val backOverlayAlpha =
+          if (isTypoBack) {
+            typographicBackClothAlpha(
+              facingRatio = boardFace.facingRatio,
+              normal3d = flatBoardNormal,
+              finish = material.typographicBackClothFinish,
+            )
+          } else {
+            val backFinish = material.backPaperFinish
+            (backFinish.microTextureAlpha * (0.72f + 0.28f * backPrepared.compositionSpec.textureOpacity.coerceIn(0f, 1f)))
+              .roundToInt()
+              .coerceIn(130, 235)
+          }
         native.save()
         native.concat(scratch.grooveStripMatrix)
         native.translate(-coverX0, 0f)
-        scratch.shaderPaint.shader = backPaperShader
+        scratch.shaderPaint.shader = backSurfaceShader
         scratch.shaderPaint.colorFilter = null
-        scratch.shaderPaint.alpha = paperAlpha
+        scratch.shaderPaint.alpha = backOverlayAlpha
         native.drawRect(0f, 0f, coverW, coverH, scratch.shaderPaint)
         scratch.shaderPaint.shader = null
         scratch.shaderPaint.alpha = 255
@@ -3827,6 +3863,12 @@ private fun clothReliefAlphaFactor(
   val lightFactor = BookStage3dLighting.directionalLuminance(normal3d).coerceIn(0.25f, 1f)
   return (0.86f + grazingWeight * finish.grazingReliefGain * (0.45f + 0.55f * lightFactor)).coerceIn(0.80f, 1.26f)
 }
+
+private fun typographicBackClothAlpha(
+  facingRatio: Float,
+  normal3d: StageVec3,
+  finish: BookStageSurfaceFinish,
+): Int = (finish.microTextureAlpha * clothReliefAlphaFactor(facingRatio, normal3d, finish)).roundToInt().coerceIn(0, 255)
 
 private fun populateCachedSurfaceSheenShader(
   specularColor: Color,
@@ -4167,6 +4209,7 @@ private fun DrawScope.renderBackCoverFace(
   grooveClipWidthPx: Float,
   material: BookStageMaterialPalette,
   backPrepared: StageBackCoverPreparedData,
+  isTypographicBook: Boolean,
   scratch: StageDrawScratch,
 ) {
 
@@ -4253,11 +4296,26 @@ private fun DrawScope.renderBackCoverFace(
       )
     }
 
-    // 3. Upper contrast cushion & uncoated fine cotton editorial paper texture (zero cloth weave)
+    // 3. Upper contrast cushion & continuous woven cloth (typographic) or fine cotton paper (photo back)
     backPrepared.upperCushionBrush?.let {
       drawRect(brush = it, size = Size(coverW, coverH))
     }
-    if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
+    if (isTypographicBook) {
+      StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
+        val backClothAlpha =
+          typographicBackClothAlpha(
+            facingRatio = face.facingRatio,
+            normal3d = face.normal3d,
+            finish = material.typographicBackClothFinish,
+          )
+        scratch.shaderPaint.shader = weave
+        scratch.shaderPaint.colorFilter = null
+        scratch.shaderPaint.alpha = backClothAlpha
+        native.drawRect(0f, 0f, coverW, coverH, scratch.shaderPaint)
+        scratch.shaderPaint.shader = null
+        scratch.shaderPaint.alpha = 255
+      }
+    } else if (backPrepared.compositionSpec.textureOpacity > 0.02f) {
       StageSurfaceTextureProvider.editorialPaperBackShader()?.let { paperShader ->
         val backFinish = material.backPaperFinish
         val paperAlpha =
@@ -4331,20 +4389,37 @@ private fun DrawScope.renderBackCoverFace(
       )
     }
 
-    // 6. Lighting response & hairline border (minimal diffuse uncoated paper reflection)
+    // 6. Lighting response & hairline border (discreet cloth grazing sheen for typographic, uncoated paper for photo)
     if (grazingShadeAlpha > 0.005f) {
       drawRect(color = Color(0xFF161310).copy(alpha = grazingShadeAlpha), size = Size(coverW, coverH))
     }
-    val paperSheen = (sheenAlpha * material.backPaperFinish.sheenScale).coerceIn(0f, 0.013f)
-    drawCachedSurfaceSheen(
-      native = native,
-      coverW = coverW,
-      coverH = coverH,
-      specularColor = material.satinSpecularColor,
-      sheenAlpha = paperSheen,
-      finishKind = 2,
-      scratch = scratch,
-    )
+    if (isTypographicBook) {
+      val clothFinish = material.typographicBackClothFinish
+      val grazingWeight = (1f - ((face.facingRatio - 0.18f) / 0.62f).coerceIn(0f, 1f))
+      val lightFactor = BookStage3dLighting.directionalLuminance(face.normal3d).coerceIn(0.25f, 1f)
+      val grazingLift = (clothFinish.grazingWeaveLiftAlpha / 255f) * grazingWeight * lightFactor * 0.30f
+      val backClothSheen = (sheenAlpha * clothFinish.sheenScale + grazingLift).coerceIn(0f, 0.024f)
+      drawCachedSurfaceSheen(
+        native = native,
+        coverW = coverW,
+        coverH = coverH,
+        specularColor = material.satinSpecularColor,
+        sheenAlpha = backClothSheen,
+        finishKind = 0,
+        scratch = scratch,
+      )
+    } else {
+      val paperSheen = (sheenAlpha * material.backPaperFinish.sheenScale).coerceIn(0f, 0.013f)
+      drawCachedSurfaceSheen(
+        native = native,
+        coverW = coverW,
+        coverH = coverH,
+        specularColor = material.satinSpecularColor,
+        sheenAlpha = paperSheen,
+        finishKind = 2,
+        scratch = scratch,
+      )
+    }
 
     val backFadeStartX = if (grooveClipWidthPx > 0.5f) coverW - grooveClipWidthPx else coverW
     val backFadeSpan = max(spineRadiusPx * 1.15f, 8.dp.toPx()).coerceAtMost(coverW * 0.28f)

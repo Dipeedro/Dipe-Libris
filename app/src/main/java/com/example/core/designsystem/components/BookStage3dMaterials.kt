@@ -84,6 +84,7 @@ internal data class BookStageMaterialPalette(
   val headbandTerracottaColor: Color,
   val headbandOffWhiteColor: Color,
   val typographicClothFinish: BookStageSurfaceFinish,
+  val typographicBackClothFinish: BookStageSurfaceFinish,
   val photoMatteFinish: BookStageSurfaceFinish,
   val backPaperFinish: BookStageSurfaceFinish,
   val backRenderPalette: BackArtworkRenderPalette,
@@ -247,6 +248,13 @@ internal fun resolveBookStageMaterialPalette(
       grazingReliefGain = 0.42f,
       grazingWeaveLiftAlpha = if (isDarkTheme) 11 else 14,
     )
+  val typographicBackClothFinish =
+    BookStageSurfaceFinish(
+      sheenScale = if (isDarkTheme) 0.17f else 0.21f,
+      microTextureAlpha = if (isDarkTheme) 168 else 182,
+      grazingReliefGain = 0.34f,
+      grazingWeaveLiftAlpha = if (isDarkTheme) 8 else 11,
+    )
   val photoMatteFinish =
     BookStageSurfaceFinish(
       sheenScale = if (isDarkTheme) 0.26f else 0.34f,
@@ -292,6 +300,7 @@ internal fun resolveBookStageMaterialPalette(
     headbandTerracottaColor = headbandTerra,
     headbandOffWhiteColor = headbandCream,
     typographicClothFinish = typographicClothFinish,
+    typographicBackClothFinish = typographicBackClothFinish,
     photoMatteFinish = photoMatteFinish,
     backPaperFinish = backPaperFinish,
     backRenderPalette = backPalette,
