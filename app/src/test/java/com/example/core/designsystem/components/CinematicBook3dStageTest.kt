@@ -32,6 +32,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil.Coil
@@ -39,7 +41,9 @@ import coil.ImageLoader
 import com.example.core.designsystem.DefaultCoverTokens
 import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.designsystem.DipeRadii
+import com.example.core.designsystem.DipeTypographyExtensions
 import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.PaperColorScheme
 import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.model.AppThemeMode
@@ -3104,4 +3108,174 @@ class CinematicBook3dStageTest {
       sheet.recycle()
     }
   }
+
+  @Test
+  fun spineTitlePriorityAndAuthorFallbackHierarchy() {
+    assertEquals("Machado de Assis", extractPrimarySpineAuthor("Machado de Assis, José de Alencar"))
+    assertEquals("Machado de Assis", extractPrimarySpineAuthor("Machado de Assis; José de Alencar"))
+    assertEquals("Clarice Lispector", extractPrimarySpineAuthor("Clarice Lispector e Guimarães Rosa"))
+    assertEquals("Neil Gaiman", extractPrimarySpineAuthor("Neil Gaiman & Terry Pratchett"))
+    assertEquals("Neil Gaiman", extractPrimarySpineAuthor("Neil Gaiman and Terry Pratchett"))
+    assertEquals("João Guimarães Rosa", extractPrimarySpineAuthor("João Guimarães Rosa"))
+    assertEquals("Eça de Queirós", extractPrimarySpineAuthor("Eça de Queirós"))
+    assertEquals("", extractPrimarySpineAuthor("   "))
+
+    var capturedTypography: DipeTypographyExtensions? = null
+    var capturedDensity: Density? = null
+    var capturedMeasurer: androidx.compose.ui.text.TextMeasurer? = null
+    var capturedSpineR = 0f
+
+    composeTestRule.setContent {
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+        capturedTypography = LocalDipeTypography.current
+        capturedDensity = LocalDensity.current
+        capturedMeasurer = rememberTextMeasurer()
+        capturedSpineR = with(LocalDensity.current) { DipeRadii.coverSpine.toPx() }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    val typography = requireNotNull(capturedTypography)
+    val density = requireNotNull(capturedDensity)
+    val measurer = requireNotNull(capturedMeasurer)
+    val coverH = with(density) { 234.dp.toPx() }
+    val thicknessPx = with(density) { 30.dp.toPx() }
+
+    fun assertNoTitleEllipsis(res: SpineTypographyResolution, expectedTitle: String) {
+      assertEquals(expectedTitle, res.titleText)
+      assertEquals(expectedTitle, res.titleLayout.layoutInput.text.text)
+      for (line in 0 until res.titleLayout.lineCount) {
+        assertFalse(
+          "Spine title line $line must never be ellipsized for '$expectedTitle'",
+          res.titleLayout.isLineEllipsized(line),
+        )
+      }
+    }
+
+    fun resolve(title: String, author: String, h: Float = coverH, t: Float = thicknessPx): SpineTypographyResolution =
+      resolveSpineTypography(
+        title = title,
+        author = author,
+        coverH = h,
+        thicknessPx = t,
+        spineRadiusPx = capturedSpineR,
+        typography = typography,
+        density = density,
+        textMeasurer = measurer,
+      )
+
+    fun spineAvailSpanPx(h: Float = coverH): Float {
+      val straightSpineH = (h - 2f * capturedSpineR).coerceAtLeast(1f)
+      val ruleYTop = kotlin.math.max(with(density) { 6.dp.toPx() }, straightSpineH * 0.055f)
+      val ruleClearance = kotlin.math.max(with(density) { 7.dp.toPx() }, straightSpineH * 0.045f)
+      return (straightSpineH - 2f * (ruleYTop + ruleClearance)).coerceAtLeast(24f)
+    }
+
+    // 1. Short title + two authors -> keep title + all authors integrally
+    val shortTitle = "O Sol"
+    val twoAuthors = "Ana Lima, Rui Costa"
+    val resShortTwo = resolve(shortTitle, twoAuthors)
+    assertEquals(SpineAuthorDisplayMode.ALL_AUTHORS, resShortTwo.authorDisplayMode)
+    assertEquals(twoAuthors, resShortTwo.authorText)
+    assertNotNull(resShortTwo.authorLayout)
+    assertNoTitleEllipsis(resShortTwo, shortTitle)
+    assertFalse(resShortTwo.authorLayout!!.didOverflowWidth)
+
+    // Measure baseline title font invariance against blank author
+    val resShortNoAuthor = resolve(shortTitle, "")
+    assertEquals(resShortNoAuthor.titleLayout.layoutInput.style.fontSize, resShortTwo.titleLayout.layoutInput.style.fontSize)
+    assertEquals(resShortNoAuthor.titleLayout.layoutInput.style.fontWeight, resShortTwo.titleLayout.layoutInput.style.fontWeight)
+    assertEquals(resShortNoAuthor.titleLayout.layoutInput.style.fontFamily, resShortTwo.titleLayout.layoutInput.style.fontFamily)
+    assertEquals(resShortNoAuthor.titleLayout.layoutInput.style.letterSpacing, resShortTwo.titleLayout.layoutInput.style.letterSpacing)
+
+    // 2. Long title + two authors -> drop secondary author, keep primary author only
+    val twoLongAuthors = "Machado de Assis, José de Alencar"
+    val singlePrimary = "Machado de Assis"
+    val mediumLongTitle = "O Alienista da Casa Verde"
+    val resLongTitlePrimaryOnly =
+      run {
+        // Pick a realistic cover height where title + primary author fits but title + both authors does not
+        var found: SpineTypographyResolution? = null
+        var candidateH = with(density) { 120.dp.toPx() }
+        val maxH = with(density) { 360.dp.toPx() }
+        while (candidateH <= maxH) {
+          val candidate = resolve(mediumLongTitle, twoLongAuthors, h = candidateH)
+          if (candidate.authorDisplayMode == SpineAuthorDisplayMode.PRIMARY_AUTHOR) {
+            found = candidate
+            break
+          }
+          candidateH += with(density) { 8.dp.toPx() }
+        }
+        requireNotNull(found) { "Expected a spine height where '$mediumLongTitle' keeps only primary author" }
+      }
+    assertEquals(SpineAuthorDisplayMode.PRIMARY_AUTHOR, resLongTitlePrimaryOnly.authorDisplayMode)
+    assertEquals(singlePrimary, resLongTitlePrimaryOnly.authorText)
+    assertNotNull(resLongTitlePrimaryOnly.authorLayout)
+    assertNoTitleEllipsis(resLongTitlePrimaryOnly, mediumLongTitle)
+    assertFalse(resLongTitlePrimaryOnly.titleLayout.didOverflowWidth)
+    assertFalse(resLongTitlePrimaryOnly.authorLayout!!.didOverflowWidth)
+
+    // 3. Long title + primary author (no room for both) -> drop author completely
+    val longTitle = "Memórias Póstumas de Brás Cubas"
+    val resLongWithPrimary =
+      run {
+        var found: SpineTypographyResolution? = null
+        var candidateH = with(density) { 120.dp.toPx() }
+        val maxH = with(density) { 360.dp.toPx() }
+        while (candidateH <= maxH) {
+          val candidate = resolve(longTitle, singlePrimary, h = candidateH)
+          if (candidate.authorDisplayMode == SpineAuthorDisplayMode.TITLE_ONLY &&
+            !candidate.titleLayout.didOverflowWidth &&
+            !candidate.titleLayout.hasVisualOverflow
+          ) {
+            found = candidate
+            break
+          }
+          candidateH += with(density) { 8.dp.toPx() }
+        }
+        requireNotNull(found) { "Expected a spine height where '$longTitle' fits only without author" }
+      }
+    assertEquals(SpineAuthorDisplayMode.TITLE_ONLY, resLongWithPrimary.authorDisplayMode)
+    assertEquals("", resLongWithPrimary.authorText)
+    assertEquals(null, resLongWithPrimary.authorLayout)
+    assertNoTitleEllipsis(resLongWithPrimary, longTitle)
+
+    // 4. Title that strictly fits ONLY without authorship (verified directly via measured gap)
+    val tightH = with(density) { 180.dp.toPx() }
+    val tightAvail = spineAvailSpanPx(tightH)
+    val tightPrimaryAuthor = "Carolina Maria de Jesus"
+    val resTightOnly =
+      run {
+        var candidate = "Dom Casmurro"
+        var found: Pair<Float, SpineTypographyResolution>? = null
+        val words = listOf("no", "Reino", "das", "Letras", "Antigas", "e", "Raras", "do", "Tempo", "Perdido")
+        for (w in words) {
+          val r = resolve(candidate, tightPrimaryAuthor, h = tightH, t = with(density) { 20.dp.toPx() })
+          if (r.authorDisplayMode == SpineAuthorDisplayMode.TITLE_ONLY &&
+            !r.titleLayout.didOverflowWidth &&
+            !r.titleLayout.hasVisualOverflow &&
+            r.titleLayout.size.width <= tightAvail
+          ) {
+            found = tightAvail to r
+            break
+          }
+          candidate = "$candidate $w"
+        }
+        requireNotNull(found) { "Expected a title that fits tight spine only without author" }
+      }
+    assertEquals(SpineAuthorDisplayMode.TITLE_ONLY, resTightOnly.second.authorDisplayMode)
+    assertEquals(null, resTightOnly.second.authorLayout)
+    assertNoTitleEllipsis(resTightOnly.second, resTightOnly.second.titleText)
+    assertTrue(resTightOnly.second.titleLayout.size.width <= resTightOnly.first)
+
+    // 5. Very long title -> author completely removed and title NEVER receives ellipsis
+    val veryLongTitle =
+      "A Extraordinária e Interminável Crônica das Terras Perdidas Além do Horizonte Dourado e dos Mares de Papel"
+    val resVeryLong = resolve(veryLongTitle, twoLongAuthors, h = with(density) { 220.dp.toPx() })
+    assertEquals(SpineAuthorDisplayMode.TITLE_ONLY, resVeryLong.authorDisplayMode)
+    assertEquals("", resVeryLong.authorText)
+    assertEquals(null, resVeryLong.authorLayout)
+    assertNoTitleEllipsis(resVeryLong, veryLongTitle)
+  }
 }
+
