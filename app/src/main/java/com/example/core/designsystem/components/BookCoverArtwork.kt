@@ -689,8 +689,6 @@ fun BookCoverArtwork(
                 endX = size.width,
               )
             val isTiny = compact || size.width < 92.dp.toPx()
-            val pageEdgeWidth = if (isTiny) 0f else 3.dp.toPx()
-            val pageEdgeLeft = size.width - pageEdgeWidth
             val primaryStroke = 1.dp.toPx()
             val secondaryStroke = 0.75.dp.toPx()
             val secondaryOffset = 2.5.dp.toPx()
@@ -700,7 +698,7 @@ fun BookCoverArtwork(
                 val rWidth = (if (isTiny) 5.dp else 8.dp).toPx()
                 val rHeight = (if (isTiny) 14.dp else 23.dp).toPx()
                 val rEnd = (if (isTiny) 6.dp else 13.dp).toPx()
-                val rRight = size.width - pageEdgeWidth - rEnd
+                val rRight = size.width - rEnd
                 val rLeft = rRight - rWidth
                 val rMid = (rLeft + rRight) * 0.5f
                 val notch = (if (isTiny) 2.5.dp else 3.5.dp).toPx()
@@ -719,20 +717,6 @@ fun BookCoverArtwork(
             onDrawBehind {
               drawRect(brush = spineGradient)
 
-              if (pageEdgeWidth > 0f) {
-                drawRect(
-                  color = coverTokens.pageEdgeLight,
-                  topLeft = Offset(pageEdgeLeft, 2.dp.toPx()),
-                  size = Size(pageEdgeWidth, (size.height - 4.dp.toPx()).coerceAtLeast(0f)),
-                )
-                drawLine(
-                  color = coverTokens.pageEdgeShadow,
-                  start = Offset(pageEdgeLeft, 1.dp.toPx()),
-                  end = Offset(pageEdgeLeft, size.height - 1.dp.toPx()),
-                  strokeWidth = secondaryStroke,
-                )
-              }
-
               drawLine(
                 color = palette.spineCreasePrimary,
                 start = Offset(spineX, 0f),
@@ -748,7 +732,7 @@ fun BookCoverArtwork(
 
               if (frameInset > 0f) {
                 val frameLeft = spineX + frameInset
-                val frameRight = pageEdgeLeft - frameInset
+                val frameRight = size.width - frameInset
                 val frameWidth = (frameRight - frameLeft).coerceAtLeast(0f)
                 val frameHeight = (size.height - frameInset * 2f).coerceAtLeast(0f)
                 if (frameWidth > 0f && frameHeight > 0f) {

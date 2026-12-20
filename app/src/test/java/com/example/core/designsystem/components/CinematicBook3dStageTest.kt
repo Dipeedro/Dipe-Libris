@@ -2989,6 +2989,33 @@ class CinematicBook3dStageTest {
           sheetCanvas.drawBitmap(typoBmp, null, tileDst, copyPaint)
           typoStd = regionStdDev(typoBmp, patchLeft, patchTop, patchW, patchH)
           typoRough = highFreqRoughness(typoBmp, patchLeft, patchTop, patchW, patchH)
+          val densityScale = coverWpx / 188f
+          val frontProj =
+            calculateBookStage3dProjection(
+              widthPx = coverWpx,
+              heightPx = coverHpx,
+              thicknessPx = requireNotNull(latestMetrics).thicknessPx,
+              pose = BookStage3dPose(0f, 0f),
+              centerX = stageWpx * 0.5f,
+              centerY = stageHpx * 0.47f,
+              boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * densityScale,
+              frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * densityScale,
+              backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * densityScale,
+              shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * densityScale,
+              spineRadiusPx = DipeRadii.coverSpine.value * densityScale,
+              foreRadiusPx = DipeRadii.coverForeEdge.value * densityScale,
+            )
+          val rightEdgeX = frontProj.frontFace.quad.topRight.x.roundToInt()
+          val stripMean = meanRgb(typoBmp, rightEdgeX - 3, cy - 20, 2, 40)
+          val clothMean = meanRgb(typoBmp, rightEdgeX - 18, cy - 20, 6, 40)
+          val edgeDelta =
+            abs(stripMean[0] - clothMean[0]) +
+              abs(stripMean[1] - clothMean[1]) +
+              abs(stripMean[2] - clothMean[2])
+          assertTrue(
+            "Typographic cover right edge must carry continuous cloth with no fake 3.dp strip on $theme (strip=${stripMean.contentToString()}, cloth=${clothMean.contentToString()}, delta=$edgeDelta)",
+            edgeDelta < 28f,
+          )
         } finally {
           typoBmp.recycle()
         }

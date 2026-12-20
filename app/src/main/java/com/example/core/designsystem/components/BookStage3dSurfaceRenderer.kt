@@ -4429,27 +4429,12 @@ private fun DrawScope.drawStageTypographicFrontContent(
   ribbonPath: Path,
 ) {
   val isTiny = coverW < 92.dp.toPx()
-  val pageEdgeWidth = if (isTiny) 0f else 3.dp.toPx()
-  val pageEdgeLeft = coverW - pageEdgeWidth
-  if (pageEdgeWidth > 0f) {
-    drawRect(
-      color = pageEdgeLight,
-      topLeft = Offset(pageEdgeLeft, 2.dp.toPx()),
-      size = Size(pageEdgeWidth, (coverH - 4.dp.toPx()).coerceAtLeast(0f)),
-    )
-    drawLine(
-      color = pageEdgeShadow,
-      start = Offset(pageEdgeLeft, 1.dp.toPx()),
-      end = Offset(pageEdgeLeft, coverH - 1.dp.toPx()),
-      strokeWidth = 0.75.dp.toPx(),
-    )
-  }
 
   val spineX = coverW * 0.085f
   val frameInset = if (isTiny) 0f else 7.dp.toPx()
   if (frameInset > 0f) {
     val frameLeft = spineX + frameInset
-    val frameRight = pageEdgeLeft - frameInset
+    val frameRight = coverW - frameInset
     val frameW = (frameRight - frameLeft).coerceAtLeast(0f)
     val frameH = (coverH - frameInset * 2f).coerceAtLeast(0f)
     if (frameW > 0f && frameH > 0f) {
@@ -4467,7 +4452,7 @@ private fun DrawScope.drawStageTypographicFrontContent(
       coverW = coverW,
       ribbonColor = favoriteRibbonColor,
       path = ribbonPath,
-      endInsetPx = pageEdgeWidth + 13.dp.toPx(),
+      endInsetPx = 13.dp.toPx(),
     )
   }
 
