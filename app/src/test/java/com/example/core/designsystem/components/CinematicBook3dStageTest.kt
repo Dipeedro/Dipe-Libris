@@ -9,18 +9,23 @@ import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader as AndroidShader
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -32,7 +37,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -3500,6 +3508,482 @@ class CinematicBook3dStageTest {
       sheet.recycle()
     }
   }
+
+  @Test
+  fun r27b22OrganicPatinaIntegrationAcrossClothSurfacesAndThemes() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    BookStage3dClothPatina.clearCaches()
+
+    // Photo drawable used to prove ZERO patina leaks onto photo covers, grooves, spine, or editorial paper back
+    val photoBmp = Bitmap.createBitmap(360, 540, Bitmap.Config.ARGB_8888)
+    photoBmp.eraseColor(AndroidColor.rgb(48, 98, 130))
+    val photoDrawable = BitmapDrawable(context.resources, photoBmp)
+
+    data class TestBook(val title: String, val author: String, val id: String, val publisher: String, val year: Int, val pages: Int)
+    val bookA = TestBook("Memórias Póstumas", "Machado de Assis", "book-r27b22-a", "Garnier", 1881, 380)
+    val bookB = TestBook("A Hora da Estrela", "Clarice Lispector", "book-r27b22-b", "José Olympio", 1977, 168)
+
+    var activeBook by mutableStateOf(bookA)
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 0f))
+    var activeUsePatina by mutableStateOf(false)
+    var activePhotoMode by mutableStateOf(false)
+    var activeLoadingMode by mutableStateOf(false)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    var coverWpx = 0f
+    var coverHpx = 0f
+    var stageWpx = 0f
+    var stageHpx = 0f
+    var capturedDensity = 1f
+
+    val stageSizeDp = 320.dp
+    val coverWidthDp = 164.dp
+
+    composeTestRule.setContent {
+      val density = LocalDensity.current
+      val typography = LocalDipeTypography.current
+      val measurer = rememberTextMeasurer()
+      val scratch = remember { StageDrawScratch() }
+      hostViewRef = LocalView.current
+      capturedDensity = density.density
+      coverWpx = with(density) { coverWidthDp.toPx() }
+      coverHpx = coverWpx * 1.5f
+      stageWpx = with(density) { stageSizeDp.toPx() }
+      stageHpx = stageWpx
+
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+      val tone =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> BookStageThemeTone.PAPER
+          AppThemeMode.SEPIA -> BookStageThemeTone.SEPIA
+          AppThemeMode.INK -> BookStageThemeTone.INK
+        }
+
+      DipeLibrisTheme(themeMode = activeTheme) {
+        val entry = DefaultCoverTokens.paletteFor(activeBook.title, activeBook.author)
+        val analysis = BookCoverAnalyzer.analyzeTypographicCover(entry, activeBook.title, activeBook.author)
+        val material =
+          resolveBookStageMaterialPalette(
+            analysis = analysis,
+            coverPaletteEntry = entry,
+            themeTone = tone,
+            hasPhotoFrontCover = activePhotoMode,
+          )
+        val spineR = with(density) { DipeRadii.coverSpine.toPx() }
+        val foreR = with(density) { DipeRadii.coverForeEdge.toPx() }
+        val thicknessPx = calculateStageBookThicknessPx(coverWpx, activeBook.pages, density.density)
+        val projection =
+          calculateBookStage3dProjection(
+            widthPx = coverWpx,
+            heightPx = coverHpx,
+            thicknessPx = thicknessPx,
+            pose = activePose,
+            centerX = stageWpx * 0.5f,
+            centerY = stageHpx * 0.47f,
+            boardOverhangPx = with(density) { BookStage3dDefaults.BOARD_OVERHANG_DP.toPx() },
+            frontBoardTargetPx = with(density) { BookStage3dDefaults.FRONT_BOARD_BASE_DP.toPx() },
+            backBoardTargetPx = with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() },
+            shadowGapPx = with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() },
+            spineRadiusPx = spineR,
+            foreRadiusPx = foreR,
+          )
+        val spineRes =
+          resolveSpineTypography(
+            title = activeBook.title,
+            author = activeBook.author,
+            coverH = coverHpx,
+            thicknessPx = thicknessPx,
+            spineRadiusPx = spineR,
+            typography = typography,
+            density = density,
+            textMeasurer = measurer,
+          )
+        val padStart = coverWpx * 0.14f
+        val padEnd = coverWpx * 0.11f
+        val textMaxW = (coverWpx - padStart - padEnd).roundToInt().coerceAtLeast(1)
+        val frontLayouts =
+          StageTypographicFrontLayouts(
+            titleLayout =
+              measurer.measure(
+                text = AnnotatedString(activeBook.title),
+                style = typography.bookCoverTitle,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 4,
+                constraints = Constraints(maxWidth = textMaxW),
+              ),
+            authorLayout =
+              measurer.measure(
+                text = AnnotatedString(activeBook.author.uppercase()),
+                style = typography.bookCoverAuthor,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                constraints = Constraints(maxWidth = textMaxW),
+              ),
+            monogramLayout = null,
+            spineTitleLayout = spineRes.titleLayout,
+            spineAuthorLayout = spineRes.authorLayout,
+            spineTitleText = spineRes.titleText,
+            spineAuthorText = spineRes.authorText,
+          )
+        val backPalette = material.backRenderPalette
+        val compSpec = BookCoverAnalyzer.resolveCompositionSpec(analysis, activeBook.id)
+        val dpPx = { dpVal: Float -> dpVal * density.density }
+        val backPrepared =
+          StageBackCoverPreparedData(
+            compositionSpec = compSpec,
+            preparedGeometry =
+              BookBackDesignRenderer.prepareGeometry(coverWpx, coverHpx, dpPx, analysis, compSpec, backPalette),
+            baseBrush =
+              Brush.verticalGradient(
+                0f to backPalette.topFieldColor,
+                0.52f to backPalette.midFieldColor,
+                1f to backPalette.bottomFieldColor,
+                startY = 0f,
+                endY = coverHpx,
+              ),
+            upperCushionBrush = null,
+            spineCreaseBrush = Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Transparent),
+            primaryLabelLayout = null,
+            yearLayout = null,
+            pagesLayout = null,
+            showDecorativeHeader = false,
+            isDecorativeBadge = false,
+            ruleWidthPx = dpPx(14f),
+          )
+        val patinaKey = BookStage3dClothPatina.buildStableBookKey(activeBook.id, activeBook.title, activeBook.author)
+        val patinaRes =
+          if (activeUsePatina) {
+            BookStage3dClothPatina.getOrCreateComposedPatina(
+              recipe = BookStage3dClothPatina.resolveRecipe(patinaKey),
+              themeTone = tone,
+              tileSizePx = BookStage3dClothPatina.DEFAULT_COMPOSED_TILE_SIZE,
+              seamlessRepeat = false,
+              maxOverlayAlpha = 72,
+            )
+          } else {
+            null
+          }
+
+        Box(
+          modifier =
+            Modifier.size(stageSizeDp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          Canvas(modifier = Modifier.size(stageSizeDp)) {
+            renderCinematicBookStage(
+              projection = projection,
+              material = material,
+              coverW = coverWpx,
+              coverH = coverHpx,
+              spineRadiusPx = spineR,
+              foreRadiusPx = foreR,
+              loadedDrawable = if (activePhotoMode) photoDrawable else null,
+              isPhotoLoading = activeLoadingMode,
+              loadingBackdropColor = bg,
+              contentScale = ContentScale.Crop,
+              coverPaletteEntry = entry,
+              favoriteRibbonColor = DefaultCoverTokens.favoriteRibbon,
+              isFavorite = false,
+              pageEdgeLight = DefaultCoverTokens.pageEdgeLight,
+              pageEdgeShadow = DefaultCoverTokens.pageEdgeShadow,
+              frontLayouts = frontLayouts,
+              backPrepared = backPrepared,
+              scratch = scratch,
+              clothPatina = patinaRes,
+            )
+          }
+        }
+      }
+    }
+
+    val hostView = requireNotNull(hostViewRef)
+
+    fun capture(
+      book: TestBook,
+      theme: AppThemeMode,
+      pose: BookStage3dPose,
+      usePatina: Boolean,
+      photo: Boolean = false,
+      loading: Boolean = false,
+    ): Bitmap {
+      composeTestRule.runOnUiThread {
+        activeBook = book
+        activeTheme = theme
+        activePose = pose
+        activeUsePatina = usePatina
+        activePhotoMode = photo
+        activeLoadingMode = loading
+      }
+      composeTestRule.waitForIdle()
+      return captureHostRegionBitmap(hostView, boxBounds)
+    }
+
+    fun diffMetrics(a: Bitmap, b: Bitmap): Triple<Int, Float, Bitmap> {
+      val w = a.width
+      val h = a.height
+      val amp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+      var changed = 0
+      var lumSumA = 0.0
+      var lumSumB = 0.0
+      for (y in 0 until h) {
+        for (x in 0 until w) {
+          val pa = a.getPixel(x, y)
+          val pb = b.getPixel(x, y)
+          val dr = abs(AndroidColor.red(pa) - AndroidColor.red(pb))
+          val dg = abs(AndroidColor.green(pa) - AndroidColor.green(pb))
+          val db = abs(AndroidColor.blue(pa) - AndroidColor.blue(pb))
+          val maxD = maxOf(dr, dg, db)
+          if (maxD > 0) changed++
+          lumSumA += argbLuminance(pa)
+          lumSumB += argbLuminance(pb)
+          val gain = 6
+          amp.setPixel(
+            x,
+            y,
+            AndroidColor.rgb(
+              (dr * gain).coerceIn(0, 255),
+              (dg * gain).coerceIn(0, 255),
+              (db * gain).coerceIn(0, 255),
+            ),
+          )
+        }
+      }
+      val meanLumDelta = abs((lumSumB - lumSumA) / (w * h).coerceAtLeast(1)).toFloat()
+      return Triple(changed, meanLumDelta, amp)
+    }
+
+    fun meanRegionLumDelta(a: Bitmap, b: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Pair<Float, Float> {
+      val l0 = left.coerceIn(0, a.width - 1)
+      val t0 = top.coerceIn(0, a.height - 1)
+      val r0 = right.coerceIn(l0 + 1, a.width)
+      val b0 = bottom.coerceIn(t0 + 1, a.height)
+      var sumA = 0.0
+      var sumB = 0.0
+      var absDiffSum = 0.0
+      var count = 0
+      for (y in t0 until b0) {
+        for (x in l0 until r0) {
+          val la = argbLuminance(a.getPixel(x, y))
+          val lb = argbLuminance(b.getPixel(x, y))
+          sumA += la
+          sumB += lb
+          absDiffSum += abs(lb - la)
+          count++
+        }
+      }
+      val n = count.coerceAtLeast(1).toFloat()
+      return abs((sumB - sumA) / n).toFloat() to (absDiffSum / n).toFloat()
+    }
+
+    val poses =
+      listOf(
+        BookStage3dPose(0f, 0f),     // Front
+        BookStage3dPose(34f, 10f),   // 3/4 Front + Spine + Front Groove
+        BookStage3dPose(270f, 0f),   // Spine straight-on
+        BookStage3dPose(218f, 8f),   // 3/4 Back + Spine + Back Groove
+        BookStage3dPose(180f, 0f),   // Back
+      )
+
+    val reportDir = File("build/reports/r27b22").apply { mkdirs() }
+    val tileW = 280
+    val tileH = 280
+    val sheet = Bitmap.createBitmap(tileW * 5, tileH * 6, Bitmap.Config.ARGB_8888)
+    val sheetCanvas = AndroidCanvas(sheet)
+    val copyPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val dst = android.graphics.Rect()
+
+    fun drawTile(bmp: Bitmap, col: Int, row: Int) {
+      dst.set(col * tileW, row * tileH, (col + 1) * tileW, (row + 1) * tileH)
+      sheetCanvas.drawBitmap(bmp, null, dst, copyPaint)
+    }
+
+    try {
+      val cx = (stageWpx * 0.5f).roundToInt()
+      val cy = (stageHpx * 0.47f).roundToInt()
+
+      // Rows 0..2: Paper Before / After / 6x Amplified Diff across all 5 views
+      for ((col, pose) in poses.withIndex()) {
+        val before = capture(bookA, AppThemeMode.PAPER, pose, usePatina = false)
+        val after = capture(bookA, AppThemeMode.PAPER, pose, usePatina = true)
+        val (changedPx, meanLumDelta, amp) = diffMetrics(before, after)
+        drawTile(before, col, 0)
+        drawTile(after, col, 1)
+        drawTile(amp, col, 2)
+        try {
+          assertTrue("Patina must visibly modulate cloth pixels at $pose (changedPx=$changedPx)", changedPx > 400)
+          assertTrue("Patina must preserve overall luminance neutrality at $pose (delta=$meanLumDelta)", meanLumDelta < 0.015f)
+          if (pose.yawDeg == 0f || pose.yawDeg == 180f) {
+            val (patchMeanDelta, patchAbsDiff) =
+              meanRegionLumDelta(
+                before,
+                after,
+                cx + (coverWpx * 0.06f).roundToInt(),
+                cy - (coverHpx * 0.30f).roundToInt(),
+                cx + (coverWpx * 0.34f).roundToInt(),
+                cy - (coverHpx * 0.14f).roundToInt(),
+              )
+            assertTrue("Flat cloth patch mean luminance drift must stay tiny at $pose ($patchMeanDelta)", patchMeanDelta < 0.025f)
+            assertTrue("Flat cloth patch must show subtle local patina variation at $pose ($patchAbsDiff)", patchAbsDiff > 0.0015f)
+          }
+          // Determinism check on front view
+          if (col == 0) {
+            val afterRepeat = capture(bookA, AppThemeMode.PAPER, pose, usePatina = true)
+            val (repeatDiff, _, repeatAmp) = diffMetrics(after, afterRepeat)
+            repeatAmp.recycle()
+            afterRepeat.recycle()
+            assertEquals("Same book + theme + pose must render identically with patina", 0, repeatDiff)
+          }
+        } finally {
+          before.recycle()
+          after.recycle()
+          amp.recycle()
+        }
+      }
+
+      // Row 3 (Sepia with patina) & Row 4 (Ink with patina)
+      for ((col, pose) in poses.withIndex()) {
+        val sepiaBefore = capture(bookA, AppThemeMode.SEPIA, pose, usePatina = false)
+        val sepiaAfter = capture(bookA, AppThemeMode.SEPIA, pose, usePatina = true)
+        val (sChanged, sDelta, sAmp) = diffMetrics(sepiaBefore, sepiaAfter)
+        drawTile(sepiaAfter, col, 3)
+        sepiaBefore.recycle()
+        sepiaAfter.recycle()
+        sAmp.recycle()
+        assertTrue("Sepia cloth must receive patina at $pose (changed=$sChanged)", sChanged > 300)
+        assertTrue("Sepia patina must preserve luminance neutrality ($sDelta)", sDelta < 0.015f)
+
+        val inkBefore = capture(bookA, AppThemeMode.INK, pose, usePatina = false)
+        val inkAfter = capture(bookA, AppThemeMode.INK, pose, usePatina = true)
+        val (iChanged, iDelta, iAmp) = diffMetrics(inkBefore, inkAfter)
+        drawTile(inkAfter, col, 4)
+        inkBefore.recycle()
+        inkAfter.recycle()
+        iAmp.recycle()
+        assertTrue("Ink cloth must receive patina at $pose (changed=$iChanged)", iChanged > 300)
+        assertTrue("Ink patina must preserve luminance neutrality ($iDelta)", iDelta < 0.015f)
+      }
+
+      // Row 5: Different seed (bookB) across 4 views + Photo book 3/4 back verifying 0 patina leak
+      for ((col, pose) in listOf(
+        BookStage3dPose(0f, 0f),
+        BookStage3dPose(34f, 10f),
+        BookStage3dPose(270f, 0f),
+        BookStage3dPose(180f, 0f),
+      ).withIndex()) {
+        val bAfter = capture(bookB, AppThemeMode.PAPER, pose, usePatina = true)
+        drawTile(bAfter, col, 5)
+        bAfter.recycle()
+      }
+
+      // Non-cloth exclusions: photo front, photo 3/4 front + groove + spine, photo 3/4 back, photo back, loading state
+      for (pose in listOf(
+        BookStage3dPose(0f, 0f),
+        BookStage3dPose(34f, 10f),
+        BookStage3dPose(270f, 0f),
+        BookStage3dPose(218f, 8f),
+        BookStage3dPose(180f, 0f),
+      )) {
+        val photoWithout = capture(bookA, AppThemeMode.PAPER, pose, usePatina = false, photo = true)
+        val photoWith = capture(bookA, AppThemeMode.PAPER, pose, usePatina = true, photo = true)
+        val (photoChanged, _, photoAmp) = diffMetrics(photoWithout, photoWith)
+        if (pose.yawDeg == 218f) {
+          drawTile(photoWith, 4, 5)
+        }
+        photoWithout.recycle()
+        photoWith.recycle()
+        photoAmp.recycle()
+        assertEquals("Photo book (front, groove, spine, editorial paper back) must have 0 patina pixels at $pose", 0, photoChanged)
+      }
+
+      val loadingWithout = capture(bookA, AppThemeMode.PAPER, BookStage3dPose(34f, 10f), usePatina = false, loading = true)
+      val loadingWith = capture(bookA, AppThemeMode.PAPER, BookStage3dPose(34f, 10f), usePatina = true, loading = true)
+      val (loadingChanged, _, loadingAmp) = diffMetrics(loadingWithout, loadingWith)
+      loadingWithout.recycle()
+      loadingWith.recycle()
+      loadingAmp.recycle()
+      assertEquals("Loading state must have 0 patina pixels", 0, loadingChanged)
+
+      // Fore-edge page block exclusion check: straight-on 90°/0° must have ZERO patina pixels on the page block
+      val foreBefore = capture(bookA, AppThemeMode.PAPER, BookStage3dPose(90f, 0f), usePatina = false)
+      val foreAfter = capture(bookA, AppThemeMode.PAPER, BookStage3dPose(90f, 0f), usePatina = true)
+      val (foreChanged, _, foreAmp) = diffMetrics(foreBefore, foreAfter)
+      foreBefore.recycle()
+      foreAfter.recycle()
+      foreAmp.recycle()
+      assertEquals("Fore-edge page block at 90°/0° must have 0 patina pixels", 0, foreChanged)
+
+      // Open-end headband exclusion check: thick 950p volume at 270/+34° exposes woven headband clearly inside hollow
+      val thickBook = bookA.copy(pages = 950)
+      val openPose = BookStage3dPose(270f, 34f)
+      val openBefore = capture(thickBook, AppThemeMode.PAPER, openPose, usePatina = false)
+      val openAfter = capture(thickBook, AppThemeMode.PAPER, openPose, usePatina = true)
+      try {
+        val projOpen =
+          calculateBookStage3dProjection(
+            widthPx = coverWpx,
+            heightPx = coverHpx,
+            thicknessPx = calculateStageBookThicknessPx(coverWpx, thickBook.pages, capturedDensity),
+            pose = openPose,
+            centerX = stageWpx * 0.5f,
+            centerY = stageHpx * 0.47f,
+            boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * capturedDensity,
+            frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * capturedDensity,
+            backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * capturedDensity,
+            shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * capturedDensity,
+            spineRadiusPx = DipeRadii.coverSpine.value * capturedDensity,
+            foreRadiusPx = DipeRadii.coverForeEdge.value * capturedDensity,
+          )
+        val hbQuads =
+          projOpen.spineTopEndCap.quads.filter {
+            it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible
+          }
+        assertTrue("Expected visible headband quads at 270/+34°", hbQuads.isNotEmpty())
+        var checkedUnoccluded = 0
+        for (hb in hbQuads) {
+          val hx =
+            ((hb.quad.topLeft.x + hb.quad.topRight.x + hb.quad.bottomRight.x + hb.quad.bottomLeft.x) * 0.25f)
+              .roundToInt()
+              .coerceIn(0, openBefore.width - 1)
+          val hy =
+            ((hb.quad.topLeft.y + hb.quad.topRight.y + hb.quad.bottomRight.y + hb.quad.bottomLeft.y) * 0.25f)
+              .roundToInt()
+              .coerceIn(0, openBefore.height - 1)
+          val pxBefore = openBefore.getPixel(hx, hy)
+          val r = AndroidColor.red(pxBefore)
+          val g = AndroidColor.green(pxBefore)
+          val b = AndroidColor.blue(pxBefore)
+          val isGreenCloth = g > r + 4 && g > b
+          if (!isGreenCloth) {
+            checkedUnoccluded++
+            assertEquals("Woven headband pixel must remain untouched by patina", pxBefore, openAfter.getPixel(hx, hy))
+          }
+        }
+        assertTrue("Expected unoccluded woven headband pixels verified 0-diff (checked=$checkedUnoccluded)", checkedUnoccluded >= 2)
+      } finally {
+        openBefore.recycle()
+        openAfter.recycle()
+      }
+
+      // Bounded cache verification
+      val stats = BookStage3dClothPatina.cacheStats()
+      assertTrue("Patina cache must stay within 2 MB budget (${stats.bitmapBytesUsed})", stats.bitmapBytesUsed <= BookStage3dClothPatina.MAX_BITMAP_CACHE_BYTES)
+      assertTrue("Patina cache must reuse entries across frames (hits=${stats.bitmapHitCount})", stats.bitmapHitCount > 0)
+    } finally {
+      photoBmp.recycle()
+      FileOutputStream(File(reportDir, "r27b22_patina_integration_sheet.png")).use { out ->
+        sheet.compress(Bitmap.CompressFormat.PNG, 100, out)
+      }
+      sheet.recycle()
+    }
+  }
 }
+
 
 

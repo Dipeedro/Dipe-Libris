@@ -226,6 +226,10 @@ internal class StageDrawScratch {
   var cachedHeadbandTerraArgb: Int = 0
   var cachedHeadbandCreamArgb: Int = 0
   val headbandHomographyMatrix = Matrix()
+
+  val patinaMatrix = Matrix()
+  val spinePatinaVerts = FloatArray(MAX_SPINE_GRID_CELLS * 12)
+  val spinePatinaTexs = FloatArray(MAX_SPINE_GRID_CELLS * 12)
 }
 
 internal data class StageTypographicFrontLayouts(
@@ -410,6 +414,7 @@ internal fun DrawScope.renderCinematicBookStage(
   frontLayouts: StageTypographicFrontLayouts?,
   backPrepared: StageBackCoverPreparedData,
   scratch: StageDrawScratch,
+  clothPatina: CachedClothPatinaResource? = null,
 ) {
   // 1. Independent grounded shadow (never HWUI shadowElevation)
   renderGroundContactShadow(
@@ -549,6 +554,8 @@ internal fun DrawScope.renderCinematicBookStage(
     projection.grooveWidthPx > 0.5f && projection.backGrooveSegments.any { it.isVisible }
 
   val isTypographicBook = loadedDrawable == null && !isPhotoLoading && frontLayouts != null
+  val activeClothPatina = if (isTypographicBook) clothPatina else null
+  val sharedSpineArcW = projection.spineArcLengthPx.coerceAtLeast(projection.thicknessPx).coerceAtLeast(1f)
 
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
@@ -560,9 +567,11 @@ internal fun DrawScope.renderCinematicBookStage(
           spineRadiusPx = spineRadiusPx,
           foreRadiusPx = foreRadiusPx,
           grooveClipWidthPx = if (hasVisibleBackGroove) projection.grooveWidthPx else 0f,
+          spineArcW = sharedSpineArcW,
           material = material,
           backPrepared = backPrepared,
           isTypographicBook = isTypographicBook,
+          clothPatina = activeClothPatina,
           scratch = scratch,
         )
 
@@ -574,6 +583,7 @@ internal fun DrawScope.renderCinematicBookStage(
           spineRadiusPx = spineRadiusPx,
           foreRadiusPx = foreRadiusPx,
           grooveClipWidthPx = if (hasVisibleFrontGroove) projection.grooveWidthPx else 0f,
+          spineArcW = sharedSpineArcW,
           loadedDrawable = loadedDrawable,
           isPhotoLoading = isPhotoLoading,
           loadingBackdropColor = loadingBackdropColor,
@@ -585,6 +595,7 @@ internal fun DrawScope.renderCinematicBookStage(
           pageEdgeLight = pageEdgeLight,
           pageEdgeShadow = pageEdgeShadow,
           frontLayouts = frontLayouts,
+          clothPatina = activeClothPatina,
           scratch = scratch,
         )
 
@@ -735,6 +746,7 @@ internal fun DrawScope.renderCinematicBookStage(
           material = material,
           coverW = coverW,
           coverH = coverH,
+          spineArcW = sharedSpineArcW,
           loadedDrawable = loadedDrawable,
           isPhotoLoading = isPhotoLoading,
           loadingBackdropColor = loadingBackdropColor,
@@ -742,6 +754,7 @@ internal fun DrawScope.renderCinematicBookStage(
           coverPaletteEntry = coverPaletteEntry,
           frontLayouts = frontLayouts,
           backPrepared = backPrepared,
+          clothPatina = activeClothPatina,
           scratch = scratch,
         )
       3 ->
@@ -751,6 +764,7 @@ internal fun DrawScope.renderCinematicBookStage(
           material = material,
           coverW = coverW,
           coverH = coverH,
+          spineArcW = sharedSpineArcW,
           loadedDrawable = loadedDrawable,
           isPhotoLoading = isPhotoLoading,
           loadingBackdropColor = loadingBackdropColor,
@@ -758,6 +772,7 @@ internal fun DrawScope.renderCinematicBookStage(
           coverPaletteEntry = coverPaletteEntry,
           frontLayouts = frontLayouts,
           backPrepared = backPrepared,
+          clothPatina = activeClothPatina,
           scratch = scratch,
         )
       4 ->
@@ -765,6 +780,7 @@ internal fun DrawScope.renderCinematicBookStage(
           projection = projection,
           material = material,
           frontLayouts = frontLayouts,
+          clothPatina = activeClothPatina,
           scratch = scratch,
         )
     }
@@ -2713,6 +2729,7 @@ private fun DrawScope.renderCrownedSpine(
   projection: BookStage3dProjection,
   material: BookStageMaterialPalette,
   frontLayouts: StageTypographicFrontLayouts?,
+  clothPatina: CachedClothPatinaResource?,
   scratch: StageDrawScratch,
 ) {
   val bodySegs = projection.curvedSpineBodySegments
@@ -2996,6 +3013,24 @@ private fun DrawScope.renderCrownedSpine(
     }
     resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
+    // 1.5. Organic cloth patina mapped continuously onto the curved spine & corners before B1 weave
+    if (clothPatina != null) {
+      drawSpineClothPatina(
+        native = native,
+        patina = clothPatina,
+        coverW = projection.widthPx,
+        coverH = projection.heightPx,
+        spineRadiusPx = projection.spineRadiusPx,
+        spineArcW = spineArcW,
+        bodySegs = bodySegs,
+        cols = cols,
+        bodyRow = bodyRow,
+        cornerSteps = cornerSteps,
+        visiblePartCount = count,
+        scratch = scratch,
+      )
+    }
+
     // 2. Single-pass organic linen weave microtexture aligned to the book spine axis and center
     if (spineWeaveShader != null) {
       if (anchorCount > 0) {
@@ -3238,6 +3273,7 @@ private fun DrawScope.renderFrenchGrooveBand(
   material: BookStageMaterialPalette,
   coverW: Float,
   coverH: Float,
+  spineArcW: Float,
   loadedDrawable: Drawable?,
   isPhotoLoading: Boolean,
   loadingBackdropColor: Color,
@@ -3245,6 +3281,7 @@ private fun DrawScope.renderFrenchGrooveBand(
   coverPaletteEntry: com.example.core.designsystem.DipeCoverPaletteEntry,
   frontLayouts: StageTypographicFrontLayouts?,
   backPrepared: StageBackCoverPreparedData,
+  clothPatina: CachedClothPatinaResource?,
   scratch: StageDrawScratch,
 ) {
   val segments = if (isFront) projection.frontGrooveSegments else projection.backGrooveSegments
@@ -3621,6 +3658,48 @@ private fun DrawScope.renderFrenchGrooveBand(
       }
       resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
+      // Continuous organic cloth patina along the typographic front French Groove before B1 weave
+      if (clothPatina != null) {
+        val firstSeg = segments.first()
+        val lastSeg = segments.last()
+        val bandW = (lastSeg.localXEnd - firstSeg.localXStart).coerceAtLeast(1e-2f)
+        val bandFullQuad =
+          BookStageQuad2D(
+            topLeft = firstSeg.fullHeightQuad.topLeft,
+            topRight = lastSeg.fullHeightQuad.topRight,
+            bottomRight = lastSeg.fullHeightQuad.bottomRight,
+            bottomLeft = firstSeg.fullHeightQuad.bottomLeft,
+          )
+        if (computeStageFaceHomography(
+            sourceWidth = bandW,
+            sourceHeight = coverH,
+            quad = bandFullQuad,
+            outMatrix = scratch.grooveStripMatrix,
+            srcScratch = scratch.srcPoints,
+            dstScratch = scratch.dstPoints,
+            matrixValuesScratch = scratch.matrixValues,
+            minAreaPx2 = 0.05f,
+            minSourceDimPx = 0.02f,
+          )
+        ) {
+          native.save()
+          native.concat(scratch.grooveStripMatrix)
+          native.translate(-firstSeg.localXStart, 0f)
+          drawClothPatinaOverlay(
+            native = native,
+            patina = clothPatina,
+            surface = ClothPatinaSurface.FRONT_GROOVE,
+            coverW = coverW,
+            coverH = coverH,
+            spineArcW = spineArcW,
+            drawLeft = firstSeg.localXStart,
+            drawRight = lastSeg.localXEnd,
+            scratch = scratch,
+          )
+          native.restore()
+        }
+      }
+
       // Single-pass cloth weave over unified typographic groove contour (zero multi-pass seam darkening)
       StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
         val reliefScale = clothReliefAlphaFactor(boardFace.facingRatio, flatBoardNormal, material.typographicClothFinish)
@@ -3736,6 +3815,20 @@ private fun DrawScope.renderFrenchGrooveBand(
         native.save()
         native.concat(scratch.grooveStripMatrix)
         native.translate(-coverX0, 0f)
+        if (isTypoBack && clothPatina != null) {
+          drawClothPatinaOverlay(
+            native = native,
+            patina = clothPatina,
+            surface = ClothPatinaSurface.BACK_GROOVE,
+            coverW = coverW,
+            coverH = coverH,
+            spineArcW = spineArcW,
+            drawLeft = 0f,
+            drawRight = coverW,
+            originXOverride = 0f,
+            scratch = scratch,
+          )
+        }
         scratch.shaderPaint.shader = backSurfaceShader
         scratch.shaderPaint.colorFilter = null
         scratch.shaderPaint.alpha = backOverlayAlpha
@@ -3941,6 +4034,179 @@ private fun drawCachedSurfaceSheen(
   scratch.shaderPaint.alpha = 255
 }
 
+private fun drawClothPatinaOverlay(
+  native: android.graphics.Canvas,
+  patina: CachedClothPatinaResource,
+  surface: ClothPatinaSurface,
+  coverW: Float,
+  coverH: Float,
+  spineArcW: Float,
+  drawLeft: Float,
+  drawRight: Float,
+  scratch: StageDrawScratch,
+  originXOverride: Float? = null,
+) {
+  val rawMapping =
+    BookStage3dClothPatina.resolveSurfaceMapping(
+      surface = surface,
+      coverWidthPx = coverW,
+      coverHeightPx = coverH,
+      spineArcWidthPx = spineArcW,
+      grooveWidthPx = 0f,
+    )
+  val mapping =
+    if (originXOverride != null) rawMapping.copy(originX = originXOverride) else rawMapping
+  val alphaInt = (mapping.intensityMultiplier * 255f).roundToInt().coerceIn(0, 255)
+  if (alphaInt <= 0) return
+
+  mapping.populateShaderMatrix(
+    tileSizePx = patina.bitmap.width.toFloat(),
+    outMatrix = scratch.patinaMatrix,
+  )
+  patina.shader.setLocalMatrix(scratch.patinaMatrix)
+  scratch.shaderPaint.shader = patina.shader
+  scratch.shaderPaint.colorFilter = null
+  scratch.shaderPaint.alpha = alphaInt
+  native.drawRect(drawLeft, 0f, drawRight, coverH, scratch.shaderPaint)
+  scratch.shaderPaint.shader = null
+  scratch.shaderPaint.alpha = 255
+  patina.shader.setLocalMatrix(null)
+}
+
+private fun drawSpineClothPatina(
+  native: android.graphics.Canvas,
+  patina: CachedClothPatinaResource,
+  coverW: Float,
+  coverH: Float,
+  spineRadiusPx: Float,
+  spineArcW: Float,
+  bodySegs: List<BookStageSpineSegment>,
+  cols: Int,
+  bodyRow: Int,
+  cornerSteps: Int,
+  visiblePartCount: Int,
+  scratch: StageDrawScratch,
+) {
+  if (visiblePartCount <= 0 || cols <= 0) return
+  val mapping =
+    BookStage3dClothPatina.resolveSurfaceMapping(
+      surface = ClothPatinaSurface.SPINE,
+      coverWidthPx = coverW,
+      coverHeightPx = coverH,
+      spineArcWidthPx = spineArcW,
+      grooveWidthPx = 0f,
+    )
+  val alphaInt = (mapping.intensityMultiplier * 255f).roundToInt().coerceIn(0, 255)
+  if (alphaInt <= 0) return
+
+  val safeTile = patina.bitmap.width.coerceAtLeast(1).toFloat()
+  val scaleX = max(mapping.totalBindingWidth / safeTile, 0.25f)
+  val scaleY = max(mapping.totalBindingHeight / safeTile, 0.25f)
+  val invScaleX = 1f / scaleX
+  val invScaleY = 1f / scaleY
+  val halfPi = (PI * 0.5).toFloat()
+  val safeR = spineRadiusPx.coerceIn(0f, coverH * 0.49f)
+  val stepsF = cornerSteps.coerceAtLeast(1).toFloat()
+  val verts = scratch.spinePatinaVerts
+  val texs = scratch.spinePatinaTexs
+  val pool = scratch.spinePartsPool
+
+  var floatIdx = 0
+  val maxFloats = verts.size - 12
+  for (i in 0 until visiblePartCount) {
+    if (floatIdx > maxFloats) break
+    val part = pool[i]
+    val col = part.gridCol
+    if (col !in 0 until cols || col >= bodySegs.size) continue
+    val row = part.gridRow
+    val bodySeg = bodySegs[col]
+    val u0 = (mapping.originX + bodySeg.arcStart * spineArcW) * invScaleX
+    val u1 = (mapping.originX + bodySeg.arcEnd * spineArcW) * invScaleX
+
+    val yTop: Float
+    val yBot: Float
+    when {
+      row == bodyRow -> {
+        yTop = safeR
+        yBot = coverH - safeR
+      }
+      row < bodyRow -> {
+        val k = (cornerSteps - 1) - row
+        val a0 = (k.toFloat() / stepsF) * halfPi
+        val a1 = ((k + 1).toFloat() / stepsF) * halfPi
+        yTop = safeR * (1f - sin(a1))
+        yBot = safeR * (1f - sin(a0))
+      }
+      else -> {
+        val k = row - (cornerSteps + 1)
+        val a0 = (k.toFloat() / stepsF) * halfPi
+        val a1 = ((k + 1).toFloat() / stepsF) * halfPi
+        yTop = coverH - safeR + safeR * sin(a0)
+        yBot = coverH - safeR + safeR * sin(a1)
+      }
+    }
+    val v0 = yTop * invScaleY
+    val v1 = yBot * invScaleY
+    val q = part.quad
+
+    // Triangle 1: TL -> TR -> BR
+    verts[floatIdx] = q.topLeft.x
+    verts[floatIdx + 1] = q.topLeft.y
+    texs[floatIdx] = u0
+    texs[floatIdx + 1] = v0
+
+    verts[floatIdx + 2] = q.topRight.x
+    verts[floatIdx + 3] = q.topRight.y
+    texs[floatIdx + 2] = u1
+    texs[floatIdx + 3] = v0
+
+    verts[floatIdx + 4] = q.bottomRight.x
+    verts[floatIdx + 5] = q.bottomRight.y
+    texs[floatIdx + 4] = u1
+    texs[floatIdx + 5] = v1
+
+    // Triangle 2: TL -> BR -> BL
+    verts[floatIdx + 6] = q.topLeft.x
+    verts[floatIdx + 7] = q.topLeft.y
+    texs[floatIdx + 6] = u0
+    texs[floatIdx + 7] = v0
+
+    verts[floatIdx + 8] = q.bottomRight.x
+    verts[floatIdx + 9] = q.bottomRight.y
+    texs[floatIdx + 8] = u1
+    texs[floatIdx + 9] = v1
+
+    verts[floatIdx + 10] = q.bottomLeft.x
+    verts[floatIdx + 11] = q.bottomLeft.y
+    texs[floatIdx + 10] = u0
+    texs[floatIdx + 11] = v1
+
+    floatIdx += 12
+  }
+
+  if (floatIdx < 6) return
+  patina.shader.setLocalMatrix(null)
+  scratch.shaderPaint.shader = patina.shader
+  scratch.shaderPaint.colorFilter = null
+  scratch.shaderPaint.alpha = alphaInt
+  native.drawVertices(
+    android.graphics.Canvas.VertexMode.TRIANGLES,
+    floatIdx,
+    verts,
+    0,
+    texs,
+    0,
+    null,
+    0,
+    null,
+    0,
+    0,
+    scratch.shaderPaint,
+  )
+  scratch.shaderPaint.shader = null
+  scratch.shaderPaint.alpha = 255
+}
+
 private fun DrawScope.renderFrontCoverFace(
   face: BookStage3dFace,
   coverW: Float,
@@ -3948,6 +4214,7 @@ private fun DrawScope.renderFrontCoverFace(
   spineRadiusPx: Float,
   foreRadiusPx: Float,
   grooveClipWidthPx: Float,
+  spineArcW: Float,
   loadedDrawable: Drawable?,
   isPhotoLoading: Boolean,
   loadingBackdropColor: Color,
@@ -3959,6 +4226,7 @@ private fun DrawScope.renderFrontCoverFace(
   pageEdgeLight: Color,
   pageEdgeShadow: Color,
   frontLayouts: StageTypographicFrontLayouts?,
+  clothPatina: CachedClothPatinaResource?,
   scratch: StageDrawScratch,
 ) {
 
@@ -4098,8 +4366,21 @@ private fun DrawScope.renderFrontCoverFace(
         val clothFinish = material.typographicClothFinish
         val reliefScale = clothReliefAlphaFactor(face.facingRatio, face.normal3d, clothFinish)
         val clothAlpha = (clothFinish.microTextureAlpha * reliefScale).roundToInt().coerceIn(0, 255)
-        // 1. Base bookcloth field + organic linen weave + subtle grazing-light scatter BEFORE typography
+        // 1. Base bookcloth field + organic patina + woven linen texture + subtle grazing-light scatter BEFORE typography
         drawRect(color = coverPaletteEntry.clothColor, size = Size(coverW, coverH))
+        if (clothPatina != null) {
+          drawClothPatinaOverlay(
+            native = native,
+            patina = clothPatina,
+            surface = ClothPatinaSurface.FRONT_COVER,
+            coverW = coverW,
+            coverH = coverH,
+            spineArcW = spineArcW,
+            drawLeft = 0f,
+            drawRight = coverW,
+            scratch = scratch,
+          )
+        }
         StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
           scratch.shaderPaint.shader = weave
           scratch.shaderPaint.colorFilter = null
@@ -4207,9 +4488,11 @@ private fun DrawScope.renderBackCoverFace(
   spineRadiusPx: Float,
   foreRadiusPx: Float,
   grooveClipWidthPx: Float,
+  spineArcW: Float,
   material: BookStageMaterialPalette,
   backPrepared: StageBackCoverPreparedData,
   isTypographicBook: Boolean,
+  clothPatina: CachedClothPatinaResource?,
   scratch: StageDrawScratch,
 ) {
 
@@ -4301,6 +4584,19 @@ private fun DrawScope.renderBackCoverFace(
       drawRect(brush = it, size = Size(coverW, coverH))
     }
     if (isTypographicBook) {
+      if (clothPatina != null) {
+        drawClothPatinaOverlay(
+          native = native,
+          patina = clothPatina,
+          surface = ClothPatinaSurface.BACK_COVER,
+          coverW = coverW,
+          coverH = coverH,
+          spineArcW = spineArcW,
+          drawLeft = 0f,
+          drawRight = coverW,
+          scratch = scratch,
+        )
+      }
       StageSurfaceTextureProvider.clothWeaveShader()?.let { weave ->
         val backClothAlpha =
           typographicBackClothAlpha(

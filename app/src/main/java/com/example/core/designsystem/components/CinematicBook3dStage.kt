@@ -290,6 +290,32 @@ fun CinematicBook3dStage(
   val spineRadiusPx = remember(density) { with(density) { DipeRadii.coverSpine.toPx() } }
   val foreRadiusPx = remember(density) { with(density) { DipeRadii.coverForeEdge.toPx() } }
   val effectiveBackSeedKey = backArtworkKey ?: "${title.trim()}|${author.trim()}"
+  val patinaKey =
+    remember(backArtworkKey, title, author) {
+      BookStage3dClothPatina.buildStableBookKey(
+        bookId = backArtworkKey,
+        title = title,
+        author = author,
+      )
+    }
+  val patinaRecipe =
+    remember(patinaKey) {
+      BookStage3dClothPatina.resolveRecipe(patinaKey)
+    }
+  val clothPatina =
+    remember(patinaRecipe, themeTone, showTypographicFront, loadedDrawable, isPhotoLoading) {
+      if (showTypographicFront && loadedDrawable == null && !isPhotoLoading) {
+        BookStage3dClothPatina.getOrCreateComposedPatina(
+          recipe = patinaRecipe,
+          themeTone = themeTone,
+          tileSizePx = BookStage3dClothPatina.DEFAULT_COMPOSED_TILE_SIZE,
+          seamlessRepeat = false,
+          maxOverlayAlpha = 72,
+        )
+      } else {
+        null
+      }
+    }
 
   BoxWithConstraints(
     modifier =
@@ -694,6 +720,7 @@ fun CinematicBook3dStage(
         frontLayouts = frontLayouts,
         backPrepared = backPrepared,
         scratch = scratch,
+        clothPatina = clothPatina,
       )
       if (showWireframeOverlay) {
         renderStageGeometryWireframeOverlay(
