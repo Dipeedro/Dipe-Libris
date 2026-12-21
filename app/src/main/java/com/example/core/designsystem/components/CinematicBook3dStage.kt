@@ -102,6 +102,8 @@ fun CinematicBook3dStage(
   testTag: String? = null,
   showWireframeOverlay: Boolean = false,
   onMetricsUpdated: ((BookStage3dMetrics) -> Unit)? = null,
+  clothHueShiftDeg: Float = 0f,
+  clothPatinaIntensity: Float = CLOTH_PATINA_DEFAULT_INTENSITY,
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
@@ -114,7 +116,7 @@ fun CinematicBook3dStage(
 
   val themeTone = remember(colorScheme) { resolveBookStageThemeTone(colorScheme) }
   val loadingBackdropColor = colorScheme.surfaceContainerLow
-  val coverPaletteEntry =
+  val baseCoverPaletteEntry =
     remember(title, author, coverTokens) {
       coverTokens.paletteFor(title = title, author = author)
     }
@@ -202,13 +204,39 @@ fun CinematicBook3dStage(
         (painterState is AsyncImagePainter.State.Success && !painterMatchesActiveRequest))
   val showTypographicFront = activeUri == null || (!isPhotoLoading && loadedDrawable == null)
 
-  val typographicAnalysis =
-    remember(coverPaletteEntry, title, author) {
+  val hueShiftActive =
+    showTypographicFront &&
+      loadedDrawable == null &&
+      !isPhotoLoading &&
+      isClothHueShiftActive(clothHueShiftDeg)
+  val coverPaletteEntry =
+    remember(baseCoverPaletteEntry, clothHueShiftDeg, hueShiftActive) {
+      if (hueShiftActive) {
+        shiftCoverPaletteEntryClothHue(baseCoverPaletteEntry, clothHueShiftDeg)
+      } else {
+        baseCoverPaletteEntry
+      }
+    }
+
+  val baseTypographicAnalysis =
+    remember(baseCoverPaletteEntry, title, author) {
       BookCoverAnalyzer.analyzeTypographicCover(
-        paletteEntry = coverPaletteEntry,
+        paletteEntry = baseCoverPaletteEntry,
         title = title,
         author = author,
       )
+    }
+  val typographicAnalysis =
+    remember(coverPaletteEntry, baseTypographicAnalysis, title, author, hueShiftActive) {
+      if (hueShiftActive) {
+        BookCoverAnalyzer.analyzeTypographicCover(
+          paletteEntry = coverPaletteEntry,
+          title = title,
+          author = author,
+        )
+      } else {
+        baseTypographicAnalysis
+      }
     }
 
   var hasResolvedPhotoAnalysis by remember(activeUri) { mutableStateOf(false) }
@@ -240,15 +268,45 @@ fun CinematicBook3dStage(
   }
 
   val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
+  val headbandAnchorPalette =
+    remember(baseTypographicAnalysis, baseCoverPaletteEntry, themeTone, enableAdaptiveHeadband, hueShiftActive) {
+      if (hueShiftActive) {
+        BookStage3dHeadbandPalette.resolve(
+          groundColor = baseTypographicAnalysis.groundColor,
+          groundConfidence = baseTypographicAnalysis.groundConfidence,
+          themeTone = themeTone,
+          enableAdaptive = enableAdaptiveHeadband,
+        )
+      } else {
+        null
+      }
+    }
   val materialPalette =
-    remember(resolvedAnalysis, coverPaletteEntry, themeTone, loadedDrawable, enableAdaptiveHeadband) {
-      resolveBookStageMaterialPalette(
-        analysis = resolvedAnalysis,
-        coverPaletteEntry = coverPaletteEntry,
-        themeTone = themeTone,
-        hasPhotoFrontCover = loadedDrawable != null,
-        enableAdaptiveHeadband = enableAdaptiveHeadband,
-      )
+    remember(
+      resolvedAnalysis,
+      coverPaletteEntry,
+      themeTone,
+      loadedDrawable,
+      enableAdaptiveHeadband,
+      headbandAnchorPalette,
+    ) {
+      val resolved =
+        resolveBookStageMaterialPalette(
+          analysis = resolvedAnalysis,
+          coverPaletteEntry = coverPaletteEntry,
+          themeTone = themeTone,
+          hasPhotoFrontCover = loadedDrawable != null,
+          enableAdaptiveHeadband = enableAdaptiveHeadband,
+        )
+      if (headbandAnchorPalette != null) {
+        // Keep headband pinned to the book's original stored cover palette while previewing cloth hue.
+        resolved.copy(
+          headbandTerracottaColor = headbandAnchorPalette.accentColor,
+          headbandOffWhiteColor = headbandAnchorPalette.companionColor,
+        )
+      } else {
+        resolved
+      }
     }
   val animatedHeadbandAccent by animateColorAsState(
     targetValue = materialPalette.headbandTerracottaColor,
@@ -721,6 +779,7 @@ fun CinematicBook3dStage(
         backPrepared = backPrepared,
         scratch = scratch,
         clothPatina = clothPatina,
+        clothPatinaIntensity = clothPatinaIntensity,
       )
       if (showWireframeOverlay) {
         renderStageGeometryWireframeOverlay(

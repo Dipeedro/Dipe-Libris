@@ -17,6 +17,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -671,3 +673,117 @@ internal fun Color.withMultipliedAlpha(factor: Float): Color =
 
 internal fun Color.toPremulArgbWithAlpha(alphaScale: Float): Int =
   copy(alpha = (alpha * alphaScale).coerceIn(0f, 1f)).toArgb()
+
+internal const val CLOTH_HUE_SHIFT_EPSILON_DEG = 0.5f
+internal const val CLOTH_PATINA_MIN_INTENSITY = 0f
+internal const val CLOTH_PATINA_DEFAULT_INTENSITY = 1f
+internal const val CLOTH_PATINA_MAX_INTENSITY = 2f
+
+internal fun normalizeClothHueShiftDeg(hueShiftDeg: Float): Float {
+  if (!hueShiftDeg.isFinite()) return 0f
+  val wrapped = hueShiftDeg % 360f
+  return if (wrapped < 0f) wrapped + 360f else wrapped
+}
+
+internal fun isClothHueShiftActive(hueShiftDeg: Float): Boolean {
+  val normalized = normalizeClothHueShiftDeg(hueShiftDeg)
+  return normalized >= CLOTH_HUE_SHIFT_EPSILON_DEG &&
+    normalized <= (360f - CLOTH_HUE_SHIFT_EPSILON_DEG)
+}
+
+internal fun sanitizeClothPatinaIntensity(intensity: Float): Float =
+  if (intensity.isFinite()) {
+    intensity.coerceIn(CLOTH_PATINA_MIN_INTENSITY, CLOTH_PATINA_MAX_INTENSITY)
+  } else {
+    CLOTH_PATINA_DEFAULT_INTENSITY
+  }
+
+/**
+ * Rotates a cloth color's hue while preserving perceived WCAG relative luminance via HSL
+ * lightness search so typography contrast and editorial tonal balance remain intact.
+ */
+internal fun shiftClothHuePreservingLuminance(
+  color: Color,
+  hueShiftDeg: Float,
+): Color {
+  if (!isClothHueShiftActive(hueShiftDeg)) return color
+  val shift = normalizeClothHueShiftDeg(hueShiftDeg)
+
+  val r = color.red.coerceIn(0f, 1f)
+  val g = color.green.coerceIn(0f, 1f)
+  val b = color.blue.coerceIn(0f, 1f)
+  val maxC = max(r, max(g, b))
+  val minC = min(r, min(g, b))
+  val delta = maxC - minC
+
+  if (delta < 0.002f) return color
+
+  val baseHue =
+    when (maxC) {
+      r -> 60f * (((g - b) / delta) % 6f)
+      g -> 60f * (((b - r) / delta) + 2f)
+      else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+
+  val baseLightness = (maxC + minC) * 0.5f
+  val denom = 1f - abs(2f * baseLightness - 1f)
+  val saturation = if (denom > 1e-4f) (delta / denom).coerceIn(0f, 1f) else 0f
+  val targetHue = (baseHue + shift) % 360f
+  val targetLum = color.luminance()
+
+  var lo = 0f
+  var hi = 1f
+  var best = hslToColor(targetHue, saturation, baseLightness, color.alpha)
+  var bestErr = abs(best.luminance() - targetLum)
+
+  repeat(14) {
+    val mid = (lo + hi) * 0.5f
+    val candidate = hslToColor(targetHue, saturation, mid, color.alpha)
+    val candLum = candidate.luminance()
+    val err = abs(candLum - targetLum)
+    if (err < bestErr) {
+      bestErr = err
+      best = candidate
+    }
+    if (candLum < targetLum) lo = mid else hi = mid
+  }
+  return best
+}
+
+private fun hslToColor(
+  hueDeg: Float,
+  saturation: Float,
+  lightness: Float,
+  alpha: Float,
+): Color {
+  val c = (1f - abs(2f * lightness - 1f)) * saturation
+  val hPrime = ((hueDeg % 360f + 360f) % 360f) / 60f
+  val x = c * (1f - abs((hPrime % 2f) - 1f))
+  val m = lightness - c * 0.5f
+  val (rp, gp, bp) =
+    when {
+      hPrime < 1f -> Triple(c, x, 0f)
+      hPrime < 2f -> Triple(x, c, 0f)
+      hPrime < 3f -> Triple(0f, c, x)
+      hPrime < 4f -> Triple(0f, x, c)
+      hPrime < 5f -> Triple(x, 0f, c)
+      else -> Triple(c, 0f, x)
+    }
+  return Color(
+    red = (rp + m).coerceIn(0f, 1f),
+    green = (gp + m).coerceIn(0f, 1f),
+    blue = (bp + m).coerceIn(0f, 1f),
+    alpha = alpha.coerceIn(0f, 1f),
+  )
+}
+
+internal fun shiftCoverPaletteEntryClothHue(
+  entry: DipeCoverPaletteEntry,
+  hueShiftDeg: Float,
+): DipeCoverPaletteEntry {
+  if (!isClothHueShiftActive(hueShiftDeg)) return entry
+  return entry.copy(
+    clothColor = shiftClothHuePreservingLuminance(entry.clothColor, hueShiftDeg),
+  )
+}
+

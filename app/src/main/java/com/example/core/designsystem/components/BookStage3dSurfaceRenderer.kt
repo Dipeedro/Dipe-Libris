@@ -415,6 +415,7 @@ internal fun DrawScope.renderCinematicBookStage(
   backPrepared: StageBackCoverPreparedData,
   scratch: StageDrawScratch,
   clothPatina: CachedClothPatinaResource? = null,
+  clothPatinaIntensity: Float = CLOTH_PATINA_DEFAULT_INTENSITY,
 ) {
   // 1. Independent grounded shadow (never HWUI shadowElevation)
   renderGroundContactShadow(
@@ -554,7 +555,9 @@ internal fun DrawScope.renderCinematicBookStage(
     projection.grooveWidthPx > 0.5f && projection.backGrooveSegments.any { it.isVisible }
 
   val isTypographicBook = loadedDrawable == null && !isPhotoLoading && frontLayouts != null
-  val activeClothPatina = if (isTypographicBook) clothPatina else null
+  val safePatinaIntensity = sanitizeClothPatinaIntensity(clothPatinaIntensity)
+  val activeClothPatina =
+    if (isTypographicBook && safePatinaIntensity > 0.001f) clothPatina else null
   val sharedSpineArcW = projection.spineArcLengthPx.coerceAtLeast(projection.thicknessPx).coerceAtLeast(1f)
 
   fun drawOuterCoverFace(face: BookStage3dFace) {
@@ -572,6 +575,7 @@ internal fun DrawScope.renderCinematicBookStage(
           backPrepared = backPrepared,
           isTypographicBook = isTypographicBook,
           clothPatina = activeClothPatina,
+          clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
 
@@ -596,6 +600,7 @@ internal fun DrawScope.renderCinematicBookStage(
           pageEdgeShadow = pageEdgeShadow,
           frontLayouts = frontLayouts,
           clothPatina = activeClothPatina,
+          clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
 
@@ -755,6 +760,7 @@ internal fun DrawScope.renderCinematicBookStage(
           frontLayouts = frontLayouts,
           backPrepared = backPrepared,
           clothPatina = activeClothPatina,
+          clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
       3 ->
@@ -773,6 +779,7 @@ internal fun DrawScope.renderCinematicBookStage(
           frontLayouts = frontLayouts,
           backPrepared = backPrepared,
           clothPatina = activeClothPatina,
+          clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
       4 ->
@@ -781,6 +788,7 @@ internal fun DrawScope.renderCinematicBookStage(
           material = material,
           frontLayouts = frontLayouts,
           clothPatina = activeClothPatina,
+          clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
     }
@@ -2730,6 +2738,7 @@ private fun DrawScope.renderCrownedSpine(
   material: BookStageMaterialPalette,
   frontLayouts: StageTypographicFrontLayouts?,
   clothPatina: CachedClothPatinaResource?,
+  clothPatinaIntensity: Float,
   scratch: StageDrawScratch,
 ) {
   val bodySegs = projection.curvedSpineBodySegments
@@ -3027,6 +3036,7 @@ private fun DrawScope.renderCrownedSpine(
         bodyRow = bodyRow,
         cornerSteps = cornerSteps,
         visiblePartCount = count,
+        intensity = clothPatinaIntensity,
         scratch = scratch,
       )
     }
@@ -3282,6 +3292,7 @@ private fun DrawScope.renderFrenchGrooveBand(
   frontLayouts: StageTypographicFrontLayouts?,
   backPrepared: StageBackCoverPreparedData,
   clothPatina: CachedClothPatinaResource?,
+  clothPatinaIntensity: Float,
   scratch: StageDrawScratch,
 ) {
   val segments = if (isFront) projection.frontGrooveSegments else projection.backGrooveSegments
@@ -3694,6 +3705,7 @@ private fun DrawScope.renderFrenchGrooveBand(
             spineArcW = spineArcW,
             drawLeft = firstSeg.localXStart,
             drawRight = lastSeg.localXEnd,
+            intensity = clothPatinaIntensity,
             scratch = scratch,
           )
           native.restore()
@@ -3826,6 +3838,7 @@ private fun DrawScope.renderFrenchGrooveBand(
             drawLeft = 0f,
             drawRight = coverW,
             originXOverride = 0f,
+            intensity = clothPatinaIntensity,
             scratch = scratch,
           )
         }
@@ -4043,9 +4056,12 @@ private fun drawClothPatinaOverlay(
   spineArcW: Float,
   drawLeft: Float,
   drawRight: Float,
+  intensity: Float,
   scratch: StageDrawScratch,
   originXOverride: Float? = null,
 ) {
+  val safeIntensity = sanitizeClothPatinaIntensity(intensity)
+  if (safeIntensity <= 0.001f) return
   val rawMapping =
     BookStage3dClothPatina.resolveSurfaceMapping(
       surface = surface,
@@ -4056,7 +4072,8 @@ private fun drawClothPatinaOverlay(
     )
   val mapping =
     if (originXOverride != null) rawMapping.copy(originX = originXOverride) else rawMapping
-  val alphaInt = (mapping.intensityMultiplier * 255f).roundToInt().coerceIn(0, 255)
+  val baseScale = safeIntensity.coerceAtMost(1f)
+  val alphaInt = (mapping.intensityMultiplier * baseScale * 255f).roundToInt().coerceIn(0, 255)
   if (alphaInt <= 0) return
 
   mapping.populateShaderMatrix(
@@ -4068,6 +4085,15 @@ private fun drawClothPatinaOverlay(
   scratch.shaderPaint.colorFilter = null
   scratch.shaderPaint.alpha = alphaInt
   native.drawRect(drawLeft, 0f, drawRight, coverH, scratch.shaderPaint)
+  if (safeIntensity > 1.001f) {
+    // Soft-capped secondary SRC_OVER pass amplifies patina up to 200% without bitmap churn or muddy blowout
+    val boostFactor = (safeIntensity - 1f).coerceIn(0f, 1f) * 0.72f
+    val boostAlpha = (mapping.intensityMultiplier * boostFactor * 255f).roundToInt().coerceIn(0, 255)
+    if (boostAlpha > 0) {
+      scratch.shaderPaint.alpha = boostAlpha
+      native.drawRect(drawLeft, 0f, drawRight, coverH, scratch.shaderPaint)
+    }
+  }
   scratch.shaderPaint.shader = null
   scratch.shaderPaint.alpha = 255
   patina.shader.setLocalMatrix(null)
@@ -4085,9 +4111,11 @@ private fun drawSpineClothPatina(
   bodyRow: Int,
   cornerSteps: Int,
   visiblePartCount: Int,
+  intensity: Float,
   scratch: StageDrawScratch,
 ) {
-  if (visiblePartCount <= 0 || cols <= 0) return
+  val safeIntensity = sanitizeClothPatinaIntensity(intensity)
+  if (safeIntensity <= 0.001f || visiblePartCount <= 0 || cols <= 0) return
   val mapping =
     BookStage3dClothPatina.resolveSurfaceMapping(
       surface = ClothPatinaSurface.SPINE,
@@ -4096,7 +4124,8 @@ private fun drawSpineClothPatina(
       spineArcWidthPx = spineArcW,
       grooveWidthPx = 0f,
     )
-  val alphaInt = (mapping.intensityMultiplier * 255f).roundToInt().coerceIn(0, 255)
+  val baseScale = safeIntensity.coerceAtMost(1f)
+  val alphaInt = (mapping.intensityMultiplier * baseScale * 255f).roundToInt().coerceIn(0, 255)
   if (alphaInt <= 0) return
 
   val safeTile = patina.bitmap.width.coerceAtLeast(1).toFloat()
@@ -4203,6 +4232,27 @@ private fun drawSpineClothPatina(
     0,
     scratch.shaderPaint,
   )
+  if (safeIntensity > 1.001f) {
+    val boostFactor = (safeIntensity - 1f).coerceIn(0f, 1f) * 0.72f
+    val boostAlpha = (mapping.intensityMultiplier * boostFactor * 255f).roundToInt().coerceIn(0, 255)
+    if (boostAlpha > 0) {
+      scratch.shaderPaint.alpha = boostAlpha
+      native.drawVertices(
+        android.graphics.Canvas.VertexMode.TRIANGLES,
+        floatIdx,
+        verts,
+        0,
+        texs,
+        0,
+        null,
+        0,
+        null,
+        0,
+        0,
+        scratch.shaderPaint,
+      )
+    }
+  }
   scratch.shaderPaint.shader = null
   scratch.shaderPaint.alpha = 255
 }
@@ -4227,6 +4277,7 @@ private fun DrawScope.renderFrontCoverFace(
   pageEdgeShadow: Color,
   frontLayouts: StageTypographicFrontLayouts?,
   clothPatina: CachedClothPatinaResource?,
+  clothPatinaIntensity: Float,
   scratch: StageDrawScratch,
 ) {
 
@@ -4378,6 +4429,7 @@ private fun DrawScope.renderFrontCoverFace(
             spineArcW = spineArcW,
             drawLeft = 0f,
             drawRight = coverW,
+            intensity = clothPatinaIntensity,
             scratch = scratch,
           )
         }
@@ -4493,6 +4545,7 @@ private fun DrawScope.renderBackCoverFace(
   backPrepared: StageBackCoverPreparedData,
   isTypographicBook: Boolean,
   clothPatina: CachedClothPatinaResource?,
+  clothPatinaIntensity: Float,
   scratch: StageDrawScratch,
 ) {
 
@@ -4594,6 +4647,8 @@ private fun DrawScope.renderBackCoverFace(
           spineArcW = spineArcW,
           drawLeft = 0f,
           drawRight = coverW,
+          originXOverride = null,
+          intensity = clothPatinaIntensity,
           scratch = scratch,
         )
       }

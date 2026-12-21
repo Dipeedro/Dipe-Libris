@@ -26,4 +26,9 @@
     <string name="dev_lab_telemetry_zoom">Zoom %1$d%%</string>
     <string name="dev_lab_back_cd">Back</string>
     <string name="dev_lab_edition_default">Edition %1$d</string>
+    <string name="dev_lab_cloth_hue_label">Cloth hue</string>
+    <string name="dev_lab_cloth_hue_value">%1$d°</string>
+    <string name="dev_lab_cloth_patina_label">Patina</string>
+    <string name="dev_lab_cloth_patina_value">%1$d%%</string>
+    <string name="dev_lab_material_reset">Reset material</string>
 </resources>

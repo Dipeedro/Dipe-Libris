@@ -53,6 +53,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +62,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +83,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -122,6 +127,8 @@ fun BookStage3dLabScreen(
 
   var controlsHidden by rememberSaveable { mutableStateOf(false) }
   var showWireframe by rememberSaveable { mutableStateOf(false) }
+  var clothHueShiftDeg by rememberSaveable { mutableFloatStateOf(0f) }
+  var clothPatinaIntensity by rememberSaveable { mutableFloatStateOf(1f) }
   var showLibraryPicker by remember { mutableStateOf(false) }
   var viewportSize by remember { mutableStateOf(IntSize.Zero) }
   var resetJob by remember { mutableStateOf<Job?>(null) }
@@ -295,6 +302,8 @@ fun BookStage3dLabScreen(
             testTag = "lab_cinematic_book_3d_stage",
             showWireframeOverlay = showWireframe,
             onMetricsUpdated = null,
+            clothHueShiftDeg = clothHueShiftDeg,
+            clothPatinaIntensity = clothPatinaIntensity,
             modifier = Modifier.fillMaxSize(),
           )
         }
@@ -386,6 +395,14 @@ fun BookStage3dLabScreen(
         uiState = uiState,
         cameraState = cameraState,
         isCompactLandscape = isCompactLandscape,
+        clothHueShiftDeg = clothHueShiftDeg,
+        clothPatinaIntensity = clothPatinaIntensity,
+        onClothHueShiftChange = { clothHueShiftDeg = it },
+        onClothPatinaIntensityChange = { clothPatinaIntensity = it },
+        onResetMaterialControls = {
+          clothHueShiftDeg = 0f
+          clothPatinaIntensity = 1f
+        },
         onSelectModelType = { type ->
           onSelectModelType(type)
           if (type == BookLabModelType.LIBRARY_BOOK && uiState.libraryBooks.isNotEmpty() && uiState.modelType == BookLabModelType.LIBRARY_BOOK) {
@@ -604,6 +621,11 @@ private fun LabBottomHud(
   uiState: BookStage3dLabUiState,
   cameraState: BookStage3dLabCameraState,
   isCompactLandscape: Boolean,
+  clothHueShiftDeg: Float,
+  clothPatinaIntensity: Float,
+  onClothHueShiftChange: (Float) -> Unit,
+  onClothPatinaIntensityChange: (Float) -> Unit,
+  onResetMaterialControls: () -> Unit,
   onSelectModelType: (BookLabModelType) -> Unit,
   onOpenLibraryPicker: () -> Unit,
 ) {
@@ -617,65 +639,87 @@ private fun LabBottomHud(
     )
 
   if (isCompactLandscape) {
-    Row(
+    Column(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
     ) {
       Surface(
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth(),
       ) {
-        Row(
-          modifier = Modifier.padding(horizontal = DipeSpacing.md, vertical = 10.dp),
-          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-          verticalAlignment = Alignment.CenterVertically,
+        LabMaterialControlsSection(
+          clothHueShiftDeg = clothHueShiftDeg,
+          clothPatinaIntensity = clothPatinaIntensity,
+          isCompactLandscape = true,
+          onClothHueShiftChange = onClothHueShiftChange,
+          onClothPatinaIntensityChange = onClothPatinaIntensityChange,
+          onResetMaterialControls = onResetMaterialControls,
+          modifier = Modifier.padding(horizontal = DipeSpacing.sm, vertical = 2.dp),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
         ) {
-          LabTelemetryReadout(cameraState = cameraState)
-          if (uiState.modelType == BookLabModelType.LIBRARY_BOOK && uiState.libraryBooks.isNotEmpty()) {
-            TextButton(
-              onClick = onOpenLibraryPicker,
-              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .testTag("lab_choose_book_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.SwapHoriz,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(
-                text = stringResource(R.string.dev_lab_change_book, uiState.libraryBooks.size),
-                style = DipeTheme.typography.uiLabel,
-              )
+          Row(
+            modifier = Modifier.padding(horizontal = DipeSpacing.md, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            LabTelemetryReadout(cameraState = cameraState)
+            if (uiState.modelType == BookLabModelType.LIBRARY_BOOK && uiState.libraryBooks.isNotEmpty()) {
+              TextButton(
+                onClick = onOpenLibraryPicker,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .testTag("lab_choose_book_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.SwapHoriz,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = stringResource(R.string.dev_lab_change_book, uiState.libraryBooks.size),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              }
             }
           }
         }
-      }
 
-      Spacer(modifier = Modifier.width(DipeSpacing.sm))
+        Spacer(modifier = Modifier.width(DipeSpacing.sm))
 
-      Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-        modifier = Modifier.weight(1f, fill = false),
-      ) {
-        Row(
-          modifier =
-            Modifier.horizontalScroll(rememberScrollState())
-              .padding(horizontal = DipeSpacing.sm, vertical = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
-          verticalAlignment = Alignment.CenterVertically,
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.90f),
+          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+          modifier = Modifier.weight(1f, fill = false),
         ) {
-          ModelSelectorChips(
-            selectedType = uiState.modelType,
-            chipColors = chipColors,
-            onSelectModelType = onSelectModelType,
-          )
+          Row(
+            modifier =
+              Modifier.horizontalScroll(rememberScrollState())
+                .padding(horizontal = DipeSpacing.sm, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            ModelSelectorChips(
+              selectedType = uiState.modelType,
+              chipColors = chipColors,
+              onSelectModelType = onSelectModelType,
+            )
+          }
         }
       }
     }
@@ -718,6 +762,19 @@ private fun LabBottomHud(
             }
           }
 
+          HairlineDivider()
+
+          LabMaterialControlsSection(
+            clothHueShiftDeg = clothHueShiftDeg,
+            clothPatinaIntensity = clothPatinaIntensity,
+            isCompactLandscape = false,
+            onClothHueShiftChange = onClothHueShiftChange,
+            onClothPatinaIntensityChange = onClothPatinaIntensityChange,
+            onResetMaterialControls = onResetMaterialControls,
+          )
+
+          HairlineDivider()
+
           @OptIn(ExperimentalLayoutApi::class)
           FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -731,6 +788,214 @@ private fun LabBottomHud(
             )
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LabMaterialControlsSection(
+  clothHueShiftDeg: Float,
+  clothPatinaIntensity: Float,
+  isCompactLandscape: Boolean,
+  onClothHueShiftChange: (Float) -> Unit,
+  onClothPatinaIntensityChange: (Float) -> Unit,
+  onResetMaterialControls: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val typography = LocalDipeTypography.current
+  val hueRounded = clothHueShiftDeg.roundToInt().coerceIn(0, 360)
+  val patinaPercent = (clothPatinaIntensity * 100f).roundToInt().coerceIn(0, 200)
+  val isModified = hueRounded != 0 || patinaPercent != 100
+  val hueLabel = stringResource(R.string.dev_lab_cloth_hue_label)
+  val patinaLabel = stringResource(R.string.dev_lab_cloth_patina_label)
+  val resetLabel = stringResource(R.string.dev_lab_material_reset)
+
+  val sliderColors =
+    SliderDefaults.colors(
+      thumbColor = MaterialTheme.colorScheme.secondary,
+      activeTrackColor = MaterialTheme.colorScheme.secondary,
+      inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+
+  if (isCompactLandscape) {
+    Row(
+      modifier = modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+    ) {
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      ) {
+        Text(
+          text = hueLabel,
+          style = typography.monoMetadata,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+        )
+        Slider(
+          value = clothHueShiftDeg.coerceIn(0f, 360f),
+          onValueChange = onClothHueShiftChange,
+          valueRange = 0f..360f,
+          colors = sliderColors,
+          modifier =
+            Modifier.weight(1f)
+              .semantics { contentDescription = hueLabel }
+              .testTag("lab_cloth_hue_slider"),
+        )
+        Text(
+          text = stringResource(R.string.dev_lab_cloth_hue_value, hueRounded),
+          style = typography.monoMetadata.copy(fontFeatureSettings = "tnum"),
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          modifier = Modifier.width(36.dp).testTag("lab_cloth_hue_value"),
+        )
+      }
+
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      ) {
+        Text(
+          text = patinaLabel,
+          style = typography.monoMetadata,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+        )
+        Slider(
+          value = clothPatinaIntensity.coerceIn(0f, 2f),
+          onValueChange = onClothPatinaIntensityChange,
+          valueRange = 0f..2f,
+          colors = sliderColors,
+          modifier =
+            Modifier.weight(1f)
+              .semantics { contentDescription = patinaLabel }
+              .testTag("lab_cloth_patina_slider"),
+        )
+        Text(
+          text = stringResource(R.string.dev_lab_cloth_patina_value, patinaPercent),
+          style = typography.monoMetadata.copy(fontFeatureSettings = "tnum"),
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          modifier = Modifier.width(42.dp).testTag("lab_cloth_patina_value"),
+        )
+      }
+
+      IconButton(
+        onClick = onResetMaterialControls,
+        enabled = isModified,
+        modifier =
+          Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .minimumInteractiveComponentSize()
+            .testTag("lab_material_reset_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.RestartAlt,
+          contentDescription = resetLabel,
+          tint =
+            if (isModified) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+        )
+      }
+    }
+  } else {
+    Row(
+      modifier = modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = hueLabel,
+              style = typography.monoMetadata,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+              text = stringResource(R.string.dev_lab_cloth_hue_value, hueRounded),
+              style = typography.monoMetadata.copy(fontFeatureSettings = "tnum"),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              modifier = Modifier.padding(start = 4.dp).testTag("lab_cloth_hue_value"),
+            )
+          }
+          Slider(
+            value = clothHueShiftDeg.coerceIn(0f, 360f),
+            onValueChange = onClothHueShiftChange,
+            valueRange = 0f..360f,
+            colors = sliderColors,
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(top = 10.dp)
+                .semantics { contentDescription = hueLabel }
+                .testTag("lab_cloth_hue_slider"),
+          )
+        }
+      }
+
+      Column(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = patinaLabel,
+              style = typography.monoMetadata,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+              text = stringResource(R.string.dev_lab_cloth_patina_value, patinaPercent),
+              style = typography.monoMetadata.copy(fontFeatureSettings = "tnum"),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              modifier = Modifier.padding(start = 4.dp).testTag("lab_cloth_patina_value"),
+            )
+          }
+          Slider(
+            value = clothPatinaIntensity.coerceIn(0f, 2f),
+            onValueChange = onClothPatinaIntensityChange,
+            valueRange = 0f..2f,
+            colors = sliderColors,
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(top = 10.dp)
+                .semantics { contentDescription = patinaLabel }
+                .testTag("lab_cloth_patina_slider"),
+          )
+        }
+      }
+
+      IconButton(
+        onClick = onResetMaterialControls,
+        enabled = isModified,
+        modifier =
+          Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .minimumInteractiveComponentSize()
+            .testTag("lab_material_reset_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.RestartAlt,
+          contentDescription = resetLabel,
+          tint =
+            if (isModified) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+        )
       }
     }
   }

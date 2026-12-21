@@ -18,7 +18,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
@@ -604,12 +609,16 @@ class BookStage3dLabTest {
       composeTestRule.onNodeWithTag("lab_model_typographic").assertIsDisplayed()
       composeTestRule.onNodeWithTag("lab_model_photo").assertIsDisplayed()
       composeTestRule.onNodeWithTag("lab_model_library").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_cloth_hue_slider").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_cloth_patina_slider").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("lab_material_reset_button").assertIsDisplayed()
 
       listOf(
         "lab_back_button",
         "lab_reset_button",
         "lab_wireframe_toggle",
         "lab_hide_controls_button",
+        "lab_material_reset_button",
       ).forEach { tag ->
         val bounds = composeTestRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
         assertTrue(
@@ -662,5 +671,87 @@ class BookStage3dLabTest {
       0,
       composeTestRule.onAllNodesWithTag("settings_open_3d_lab").fetchSemanticsNodes().size,
     )
+  }
+
+  @Test
+  fun materialControlsUpdateReadoutsBookSwitchingAndResetWithoutPersisting() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    val cameraState = BookStage3dLabCameraState()
+    lateinit var hostView: View
+    var stageBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      hostView = LocalView.current
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(412.dp, 860.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+            cameraState = cameraState,
+            modifier = Modifier.onGloballyPositioned { stageBounds = it.boundsInRoot() },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Defaults: Hue 0°, Patina 100%, Reset material disabled
+    composeTestRule.onNodeWithTag("lab_cloth_hue_value").assertTextEquals("0°")
+    composeTestRule.onNodeWithTag("lab_cloth_patina_value").assertTextEquals("100%")
+    composeTestRule.onNodeWithTag("lab_material_reset_button").assertIsNotEnabled()
+
+    // Move camera first to verify Reset material never resets camera pose
+    cameraState.applyOrbitDrag(deltaPx = Offset(80f, 30f), density = 1f)
+    composeTestRule.waitForIdle()
+    val orbitYaw = cameraState.yawDeg
+
+    val baseBitmap = captureRegionBitmap(hostView, stageBounds)
+
+    // Adjust Hue to 120° and Patina to 200%
+    composeTestRule.onNodeWithTag("lab_cloth_hue_slider").performSemanticsAction(SemanticsActions.SetProgress) {
+      it(120f)
+    }
+    composeTestRule.onNodeWithTag("lab_cloth_patina_slider").performSemanticsAction(SemanticsActions.SetProgress) {
+      it(2f)
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("lab_cloth_hue_value").assertTextEquals("120°")
+    composeTestRule.onNodeWithTag("lab_cloth_patina_value").assertTextEquals("200%")
+    composeTestRule.onNodeWithTag("lab_material_reset_button").assertIsEnabled()
+
+    val modifiedBitmap = captureRegionBitmap(hostView, stageBounds)
+    assertTrue(
+      "Live Hue + Patina sliders must visibly update rendered pixels",
+      countDiffPixels(baseBitmap, modifiedBitmap) > 300,
+    )
+
+    // Switch book model (Typographic -> Photo -> Typographic)
+    composeTestRule.onNodeWithTag("lab_model_photo").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_cinematic_book_3d_stage").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("lab_model_typographic").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_cloth_hue_value").assertTextEquals("120°")
+    composeTestRule.onNodeWithTag("lab_cloth_patina_value").assertTextEquals("200%")
+
+    // Reset material restores 0° & 100% while keeping camera orbit untouched
+    composeTestRule.onNodeWithTag("lab_material_reset_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_cloth_hue_value").assertTextEquals("0°")
+    composeTestRule.onNodeWithTag("lab_cloth_patina_value").assertTextEquals("100%")
+    composeTestRule.onNodeWithTag("lab_material_reset_button").assertIsNotEnabled()
+    assertEquals("Resetting material must not reset camera yaw", orbitYaw, cameraState.yawDeg, 0.01f)
+
+    // Verify no DB records were created
+    assertEquals(0, runBlocking { libraryRepo.observeAllBooks().first().size })
+
+    baseBitmap.recycle()
+    modifiedBitmap.recycle()
   }
 }
