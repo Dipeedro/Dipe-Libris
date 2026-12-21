@@ -665,6 +665,16 @@ internal fun DrawScope.renderCinematicBookStage(
     scratch = scratch,
   )
 
+  if (isFavorite && projection.pageTopCenterFace.isVisible) {
+    with(BookStage3dRibbonGeometry) {
+      renderInteriorLead(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
+    }
+  }
+
   if (topHeadbandActive) {
     renderEndCapWovenHeadband(
       endCap = projection.spineTopEndCap,
@@ -678,15 +688,6 @@ internal fun DrawScope.renderCinematicBookStage(
       material = material,
       scratch = scratch,
     )
-  }
-  if (isFavorite && projection.pageTopCenterFace.isVisible) {
-    with(BookStage3dRibbonGeometry) {
-      renderInteriorLead(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
   }
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)
