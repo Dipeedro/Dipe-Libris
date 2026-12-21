@@ -100,12 +100,26 @@ class BookStage3dRibbonGeometryTest {
             0.002f,
           )
           assertTrue(
-            "Thickness must remain thin and physical at $ctx (${m.ribbonThicknessPx})",
-            m.ribbonThicknessPx in (0.35f * density)..(1.0f * density),
+            "Natural drape thickness must stay ultra-thin (~0.4 mm scale) at $ctx (${m.ribbonThicknessPx})",
+            m.ribbonThicknessPx in (0.18f * density)..(0.38f * density),
           )
           assertTrue(
-            "Anchor lead must connect seamlessly into exterior tuck at $ctx (gap=${m.anchorLeadGapPx})",
-            m.anchorLeadGapPx <= 0.65f * density,
+            "Drape length must reach 20-25% of front cover height at $ctx (ratio=${m.dropToCoverHeightRatio})",
+            m.dropToCoverHeightRatio in 0.20f..0.25f,
+          )
+          assertTrue(
+            "Drape must exhibit an organic S-curve sway at $ctx (sway=${m.swaySpanPx})",
+            m.swaySpanPx >= 1.0f * density,
+          )
+          assertTrue(
+            "Tip must feature a subtle diagonal textile bias cut at $ctx (bias=${m.biasCutPx})",
+            m.biasCutPx >= 1.0f * density,
+          )
+          assertEquals(
+            "Unified spline must have zero handoff gap at $ctx",
+            0f,
+            m.anchorLeadGapPx,
+            0.001f,
           )
           assertEquals(
             "No visible ribbon quad may invert winding at $ctx (inverted=${m.invertedVisibleQuadCount})",
@@ -268,12 +282,13 @@ class BookStage3dRibbonGeometryTest {
     assertTrue("Fore-edge lateral view must reveal ribbon in profile (found $sideRibbonPx px)", sideRibbonPx > 12)
     sideBmp.recycle()
 
-    // Sheet 1: 6 angles x 3 themes (Paper, Sepia, Ink)
+    // Sheet 1: 8 angles (incl. top-down + extreme pitches) x 3 themes (Paper, Sepia, Ink)
     val reportDir = File("build/reports/r27b32").apply { mkdirs() }
     val angleSpecs =
       listOf(
         "3/4 (-28,15)" to BookStage3dPose(-28f, 15f),
         "Frente (0,0)" to BookStage3dPose(0f, 0f),
+        "Topo (0,26)" to BookStage3dPose(0f, 26f),
         "Lateral (90,6)" to BookStage3dPose(90f, 6f),
         "Lombada (270,15)" to BookStage3dPose(270f, 15f),
         "Traseira (180,15)" to BookStage3dPose(180f, 15f),
@@ -340,11 +355,11 @@ class BookStage3dRibbonGeometryTest {
           }
         }
       }
-      // Row 3: Macro close-up crops showing physical ribbon arch, side edge thickness, shadow, and notch
+      // Row 3: Macro close-up crops framing top-page lead, relaxed rim transition, S-drape, and diagonal tip
       val macroSpecs =
         listOf(
           Triple("Macro 3/4 Terracota", terracottaBook, BookStage3dPose(-28f, 15f) to (420 to false)),
-          Triple("Macro Pitch+ Terracota", terracottaBook, BookStage3dPose(-28f, 26f) to (420 to false)),
+          Triple("Macro Topo (0,26)", terracottaBook, BookStage3dPose(0f, 26f) to (420 to false)),
           Triple("Macro Lateral 90°", terracottaBook, BookStage3dPose(90f, 8f) to (420 to false)),
           Triple("Macro 950p Grosso", terracottaBook, BookStage3dPose(-28f, 15f) to (950 to false)),
           Triple("Macro Foto", greenBook, BookStage3dPose(-28f, 15f) to (420 to true)),
@@ -356,10 +371,15 @@ class BookStage3dRibbonGeometryTest {
         val (pages, isPhoto) = cfg
         val bmp = capture(title, AppThemeMode.PAPER, pose, pages = pages, photo = isPhoto)
         try {
-          val cw = (bmp.width * 0.36f).roundToInt()
-          val ch = (bmp.height * 0.36f).roundToInt()
-          val sx = if (pose.yawDeg == 90f) (bmp.width * 0.32f).roundToInt() else (bmp.width * 0.42f).roundToInt()
-          val sy = (bmp.height * 0.06f).roundToInt()
+          val cw = (bmp.width * 0.44f).roundToInt()
+          val ch = (bmp.height * 0.44f).roundToInt()
+          val sx =
+            when {
+              pose.yawDeg == 90f -> (bmp.width * 0.28f).roundToInt()
+              pose.yawDeg == 0f -> (bmp.width * 0.34f).roundToInt()
+              else -> (bmp.width * 0.36f).roundToInt()
+            }
+          val sy = (bmp.height * 0.05f).roundToInt()
           val src = android.graphics.Rect(sx, sy, (sx + cw).coerceAtMost(bmp.width), (sy + ch).coerceAtMost(bmp.height))
           val x0 = col * tileW
           c2.drawBitmap(bmp, src, android.graphics.Rect(x0, macroRowY + 18, x0 + tileW, macroRowY + tileH), null)
