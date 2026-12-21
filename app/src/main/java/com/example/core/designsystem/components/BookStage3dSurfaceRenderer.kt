@@ -230,6 +230,7 @@ internal class StageDrawScratch {
   val patinaMatrix = Matrix()
   val spinePatinaVerts = FloatArray(MAX_SPINE_GRID_CELLS * 12)
   val spinePatinaTexs = FloatArray(MAX_SPINE_GRID_CELLS * 12)
+  val ribbonScratch = StageRibbonQuadScratch()
 }
 
 internal data class StageTypographicFrontLayouts(
@@ -559,6 +560,13 @@ internal fun DrawScope.renderCinematicBookStage(
   val activeClothPatina =
     if (isTypographicBook && safePatinaIntensity > 0.001f) clothPatina else null
   val sharedSpineArcW = projection.spineArcLengthPx.coerceAtLeast(projection.thicknessPx).coerceAtLeast(1f)
+  if (isFavorite) {
+    BookStage3dRibbonGeometry.populate(
+      projection = projection,
+      densityScale = density,
+      scratch = scratch.ribbonScratch,
+    )
+  }
 
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
@@ -631,12 +639,24 @@ internal fun DrawScope.renderCinematicBookStage(
             it.vStart >= 0.30f
         })
 
+  val ribbonExteriorInFront = projection.frontFace.normal3d.z < 0f
+  val ribbonExteriorDeepRear = projection.frontFace.normal3d.z > 0.14f
+
   drawBoardRimLayer(BookStageDepthLayer.FAR_BOARD_DETAIL)
   renderEndCapInteriorClosures(
     projection = projection,
     material = material,
     scratch = scratch,
   )
+  if (isFavorite && ribbonExteriorDeepRear) {
+    with(BookStage3dRibbonGeometry) {
+      renderExterior(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
+    }
+  }
   drawVisibleOverhangUndersides()
 
   renderCurvedRecessedPageBlock(
@@ -659,8 +679,26 @@ internal fun DrawScope.renderCinematicBookStage(
       scratch = scratch,
     )
   }
+  if (isFavorite && projection.pageTopCenterFace.isVisible) {
+    with(BookStage3dRibbonGeometry) {
+      renderInteriorLead(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
+    }
+  }
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)
+  if (isFavorite && !ribbonExteriorInFront && !ribbonExteriorDeepRear) {
+    with(BookStage3dRibbonGeometry) {
+      renderExterior(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
+    }
+  }
 
   // 3. Decoupled outer shell ordering across front/back covers, 3D French Grooves, and curved spine.
   // Part IDs: 0 = BackCover, 1 = FrontCover, 2 = BackGroove, 3 = FrontGroove, 4 = CurvedSpine
@@ -791,6 +829,16 @@ internal fun DrawScope.renderCinematicBookStage(
           clothPatinaIntensity = safePatinaIntensity,
           scratch = scratch,
         )
+    }
+  }
+
+  if (isFavorite && ribbonExteriorInFront) {
+    with(BookStage3dRibbonGeometry) {
+      renderExterior(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
     }
   }
 }
@@ -4395,9 +4443,6 @@ private fun DrawScope.renderFrontCoverFace(
           loadedDrawable.draw(native)
           loadedDrawable.bounds = scratch.prevDrawableBounds
         }
-        if (isFavorite) {
-          drawStageFavoriteRibbon(coverW = coverW, ribbonColor = favoriteRibbonColor, path = scratch.ribbonPath)
-        }
         // Subtle isotropic matte coating micro-variation (strictly zero cloth weave, zero contrast loss)
         StageSurfaceTextureProvider.mattePhotoMicroShader()?.let { matteShader ->
           scratch.shaderPaint.shader = matteShader
@@ -4454,17 +4499,12 @@ private fun DrawScope.renderFrontCoverFace(
           finishKind = 0,
           scratch = scratch,
         )
-        // 2. Crisp stamped/printed editorial typography, frame, and ribbon strictly above the woven cloth
+    // 2. Crisp stamped/printed editorial typography and frame strictly above the woven cloth
         drawStageTypographicFrontContent(
           coverW = coverW,
           coverH = coverH,
           palette = coverPaletteEntry,
-          isFavorite = isFavorite,
-          favoriteRibbonColor = favoriteRibbonColor,
-          pageEdgeLight = pageEdgeLight,
-          pageEdgeShadow = pageEdgeShadow,
           layouts = frontLayouts,
-          ribbonPath = scratch.ribbonPath,
         )
       }
     }
@@ -4472,6 +4512,14 @@ private fun DrawScope.renderFrontCoverFace(
     // Subtle hinge crease shadow only on steep edges/lighting without dimming photo center
     if (grazingShadeAlpha > 0.005f) {
       drawRect(color = Color(0xFF161310).copy(alpha = grazingShadeAlpha), size = Size(coverW, coverH))
+    }
+    if (isFavorite) {
+      with(BookStage3dRibbonGeometry) {
+        renderContactShadow(
+          material = material,
+          scratch = scratch.ribbonScratch,
+        )
+      }
     }
     if (loadedDrawable != null) {
       val matteSheen = (sheenAlpha * material.photoMatteFinish.sheenScale).coerceIn(0f, 0.026f)
@@ -4819,40 +4867,11 @@ private fun DrawScope.renderBackCoverFace(
   }
 }
 
-private fun DrawScope.drawStageFavoriteRibbon(
-  coverW: Float,
-  ribbonColor: Color,
-  path: Path,
-  endInsetPx: Float = 13.dp.toPx(),
-) {
-  val isTiny = coverW < 92.dp.toPx()
-  val rWidth = (if (isTiny) 5.dp else 8.dp).toPx()
-  val rHeight = (if (isTiny) 14.dp else 23.dp).toPx()
-  val rEnd = if (isTiny) 6.dp.toPx() else endInsetPx
-  val rRight = coverW - rEnd
-  val rLeft = rRight - rWidth
-  val rMid = (rLeft + rRight) * 0.5f
-  val notch = (if (isTiny) 2.5.dp else 3.5.dp).toPx()
-  path.reset()
-  path.moveTo(rLeft, 0f)
-  path.lineTo(rRight, 0f)
-  path.lineTo(rRight, rHeight)
-  path.lineTo(rMid, rHeight - notch)
-  path.lineTo(rLeft, rHeight)
-  path.close()
-  drawPath(path = path, color = ribbonColor)
-}
-
 private fun DrawScope.drawStageTypographicFrontContent(
   coverW: Float,
   coverH: Float,
   palette: com.example.core.designsystem.DipeCoverPaletteEntry,
-  isFavorite: Boolean,
-  favoriteRibbonColor: Color,
-  pageEdgeLight: Color,
-  pageEdgeShadow: Color,
   layouts: StageTypographicFrontLayouts,
-  ribbonPath: Path,
 ) {
   val isTiny = coverW < 92.dp.toPx()
 
@@ -4871,15 +4890,6 @@ private fun DrawScope.drawStageTypographicFrontContent(
         style = Stroke(width = 0.75.dp.toPx()),
       )
     }
-  }
-
-  if (isFavorite) {
-    drawStageFavoriteRibbon(
-      coverW = coverW,
-      ribbonColor = favoriteRibbonColor,
-      path = ribbonPath,
-      endInsetPx = 13.dp.toPx(),
-    )
   }
 
   val padStart = coverW * 0.14f
