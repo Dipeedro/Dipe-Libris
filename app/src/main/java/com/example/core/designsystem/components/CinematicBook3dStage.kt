@@ -333,6 +333,35 @@ fun CinematicBook3dStage(
       }
     }
 
+  val isTypographicSurface = showTypographicFront && loadedDrawable == null && !isPhotoLoading
+  val ribbonResolution =
+    remember(
+      isTypographicSurface,
+      coverPaletteEntry.clothColor,
+      typographicAnalysis.groundConfidence,
+      themeTone,
+      coverTokens.favoriteRibbon,
+    ) {
+      if (isTypographicSurface) {
+        BookStage3dRibbonPalette.resolve(
+          referenceColor = coverPaletteEntry.clothColor,
+          groundConfidence = typographicAnalysis.groundConfidence,
+          themeTone = themeTone,
+          enableAdaptive = true,
+        )
+      } else {
+        null
+      }
+    }
+  val targetTypographicRibbonColor = ribbonResolution?.ribbonColor ?: coverTokens.favoriteRibbon
+  val animatedTypographicRibbonColor by animateColorAsState(
+    targetValue = targetTypographicRibbonColor,
+    animationSpec = tween(durationMillis = 220),
+    label = "favorite_ribbon",
+  )
+  val effectiveFavoriteRibbonColor =
+    if (isTypographicSurface) animatedTypographicRibbonColor else coverTokens.favoriteRibbon
+
   val coverAspectRatio =
     remember(loadedDrawable, contentScale) {
       if (contentScale == ContentScale.Fit && loadedDrawable != null) {
@@ -771,7 +800,7 @@ fun CinematicBook3dStage(
         loadingBackdropColor = loadingBackdropColor,
         contentScale = contentScale,
         coverPaletteEntry = coverPaletteEntry,
-        favoriteRibbonColor = coverTokens.favoriteRibbon,
+        favoriteRibbonColor = effectiveFavoriteRibbonColor,
         isFavorite = isFavorite,
         pageEdgeLight = coverTokens.pageEdgeLight,
         pageEdgeShadow = coverTokens.pageEdgeShadow,
