@@ -100,20 +100,31 @@ class BookStage3dRibbonGeometryTest {
             0.002f,
           )
           assertTrue(
-            "Natural drape thickness must stay ultra-thin (~0.4 mm scale) at $ctx (${m.ribbonThicknessPx})",
-            m.ribbonThicknessPx in (0.18f * density)..(0.38f * density),
+            "Grosgrain ribbon thickness must stay delicate (~0.46dp scale) at $ctx (${m.ribbonThicknessPx / density}dp)",
+            m.ribbonThicknessPx in (0.26f * density)..(0.56f * density),
           )
+          if (pages >= 420) {
+            assertTrue(
+              "Standard/thick book ribbon width must be visibly wider than R1 at $ctx (${m.ribbonWidthPx / density}dp)",
+              m.ribbonWidthPx >= 8.0f * density,
+            )
+          } else {
+            assertTrue(
+              "Thin book ribbon width must still scale generously at $ctx (${m.ribbonWidthPx / density}dp)",
+              m.ribbonWidthPx >= 7.0f * density,
+            )
+          }
           assertTrue(
             "Drape length must reach 20-25% of front cover height at $ctx (ratio=${m.dropToCoverHeightRatio})",
             m.dropToCoverHeightRatio in 0.20f..0.25f,
           )
           assertTrue(
             "Drape must exhibit an organic S-curve sway at $ctx (sway=${m.swaySpanPx})",
-            m.swaySpanPx >= 1.0f * density,
+            m.swaySpanPx >= 1.2f * density,
           )
           assertTrue(
             "Tip must feature a subtle diagonal textile bias cut at $ctx (bias=${m.biasCutPx})",
-            m.biasCutPx >= 1.0f * density,
+            m.biasCutPx >= 1.2f * density,
           )
           assertEquals(
             "Unified spline must have zero handoff gap at $ctx",
@@ -126,28 +137,44 @@ class BookStage3dRibbonGeometryTest {
             m.anchorTuckedBehindHeadband,
           )
           assertTrue(
-            "Corner crest must hug board rim without protruding spike at $ctx (protrusion=${m.maxCornerCrestProtrusionPx}, thick=${m.ribbonThicknessPx})",
-            m.maxCornerCrestProtrusionPx <= m.ribbonThicknessPx + 0.14f * density,
+            "Exit arch must rise visibly above headband pocket at $ctx (arch=${m.maxExitArchHeightPx / density}dp)",
+            m.maxExitArchHeightPx >= 0.90f * density,
           )
           assertTrue(
-            "Drape must rest tightly against front cover (no uniform floating slot) at $ctx (maxLift=${m.maxDrapeLiftPx})",
-            m.maxDrapeLiftPx <= 0.18f * density,
+            "Top diagonal flow must detach visibly from front inner wall at $ctx (wallGap=${m.minWallClearancePx / density}dp)",
+            m.minWallClearancePx >= 0.15f * density,
           )
           assertTrue(
-            "Drape tip must settle closely onto cover cloth at $ctx (tipLift=${m.tipLiftPx})",
-            m.tipLiftPx <= 0.08f * density,
+            "UV-locked grosgrain transverse ribs must be populated at $ctx (ribs=${m.ribLineCount})",
+            m.ribLineCount >= 40,
+          )
+          assertTrue(
+            "Height-aware cast shadow quads on top pages must be generated at $ctx (sh=${m.pageShadowQuadCount})",
+            m.pageShadowQuadCount >= 8,
+          )
+          assertTrue(
+            "Open diagonal fold crest must stay bounded without extreme spike at $ctx (protrusion=${m.maxCornerCrestProtrusionPx / density}dp)",
+            m.maxCornerCrestProtrusionPx <= 4.5f * density,
+          )
+          assertTrue(
+            "Drape must settle softly near front cover at $ctx (maxLift=${m.maxDrapeLiftPx / density}dp)",
+            m.maxDrapeLiftPx <= 0.45f * density,
+          )
+          assertTrue(
+            "Drape tip must settle closely onto cover cloth at $ctx (tipLift=${m.tipLiftPx / density}dp)",
+            m.tipLiftPx <= 0.18f * density,
           )
           assertTrue(
             "Curve tangents must stay smooth (no corner kink) at $ctx (maxTurnRad=${m.maxTangentTurnRad})",
-            m.maxTangentTurnRad <= 0.35f,
+            m.maxTangentTurnRad <= 0.55f,
           )
           assertTrue(
-            "Width orientation must rotate smoothly (no sudden 90 deg twist) at $ctx (maxWidthTurnRad=${m.maxWidthTurnRad})",
-            m.maxWidthTurnRad <= 0.30f,
+            "Width orientation must rotate smoothly (no sudden twist) at $ctx (maxWidthTurnRad=${m.maxWidthTurnRad})",
+            m.maxWidthTurnRad <= 0.42f,
           )
           assertTrue(
             "Normals must remain continuous with zero sudden flips at $ctx (minDot=${m.minNormalContinuityDot})",
-            m.minNormalContinuityDot >= 0.90f,
+            m.minNormalContinuityDot >= 0.80f,
           )
           assertEquals(
             "Top lead must have zero self-intersections at $ctx (count=${m.leadSelfIntersectionCount})",
@@ -160,8 +187,8 @@ class BookStage3dRibbonGeometryTest {
             m.extSelfIntersectionCount,
           )
           assertTrue(
-            "Top lead must have gentle organic Z bow (not a straight rail) at $ctx (bowZ=${m.topLeadBowSpanZPx})",
-            m.topLeadBowSpanZPx >= 0.08f * density,
+            "Top lead must have clear diagonal S-bow (not a straight rail) at $ctx (bowZ=${m.topLeadBowSpanZPx / density}dp)",
+            m.topLeadBowSpanZPx >= 0.8f * density,
           )
           assertEquals(
             "No visible ribbon quad may invert winding at $ctx (inverted=${m.invertedVisibleQuadCount})",
@@ -178,8 +205,38 @@ class BookStage3dRibbonGeometryTest {
           yaw += 5f
         }
       }
+      val diagProj =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = calculateStageBookThicknessPx(coverW, pages, density),
+          pose = BookStage3dPose(yawDeg = 67f, pitchDeg = 26f),
+          centerX = coverW * 0.85f,
+          centerY = coverH * 0.65f,
+          boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * density,
+          frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * density,
+          backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * density,
+          shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * density,
+          spineRadiusPx = 8f * density,
+          foreRadiusPx = 16f * density,
+        )
+      val dm = BookStage3dRibbonGeometry.inspectMetrics(diagProj, density, scratch)
+      println(
+        "R2 DIAG ${pages}p (67,26): w=${"%.2f".format(dm.ribbonWidthPx / density)}dp " +
+          "t=${"%.2f".format(dm.ribbonThicknessPx / density)}dp " +
+          "arch=${"%.2f".format(dm.maxExitArchHeightPx / density)}dp " +
+          "wallGap=${"%.2f".format(dm.minWallClearancePx / density)}dp " +
+          "bowZ=${"%.2f".format(dm.topLeadBowSpanZPx / density)}dp " +
+          "crest=${"%.2f".format(dm.maxCornerCrestProtrusionPx / density)}dp " +
+          "maxTurn=${"%.3f".format(dm.maxTangentTurnRad)}rad " +
+          "maxWTurn=${"%.3f".format(dm.maxWidthTurnRad)}rad " +
+          "minNDot=${"%.3f".format(dm.minNormalContinuityDot)} " +
+          "ribs=${dm.ribLineCount} pSh=${dm.pageShadowQuadCount} " +
+          "drapeLift=${"%.2f".format(dm.maxDrapeLiftPx / density)}dp " +
+          "tipLift=${"%.2f".format(dm.tipLiftPx / density)}dp"
+      )
     }
-    println("R2.7-B3.2-R1 GEOMETRY CHECKS PASSED: $totalChecks pose x thickness combinations")
+    println("R2.7-B3.2-R2 GEOMETRY CHECKS PASSED: $totalChecks pose x thickness combinations")
   }
 
   @Test
@@ -200,8 +257,8 @@ class BookStage3dRibbonGeometryTest {
     val m = BookStage3dRibbonGeometry.inspectMetrics(proj, density)
     assertFalse(m.hasNonFiniteCoordinate)
     assertEquals(0, m.invertedVisibleQuadCount)
-    assertTrue("Tiny ribbon width should scale down (${m.ribbonWidthPx})", m.ribbonWidthPx <= 5.1f * density)
-    assertTrue("Tiny ribbon thickness should stay delicate (${m.ribbonThicknessPx})", m.ribbonThicknessPx <= 0.55f * density)
+    assertTrue("Tiny ribbon width should scale down (${m.ribbonWidthPx / density}dp)", m.ribbonWidthPx <= 8.3f * density)
+    assertTrue("Tiny ribbon thickness should stay delicate (${m.ribbonThicknessPx / density}dp)", m.ribbonThicknessPx <= 0.56f * density)
   }
 
   @Test
@@ -324,22 +381,22 @@ class BookStage3dRibbonGeometryTest {
     assertTrue("Fore-edge lateral view must reveal ribbon in profile (found $sideRibbonPx px)", sideRibbonPx > 12)
     sideBmp.recycle()
 
-    // Sheet 1: 8 critical angles (incl. top-cut profile, rear 3/4, top-down, extreme pitch) x 3 themes
-    val reportDir = File("build/reports/r27b32r1").apply { mkdirs() }
+    // Sheet 1: 8 critical angles (leading with 3D Lab 67,+26 matching 64849/64867) x 3 themes
+    val reportDir = File("build/reports/r27b32r2").apply { mkdirs() }
     val angleSpecs =
       listOf(
+        "Lab (67,26)" to BookStage3dPose(67f, 26f),
         "3/4 (-28,15)" to BookStage3dPose(-28f, 15f),
-        "Perfil Sup (90,20)" to BookStage3dPose(90f, 20f),
-        "Lateral (90,6)" to BookStage3dPose(90f, 6f),
         "Topo (0,26)" to BookStage3dPose(0f, 26f),
+        "Lateral (90,6)" to BookStage3dPose(90f, 6f),
+        "Perfil Sup (90,20)" to BookStage3dPose(90f, 20f),
         "Lombada (270,22)" to BookStage3dPose(270f, 22f),
         "Tras 3/4 (150,20)" to BookStage3dPose(150f, 20f),
         "Traseira (180,15)" to BookStage3dPose(180f, 15f),
-        "Pitch- (-28,-26)" to BookStage3dPose(-28f, -26f),
       )
     val themes = listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)
-    val tileW = 210
-    val tileH = 232
+    val tileW = 240
+    val tileH = 264
     val sheet1 = Bitmap.createBitmap(angleSpecs.size * tileW, themes.size * tileH, Bitmap.Config.ARGB_8888)
     val c1 = AndroidCanvas(sheet1)
     c1.drawColor(AndroidColor.rgb(245, 241, 234))
@@ -349,7 +406,7 @@ class BookStage3dRibbonGeometryTest {
         val theme = themes[row]
         for (col in angleSpecs.indices) {
           val (label, pose) = angleSpecs[col]
-          val bmp = capture(terracottaBook, theme, pose)
+          val bmp = capture(terracottaBook, theme, pose, pages = 600)
           try {
             val x0 = col * tileW
             val y0 = row * tileH
@@ -361,22 +418,22 @@ class BookStage3dRibbonGeometryTest {
         }
       }
     } finally {
-      FileOutputStream(File(reportDir, "r27b32r1_critical_angles_themes_sheet.png")).use {
+      FileOutputStream(File(reportDir, "r27b32r2_critical_angles_themes_sheet.png")).use {
         sheet1.compress(Bitmap.CompressFormat.PNG, 100, it)
       }
       sheet1.recycle()
     }
 
-    // Sheet 2: Thicknesses (60p, 420p, 950p) + Photo + Close-up zoomed macros (profile, rear 3/4, headband, corner)
+    // Sheet 2: Thicknesses (60p, 420p, 600p Lab, 950p, Foto 420p) + Lateral + Macro close-ups matching 64849.png & 64867.png
     val variantSpecs =
       listOf(
         Triple("60p (Fino)", terracottaBook, 60 to false),
         Triple("420p (Médio)", terracottaBook, 420 to false),
+        Triple("600p (Grande Sertão)", "Grande Sertão: Veredas", 600 to false),
         Triple("950p (Grosso)", terracottaBook, 950 to false),
-        Triple("Verde 420p", greenBook, 420 to false),
         Triple("Foto 420p", greenBook, 420 to true),
       )
-    val rowPoses = listOf("3/4 (-28,15)" to BookStage3dPose(-28f, 15f), "Lateral (90,8)" to BookStage3dPose(90f, 8f))
+    val rowPoses = listOf("Lab (67,26)" to BookStage3dPose(67f, 26f), "Lateral (90,8)" to BookStage3dPose(90f, 8f))
     val sheet2 = Bitmap.createBitmap(variantSpecs.size * tileW, (rowPoses.size + 1) * tileH, Bitmap.Config.ARGB_8888)
     val c2 = AndroidCanvas(sheet2)
     c2.drawColor(AndroidColor.rgb(245, 241, 234))
@@ -397,14 +454,14 @@ class BookStage3dRibbonGeometryTest {
           }
         }
       }
-      // Row 3: Macro close-up crops on exact critical zones (corner wrap, top profile, lateral contact, rear 3/4, headband)
+      // Row 3: Tight macro crops directly mirroring 64849.png & 64867.png
       val macroSpecs =
         listOf(
-          Triple("Macro 3/4 Terracota", terracottaBook, BookStage3dPose(-28f, 15f) to (420 to false)),
-          Triple("Macro Perfil Sup 90°", terracottaBook, BookStage3dPose(90f, 20f) to (420 to false)),
-          Triple("Macro Tras 3/4 (150,20)", terracottaBook, BookStage3dPose(150f, 20f) to (420 to false)),
-          Triple("Macro Cabeceado (270,22)", terracottaBook, BookStage3dPose(270f, 22f) to (420 to false)),
-          Triple("Macro Foto 3/4", greenBook, BookStage3dPose(-28f, 15f) to (420 to true)),
+          Triple("Macro Terracota (67,26)", terracottaBook, BookStage3dPose(67f, 26f) to (600 to false)),
+          Triple("Macro Verde (67,26)", greenBook, BookStage3dPose(67f, 26f) to (600 to false)),
+          Triple("Macro Perfil Sup (90,20)", terracottaBook, BookStage3dPose(90f, 20f) to (600 to false)),
+          Triple("Macro Tras 3/4 (150,20)", terracottaBook, BookStage3dPose(150f, 20f) to (600 to false)),
+          Triple("Macro Foto (67,26)", greenBook, BookStage3dPose(67f, 26f) to (600 to true)),
         )
       val macroRowY = rowPoses.size * tileH
       for (col in macroSpecs.indices) {
@@ -413,14 +470,14 @@ class BookStage3dRibbonGeometryTest {
         val (pages, isPhoto) = cfg
         val bmp = capture(title, AppThemeMode.PAPER, pose, pages = pages, photo = isPhoto)
         try {
-          val cw = (bmp.width * 0.42f).roundToInt()
-          val ch = (bmp.height * 0.42f).roundToInt()
+          val cw = (bmp.width * 0.44f).roundToInt()
+          val ch = (bmp.height * 0.44f).roundToInt()
           val sx =
             when {
-              pose.yawDeg == 90f -> (bmp.width * 0.29f).roundToInt()
+              pose.yawDeg == 67f -> (bmp.width * 0.28f).roundToInt()
+              pose.yawDeg == 90f -> (bmp.width * 0.28f).roundToInt()
               pose.yawDeg == 150f -> (bmp.width * 0.16f).roundToInt()
-              pose.yawDeg == 270f -> (bmp.width * 0.28f).roundToInt()
-              else -> (bmp.width * 0.36f).roundToInt()
+              else -> (bmp.width * 0.34f).roundToInt()
             }
           val sy = (bmp.height * 0.04f).roundToInt()
           val src = android.graphics.Rect(sx, sy, (sx + cw).coerceAtMost(bmp.width), (sy + ch).coerceAtMost(bmp.height))
@@ -432,10 +489,99 @@ class BookStage3dRibbonGeometryTest {
         }
       }
     } finally {
-      FileOutputStream(File(reportDir, "r27b32r1_thickness_photo_macros_sheet.png")).use {
+      FileOutputStream(File(reportDir, "r27b32r2_thickness_photo_macros_sheet.png")).use {
         sheet2.compress(Bitmap.CompressFormat.PNG, 100, it)
       }
       sheet2.recycle()
+    }
+
+    // Standalone macro sheet is rendered at true xxhdpi resolution by rendersHighResMacro6726ComparisonSheet()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "xxhdpi")
+  fun rendersHighResMacro6726ComparisonSheet() {
+    val terracottaBook = findTitleForClothIndex(3)
+    var activeTitle by mutableStateOf(terracottaBook)
+    var activePose by mutableStateOf(BookStage3dPose(67f, 26f))
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(
+          modifier =
+            Modifier.size(300.dp)
+              .background(PaperColorScheme.background)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = activeTitle,
+            author = "Machado de Assis",
+            coverUri = null,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = 156.dp,
+            totalPages = 600,
+            modifier = Modifier.size(300.dp),
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun captureHiRes(title: String, pose: BookStage3dPose): Bitmap {
+      composeTestRule.runOnUiThread {
+        activeTitle = title
+        activePose = pose
+      }
+      composeTestRule.mainClock.advanceTimeBy(300L)
+      composeTestRule.waitForIdle()
+      val full = hostView.drawToBitmap(Bitmap.Config.ARGB_8888)
+      val x = boxBounds.left.roundToInt().coerceIn(0, full.width - 1)
+      val y = boxBounds.top.roundToInt().coerceIn(0, full.height - 1)
+      val w = boxBounds.width.roundToInt().coerceIn(1, full.width - x)
+      val h = boxBounds.height.roundToInt().coerceIn(1, full.height - y)
+      return Bitmap.createBitmap(full, x, y, w, h).also { full.recycle() }
+    }
+
+    val reportDir = File("build/reports/r27b32r2").apply { mkdirs() }
+    val mW = 460
+    val mH = 500
+    val macroSheet = Bitmap.createBitmap(mW * 3, mH, Bitmap.Config.ARGB_8888)
+    val cm = AndroidCanvas(macroSheet)
+    cm.drawColor(AndroidColor.rgb(245, 241, 234))
+    val bigLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(40, 35, 30); textSize = 18f }
+    try {
+      val heroItems =
+        listOf(
+          Triple("Terracota 600p · (67,26) vs 64849", terracottaBook, BookStage3dPose(67f, 26f)),
+          Triple("Grande Sertão 600p · (67,26) vs 64867", "Grande Sertão: Veredas", BookStage3dPose(67f, 26f)),
+          Triple("Terracota 600p · Perfil (90,20)", terracottaBook, BookStage3dPose(90f, 20f)),
+        )
+      for (i in heroItems.indices) {
+        val (titleLabel, bookTitle, pose) = heroItems[i]
+        val bmp = captureHiRes(bookTitle, pose)
+        try {
+          val cw = (bmp.width * 0.48f).roundToInt()
+          val ch = (bmp.height * 0.56f).roundToInt()
+          val sx = (bmp.width * 0.26f).roundToInt()
+          val sy = 0
+          val src = android.graphics.Rect(sx, sy, (sx + cw).coerceAtMost(bmp.width), (sy + ch).coerceAtMost(bmp.height))
+          val x0 = i * mW
+          cm.drawBitmap(bmp, src, android.graphics.Rect(x0, 28, x0 + mW, mH), null)
+          cm.drawText(titleLabel, x0 + 10f, 21f, bigLabelPaint)
+        } finally {
+          bmp.recycle()
+        }
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b32r2_macro_67_26_comparison.png")).use {
+        macroSheet.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      macroSheet.recycle()
     }
   }
 

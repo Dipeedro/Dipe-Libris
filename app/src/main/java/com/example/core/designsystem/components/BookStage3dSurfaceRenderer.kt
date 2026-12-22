@@ -667,7 +667,7 @@ internal fun DrawScope.renderCinematicBookStage(
 
   if (isFavorite && projection.pageTopCenterFace.isVisible) {
     with(BookStage3dRibbonGeometry) {
-      renderInteriorLead(
+      renderLeadUnderHeadband(
         ribbonColor = favoriteRibbonColor,
         material = material,
         scratch = scratch.ribbonScratch,
@@ -688,6 +688,15 @@ internal fun DrawScope.renderCinematicBookStage(
       material = material,
       scratch = scratch,
     )
+  }
+  if (isFavorite && projection.pageTopCenterFace.isVisible) {
+    with(BookStage3dRibbonGeometry) {
+      renderLeadOverPages(
+        ribbonColor = favoriteRibbonColor,
+        material = material,
+        scratch = scratch.ribbonScratch,
+      )
+    }
   }
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)

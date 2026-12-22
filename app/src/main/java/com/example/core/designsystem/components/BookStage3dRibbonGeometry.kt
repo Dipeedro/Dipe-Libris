@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -28,25 +27,27 @@ import kotlin.math.sqrt
 
 internal enum class RibbonQuadRole(val layerOrder: Int) {
   TOP_LEAD_SIDE(0),
-  TOP_LEAD_TOP(1),
-  INNER(2),
-  SIDE_LEFT(3),
-  SIDE_RIGHT(4),
-  TIP_END(5),
-  OUTER(6),
+  TOP_LEAD_INNER(1),
+  TOP_LEAD_TOP(2),
+  INNER(3),
+  SIDE_LEFT(4),
+  SIDE_RIGHT(5),
+  TIP_END(6),
+  OUTER(7),
 }
 
 /**
- * Reusable zero-allocation geometry and draw buffers for the procedural 3D silk/grosgrain ribbon.
- * Owned by [StageDrawScratch] so 60-144 Hz rotation allocates nothing per frame.
+ * Reusable zero-allocation geometry, UV-locked grosgrain rib, and multi-zone shadow buffers
+ * for the procedural 3D grosgrain bookmark ribbon. Owned by [StageDrawScratch].
  */
 internal class StageRibbonQuadScratch {
   // Unified continuous 3D centerline + rotation-minimizing Bishop frame (0 = under headband, last = tip)
   var stationCount: Int = 0
-  var turnStartIdx: Int = 0
-  var archStartIdx: Int = 0
-  var rimMidIdx: Int = 0
+  var archExitIdx: Int = 0
+  var foldStartIdx: Int = 0
+  var rimSeedIdx: Int = 0
   var drapeStartIdx: Int = 0
+
   val stX = FloatArray(MAX_STATIONS)
   val stY = FloatArray(MAX_STATIONS)
   val stZ = FloatArray(MAX_STATIONS)
@@ -61,9 +62,12 @@ internal class StageRibbonQuadScratch {
   val stWz = FloatArray(MAX_STATIONS)
   val stHalfW = FloatArray(MAX_STATIONS)
   val stLift = FloatArray(MAX_STATIONS)
+  val stPageHeight = FloatArray(MAX_STATIONS)
+  val stArcLen = FloatArray(MAX_STATIONS)
   val stS = FloatArray(MAX_STATIONS)
+  val stIsUnderHeadband = BooleanArray(MAX_STATIONS)
 
-  // Exterior quad pool (board rim wrap + long S-drape + diagonal textile tip)
+  // Exterior quad pool (sculptural open diagonal fold + rim wrap + front S-drape + diagonal tip)
   var extCount: Int = 0
   val extP0x = FloatArray(MAX_EXT_QUADS)
   val extP0y = FloatArray(MAX_EXT_QUADS)
@@ -79,11 +83,10 @@ internal class StageRibbonQuadScratch {
   val extDepthZ = FloatArray(MAX_EXT_QUADS)
   val extRole = IntArray(MAX_EXT_QUADS)
   val extShadeBias = FloatArray(MAX_EXT_QUADS)
-  val extS = FloatArray(MAX_EXT_QUADS)
   val extIsVisible = BooleanArray(MAX_EXT_QUADS)
   val extOrder = IntArray(MAX_EXT_QUADS)
 
-  // Interior top-of-pages silk lead quad pool (originates tucked behind/under woven headband)
+  // Interior top-of-pages quad pool (split cleanly between under-headband root & elevated over-page flow)
   var leadCount: Int = 0
   val leadP0x = FloatArray(MAX_LEAD_QUADS)
   val leadP0y = FloatArray(MAX_LEAD_QUADS)
@@ -98,8 +101,63 @@ internal class StageRibbonQuadScratch {
   val leadNz = FloatArray(MAX_LEAD_QUADS)
   val leadDepthZ = FloatArray(MAX_LEAD_QUADS)
   val leadRole = IntArray(MAX_LEAD_QUADS)
+  val leadUnderHeadband = BooleanArray(MAX_LEAD_QUADS)
   val leadIsVisible = BooleanArray(MAX_LEAD_QUADS)
   val leadOrder = IntArray(MAX_LEAD_QUADS)
+
+  // Projected shadow quads cast onto the cream top pages (height-aware offset & width)
+  var pageShadowCount: Int = 0
+  val pSh0x = FloatArray(MAX_STATIONS)
+  val pSh0y = FloatArray(MAX_STATIONS)
+  val pSh1x = FloatArray(MAX_STATIONS)
+  val pSh1y = FloatArray(MAX_STATIONS)
+  val pSh2x = FloatArray(MAX_STATIONS)
+  val pSh2y = FloatArray(MAX_STATIONS)
+  val pSh3x = FloatArray(MAX_STATIONS)
+  val pSh3y = FloatArray(MAX_STATIONS)
+  val pShAlphaMul = FloatArray(MAX_STATIONS)
+
+  // Projected grosgrain transverse ribs in exact 3D arc-length UV space (alternating crest & valley!)
+  var extRibCount: Int = 0
+  val extRib0x = FloatArray(MAX_RIBS)
+  val extRib0y = FloatArray(MAX_RIBS)
+  val extRib1x = FloatArray(MAX_RIBS)
+  val extRib1y = FloatArray(MAX_RIBS)
+  val extRibLum = FloatArray(MAX_RIBS)
+  val extRibNormal = FloatArray(MAX_RIBS * 3)
+  val extRibIsOuter = BooleanArray(MAX_RIBS)
+  val extRibIsCrest = BooleanArray(MAX_RIBS)
+
+  var leadRibCount: Int = 0
+  val leadRib0x = FloatArray(MAX_RIBS)
+  val leadRib0y = FloatArray(MAX_RIBS)
+  val leadRib1x = FloatArray(MAX_RIBS)
+  val leadRib1y = FloatArray(MAX_RIBS)
+  val leadRibLum = FloatArray(MAX_RIBS)
+  val leadRibUnderHeadband = BooleanArray(MAX_RIBS)
+  val leadRibIsCrest = BooleanArray(MAX_RIBS)
+
+  // Continuous perspective-locked woven selvage highlight lines along both outer edges
+  var extSelvageCount: Int = 0
+  val selL0x = FloatArray(MAX_STATIONS)
+  val selL0y = FloatArray(MAX_STATIONS)
+  val selL1x = FloatArray(MAX_STATIONS)
+  val selL1y = FloatArray(MAX_STATIONS)
+  val selR0x = FloatArray(MAX_STATIONS)
+  val selR0y = FloatArray(MAX_STATIONS)
+  val selR1x = FloatArray(MAX_STATIONS)
+  val selR1y = FloatArray(MAX_STATIONS)
+
+  var leadSelvageCount: Int = 0
+  val lSelL0x = FloatArray(MAX_STATIONS)
+  val lSelL0y = FloatArray(MAX_STATIONS)
+  val lSelL1x = FloatArray(MAX_STATIONS)
+  val lSelL1y = FloatArray(MAX_STATIONS)
+  val lSelR0x = FloatArray(MAX_STATIONS)
+  val lSelR0y = FloatArray(MAX_STATIONS)
+  val lSelR1x = FloatArray(MAX_STATIONS)
+  val lSelR1y = FloatArray(MAX_STATIONS)
+  val lSelUnderHeadband = BooleanArray(MAX_STATIONS)
 
   // Contact shadow polyline in front cover local 2D space (traces the exact S-curve & diagonal tip)
   var shadowPointCount: Int = 0
@@ -109,17 +167,6 @@ internal class StageRibbonQuadScratch {
   val shadowRightY = FloatArray(MAX_STATIONS)
   val shadowLift = FloatArray(MAX_STATIONS)
 
-  // Continuous perspective-locked selvage lines along outer face
-  var extSelvageCount: Int = 0
-  val selLeft0x = FloatArray(MAX_EXT_QUADS)
-  val selLeft0y = FloatArray(MAX_EXT_QUADS)
-  val selLeft1x = FloatArray(MAX_EXT_QUADS)
-  val selLeft1y = FloatArray(MAX_EXT_QUADS)
-  val selRight0x = FloatArray(MAX_EXT_QUADS)
-  val selRight0y = FloatArray(MAX_EXT_QUADS)
-  val selRight1x = FloatArray(MAX_EXT_QUADS)
-  val selRight1y = FloatArray(MAX_EXT_QUADS)
-
   var ribbonWidthPx: Float = 0f
   var ribbonThicknessPx: Float = 0f
   var dropLengthPx: Float = 0f
@@ -128,6 +175,7 @@ internal class StageRibbonQuadScratch {
   var anchorHandoffGapPx: Float = 0f
   var anchorRootXLocal: Float = 0f
   var headbandInnerFootXLocal: Float = 0f
+  var maxExitArchHeightPx: Float = 0f
   var maxCornerCrestProtrusionPx: Float = 0f
   var maxDrapeLiftPx: Float = 0f
   var tipLiftPx: Float = 0f
@@ -138,30 +186,29 @@ internal class StageRibbonQuadScratch {
   var extSelfIntersectionCount: Int = 0
   var topLeadBowSpanZPx: Float = 0f
   var topLeadMaxYLoftPx: Float = 0f
-  var rimAngleDegForShader: Float = 0f
-  var anchorOriginX: Float = 0f
-  var anchorOriginY: Float = 0f
-  var leadAngleDegForShader: Float = 0f
-  var leadOriginX: Float = 0f
-  var leadOriginY: Float = 0f
+  var minWallClearancePx: Float = 0f
 
   val paint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
       style = AndroidPaint.Style.FILL_AND_STROKE
-      strokeWidth = 0.20f
+      strokeWidth = 0.25f
       strokeJoin = AndroidPaint.Join.ROUND
     }
-  val texturePaint =
-    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
-      style = AndroidPaint.Style.FILL
-      isDither = true
+  val ribPaint =
+    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+      style = AndroidPaint.Style.STROKE
+      strokeCap = AndroidPaint.Cap.BUTT
     }
   val selvagePaint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
       style = AndroidPaint.Style.STROKE
-      strokeWidth = 0.50f
       strokeCap = AndroidPaint.Cap.ROUND
       strokeJoin = AndroidPaint.Join.ROUND
+    }
+  val microPaint =
+    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+      style = AndroidPaint.Style.FILL
+      isDither = true
     }
   val shadowPaint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -174,15 +221,20 @@ internal class StageRibbonQuadScratch {
 
   fun reset() {
     stationCount = 0
-    turnStartIdx = 0
-    archStartIdx = 0
-    rimMidIdx = 0
+    archExitIdx = 0
+    foldStartIdx = 0
+    rimSeedIdx = 0
     drapeStartIdx = 0
     extCount = 0
     leadCount = 0
-    shadowPointCount = 0
+    pageShadowCount = 0
+    extRibCount = 0
+    leadRibCount = 0
     extSelvageCount = 0
+    leadSelvageCount = 0
+    shadowPointCount = 0
     anchorHandoffGapPx = 0f
+    maxExitArchHeightPx = 0f
     maxCornerCrestProtrusionPx = 0f
     maxDrapeLiftPx = 0f
     tipLiftPx = 0f
@@ -193,17 +245,19 @@ internal class StageRibbonQuadScratch {
     extSelfIntersectionCount = 0
     topLeadBowSpanZPx = 0f
     topLeadMaxYLoftPx = 0f
+    minWallClearancePx = 0f
   }
 
   companion object {
-    const val MAX_STATIONS = 96
-    const val MAX_EXT_QUADS = 300
-    const val MAX_LEAD_QUADS = 140
+    const val MAX_STATIONS = 104
+    const val MAX_EXT_QUADS = 340
+    const val MAX_LEAD_QUADS = 220
+    const val MAX_RIBS = 640
   }
 }
 
 /**
- * Verifiable mathematical continuity and physical-bounds metrics for the 3D silk/grosgrain ribbon.
+ * Verifiable mathematical, volumetric, and silhouette-integrity diagnostics for the 3D grosgrain ribbon.
  */
 @Immutable
 internal data class StageRibbonMetrics(
@@ -225,6 +279,7 @@ internal data class StageRibbonMetrics(
   val maxMeasuredThicknessPx: Float,
   val anchorLeadGapPx: Float,
   val anchorTuckedBehindHeadband: Boolean,
+  val maxExitArchHeightPx: Float,
   val maxCornerCrestProtrusionPx: Float,
   val maxDrapeLiftPx: Float,
   val tipLiftPx: Float,
@@ -235,60 +290,57 @@ internal data class StageRibbonMetrics(
   val extSelfIntersectionCount: Int,
   val topLeadBowSpanZPx: Float,
   val topLeadMaxYLoftPx: Float,
+  val minWallClearancePx: Float,
+  val ribLineCount: Int,
+  val pageShadowQuadCount: Int,
   val hasNonFiniteCoordinate: Boolean,
   val exteriorDrawsAfterOuterShell: Boolean,
 )
 
 /**
- * Procedural 3D silk/grosgrain bookmark ribbon with a Natural Fabric Drape silhouette and
- * continuous rotation-minimizing (Bishop) framing.
- *
- * Traces one continuous parametric centerline in local book coordinates:
- * 1. Rooted discreetly behind and below the woven headband inside the binding pocket.
- * 2. Emerging gently across the front third of the top page cut with subtle organic bow & loft
- *    (keeping the mid page block clear for gradient readability).
- * 3. Executing a pinch-free elliptical turn on the open top pages (`R_min > halfLeadW`) so width
- *    aligns with the X-axis *before* reaching the front board lip.
- * 4. Wrapping smoothly and tightly over the real front board thickness & rounded corner edge with
- *    zero twist (`W = (-1, 0, 0)` identically across the rim wrap).
- * 5. Draping 20-25% down the upper-right front cover in an organic S-curve kissing the cloth
- *    (minimal anti-z-fighting separation), finished with a subtle diagonal textile bias cut.
- *
- * Preserves R2.7-B3.1 adaptive ribbon colors and original photo-cover `#B34436` untouched.
+ * Procedural 3D grosgrain bookmark ribbon calibrated to the target sculptural flow, volume, and
+ * woven rib materiality:
+ * 1. Anchored discreetly behind/under the woven headband inside the binding pocket.
+ * 2. Rises into a rounded airy bridge arch above the headband edge, casting a soft shadow on the pages.
+ * 3. Sweeps diagonally across the cream top cut with breathing room from the front inner wall and
+ *    gentle organic S-undulation (keeping the central page-gradient reference unobstructed).
+ * 4. Rolls through an open, sculptural diagonal over-fold across the front board rim with a
+ *    visible shadowed cavity beneath, zero pinch, zero twist, and zero rear/profile silhouette spike.
+ * 5. Drapes 20-25% down the upper-right front cover at full constant width with UV-locked
+ *    transverse grosgrain ribs, woven selvage edges, soft contact shadow, and a subtle diagonal tip.
  */
 internal object BookStage3dRibbonGeometry {
-  private const val LEAD_GLIDE_STEPS = 14
-  private const val LEAD_TURN_STEPS = 14
-  private const val ARCH_STEPS = 20
+  private const val EXIT_ARCH_STEPS = 12
+  private const val GLIDE_STEPS = 18
+  private const val FOLD_STEPS = 22
   private const val DRAPE_STEPS = 24
-  private const val GROSGRAIN_TILE_SIZE = 64
+  private const val MICRO_SLUB_TILE_SIZE = 48
 
   // Studio key light direction from BookStage3dLighting (-X, -Y, -Z)
-  private const val SHADOW_SHIFT_X_PER_LIFT = 0.56f
-  private const val SHADOW_SHIFT_Y_PER_LIFT = 0.68f
+  private const val SHADOW_SHIFT_X_PER_LIFT = 0.62f
+  private const val SHADOW_SHIFT_Y_PER_LIFT = 0.72f
+  private const val PAGE_SHADOW_DX_PER_H = 0.24f
+  private const val PAGE_SHADOW_DZ_PER_H = 0.16f
 
-  // Zero-mean cached fine grosgrain/silk weave texture (transverse ribs + delicate satin warp)
-  private val grosgrainWeaveShader: BitmapShader? by lazy {
+  // Subtle zero-mean cotton/silk warp slub grain overlaid quietly alongside crisp 3D UV ribs
+  private val subtleWarpGrainShader: BitmapShader? by lazy {
     runCatching {
-      val s = GROSGRAIN_TILE_SIZE
+      val s = MICRO_SLUB_TILE_SIZE
       val pixels = IntArray(s * s)
       for (y in 0 until s) {
-        val ribPhase = (y.toFloat() / s.toFloat()) * 2f * PI.toFloat() * 16f
-        val rib = sin(ribPhase) * 0.62f + sin(ribPhase * 2f) * 0.08f
         for (x in 0 until s) {
-          val warpPhase = (x.toFloat() / s.toFloat()) * 2f * PI.toFloat() * 32f
-          val warp = sin(warpPhase + (y and 1) * 1.15f) * 0.24f
           var h = (x * 0x1B873593) xor (y * 0x85EBCA6B.toInt())
           h = h xor (h ushr 13)
           h *= 0xC2B2AE35.toInt()
-          val grain = (((h ushr 24) and 0xFF) / 127.5f - 1f) * 0.22f
-          val v = (rib + warp + grain).coerceIn(-1f, 1f)
+          val tooth = (((h ushr 24) and 0xFF) / 127.5f - 1f)
+          val warp = sin((x.toFloat() / s.toFloat()) * 2f * PI.toFloat() * 16f) * 0.35f
+          val v = (warp + tooth * 0.65f).coerceIn(-1f, 1f)
           if (v >= 0f) {
-            val a = (v * 20f).roundToInt().coerceIn(0, 20)
-            pixels[y * s + x] = AndroidColor.argb(a, 255, 251, 243)
+            val a = (v * 11f).roundToInt().coerceIn(0, 11)
+            pixels[y * s + x] = AndroidColor.argb(a, 255, 250, 240)
           } else {
-            val a = (-v * 18f).roundToInt().coerceIn(0, 18)
-            pixels[y * s + x] = AndroidColor.argb(a, 24, 18, 14)
+            val a = (-v * 10f).roundToInt().coerceIn(0, 10)
+            pixels[y * s + x] = AndroidColor.argb(a, 22, 16, 12)
           }
         }
       }
@@ -310,23 +362,35 @@ internal object BookStage3dRibbonGeometry {
   fun computeSpecs(
     projection: BookStage3dProjection,
     densityScale: Float,
-    endInsetDp: Float = 13.5f,
+    endInsetDp: Float = 14.5f,
   ): RibbonDimensionSpec {
     val safeDensity = densityScale.coerceAtLeast(0.5f)
     val coverW = projection.widthPx
     val coverH = projection.heightPx
+    val pageBlockDepth =
+      (projection.thicknessPx - projection.frontBoardThicknessPx - projection.backBoardThicknessPx)
+        .coerceAtLeast(2f)
     val isTiny = coverW < 92f * safeDensity
 
-    val widthPx = ((if (isTiny) 4.6f else 7.4f) * safeDensity).coerceAtMost(coverW * 0.062f)
-    // Ultra-thin textile profile (~0.4 mm physical silk ribbon at hardcover scale)
+    // Lush grosgrain presence (balanced ~31% page depth, clearly wider than R1 and clear of cover titles)
+    val widthPx =
+      if (isTiny) {
+        (pageBlockDepth * 0.32f).coerceIn(4.8f * safeDensity, 7.0f * safeDensity).coerceAtMost(coverW * 0.10f)
+      } else {
+        (pageBlockDepth * 0.31f).coerceIn(7.2f * safeDensity, 10.4f * safeDensity).coerceAtMost(coverW * 0.070f)
+      }
+
+    // Perceptible but delicate woven grosgrain textile thickness (~0.5-0.6 mm physical feel)
     val thicknessPx =
-      ((if (isTiny) 0.22f else 0.28f) * safeDensity)
-        .coerceIn(0.18f * safeDensity, 0.38f * safeDensity)
-    // Long editorial drape reaching ~22.5% of the front cover height (inside 20-25% range)
-    val dropHeightPx = (coverH * 0.225f).coerceIn(widthPx * 3.8f, coverH * 0.25f)
-    val swayAmpPx = (if (isTiny) 1.0f else 2.0f) * safeDensity
-    val biasCutPx = (if (isTiny) 1.5f else 2.5f) * safeDensity
-    val endInsetPx = ((if (isTiny) 5.5f else endInsetDp) * safeDensity).coerceIn(widthPx * 0.55f, coverW * 0.25f)
+      ((if (isTiny) 0.30f else 0.46f) * safeDensity)
+        .coerceIn(0.26f * safeDensity, 0.56f * safeDensity)
+
+    // Preserved editorial drape length (~22.5% of front cover height, inside 20-25% range)
+    val dropHeightPx = (coverH * 0.225f).coerceIn(widthPx * 3.1f, coverH * 0.25f)
+    val swayAmpPx = (if (isTiny) 1.15f else 2.55f) * safeDensity
+    val biasCutPx = (if (isTiny) 1.8f else 2.9f) * safeDensity
+    // Positioned cleanly before the 16.dp rounded fore-edge corner
+    val endInsetPx = ((if (isTiny) 5.5f else endInsetDp) * safeDensity).coerceIn(widthPx * 0.55f, coverW * 0.24f)
     val rightCoverX = coverW - endInsetPx
     val dropCenterLocalX = (rightCoverX - widthPx * 0.5f) - coverW * 0.5f
 
@@ -348,11 +412,18 @@ internal object BookStage3dRibbonGeometry {
     return -halfH + foreRadiusPx - sqrt((foreRadiusPx * foreRadiusPx - dx * dx).coerceAtLeast(0f))
   }
 
+  private fun cubicBezier(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
+    val u = 1f - t
+    val u2 = u * u
+    val t2 = t * t
+    return u2 * u * p0 + 3f * u2 * t * p1 + 3f * u * t2 * p2 + t2 * t * p3
+  }
+
   fun populate(
     projection: BookStage3dProjection,
     densityScale: Float,
     scratch: StageRibbonQuadScratch,
-    endInsetDp: Float = 13.5f,
+    endInsetDp: Float = 14.5f,
   ) {
     scratch.reset()
     val spec = computeSpecs(projection, densityScale, endInsetDp)
@@ -373,7 +444,7 @@ internal object BookStage3dRibbonGeometry {
     val rT = spec.thicknessPx
     val halfT = rT * 0.5f
     val dropCenterX = spec.dropCenterLocalX
-    val maxFrontX = halfW - halfRW - 1.2f * safeDensity
+    val maxFrontX = halfW - halfRW - 1.5f * safeDensity
 
     scratch.ribbonWidthPx = rW
     scratch.ribbonThicknessPx = rT
@@ -414,7 +485,7 @@ internal object BookStage3dRibbonGeometry {
       return stageCenterY + wy * (safeCamZ / denom)
     }
 
-    // 1. Exact woven headband inner foot coordinates matching BookStage3dProjection.kt
+    // 1. Exact headband geometry matching BookStage3dProjection.kt
     val rimEdgeX = -halfW + projection.spineRadiusPx
     val pageCornerCx = pageLeftX + projection.pageSpineRadiusX
     val throatEdgeX = max(rimEdgeX, pageCornerCx)
@@ -423,54 +494,53 @@ internal object BookStage3dRibbonGeometry {
         2.0f,
         min(projection.overhangVertPx * 2.65f, max(3.0f, projection.pageBlockWidthPx * 0.064f)),
       )
-    val headbandInnerFootX = (throatEdgeX + cordWidthMax).coerceAtMost(dropCenterX - 8f * safeDensity)
-    // Root tucked deeply behind/under the woven headband inside the binding pocket
-    val xLeadRoot = (throatEdgeX + cordWidthMax * 0.42f).coerceAtMost(headbandInnerFootX - 0.5f * safeDensity)
-    scratch.anchorRootXLocal = xLeadRoot
+    val headbandInnerFootX = (throatEdgeX + cordWidthMax).coerceAtMost(dropCenterX - 18f * safeDensity)
+    // Root securely behind & under the woven headband pocket
+    val xRoot = (throatEdgeX + cordWidthMax * 0.28f).coerceAtMost(headbandInnerFootX - 0.8f * safeDensity)
+    scratch.anchorRootXLocal = xRoot
     scratch.headbandInnerFootXLocal = headbandInnerFootX
 
-    // Constrain top-of-pages lead width cleanly on thin books so inner turn radius stays strictly positive
-    val leadMaxW = min(rW * 0.86f, pageBlockDepth * 0.34f).coerceAtLeast(min(rW, 1.3f * safeDensity))
-    val halfLeadW = leadMaxW * 0.5f
+    // Safe Z corridor: starts near front wall behind the headband, detaches gently across mid-cut
+    // (staying in front of the z=0 gradient reference sample at x=0), then sweeps diagonally deep
+    // across the cream pages to form the signature cream wedge of 64849.png before the over-fold.
+    val isUltraThin = pageBlockDepth < rW * 1.65f
+    val wallGapAtExit =
+      if (isUltraThin) max(0.25f * safeDensity, pageBlockDepth * 0.02f)
+      else min(0.20f * safeDensity, pageBlockDepth * 0.015f)
+    val safeHalfTopW = if (isUltraThin) min(halfRW, pageBlockDepth * 0.30f) else halfRW
+    val zBackMaxSafe = (zBackInner - safeHalfTopW - 0.8f * safeDensity)
+    // Centerline Z at x <= 0: clears front inner wall while leaving >=3.5dp cream margin before z=0 sample
+    val zMidMaxForTest = -safeHalfTopW - 3.5f * safeDensity
+    val zGlideBase =
+      if (zFrontInner + wallGapAtExit + safeHalfTopW <= zMidMaxForTest) {
+        zFrontInner + wallGapAtExit + safeHalfTopW
+      } else {
+        min(zMidMaxForTest, zBackMaxSafe).coerceAtLeast(zFrontInner + safeHalfTopW + 0.20f * safeDensity)
+      }
+    val zRoot = (zFrontInner + safeHalfTopW + min(0.95f * safeDensity, pageBlockDepth * 0.045f)).coerceAtMost(zBackMaxSafe)
+    scratch.minWallClearancePx = (zGlideBase - safeHalfTopW) - zFrontInner
 
-    // Tight physical clearances: silk hugs the board rim and rests directly on the cover cloth
-    val restClear = (0.055f * safeDensity).coerceAtLeast(rT * 0.18f)
-    val rimClear = (0.050f * safeDensity).coerceAtLeast(rT * 0.17f)
-    val tipRestClear = (0.040f * safeDensity).coerceAtLeast(rT * 0.14f)
+    // Elevated sculptural bridge arch peaking neatly right above the headband edge,
+    // then settling naturally onto the cream sheets under gravity before lifting into the open fold.
+    val archHeightMax = min(projection.overhangVertPx * 1.15f, 2.75f * safeDensity)
+    val yRoot = pageTopY + 0.06f * safeDensity
+    val yArchPeak = pageTopY - archHeightMax
+    val xArchEnd = (headbandInnerFootX + min(14.0f * safeDensity, projection.widthPx * 0.095f)).coerceAtMost(dropCenterX - 24f * safeDensity)
+    val yGlideSettle = pageTopY - min(0.02f * safeDensity, archHeightMax * 0.01f)
+
+    // Fold entry deeper on cream pages: creates the unmistakable diagonal cream triangle vs inner front wall
     val boardTopRimAtDrop = boardTopRimYAt(dropCenterX, halfW, halfH, foreRadiusPx)
-    val yRimPlane = boardTopRimAtDrop - rimClear - halfT
-
-    // Smooth pinch-free top turn arc on open top pages (R_min = rx^2/rz > halfLeadW)
-    val zRimEntry = zFrontInner + (0.20f * safeDensity)
-    val maxSafeZForCenterTest = -halfLeadW - 0.85f * safeDensity
-    val zTurnDesired =
-      if (zRimEntry < maxSafeZForCenterTest) {
-        val room = (maxSafeZForCenterTest - zRimEntry).coerceAtLeast(0.5f)
-        zRimEntry + min(pageBlockDepth * 0.34f, min(room, max(halfLeadW * 1.48f, 5.4f * safeDensity)))
-      } else {
-        zRimEntry + min(pageBlockDepth * 0.36f, halfLeadW * 1.45f)
-      }
-    val rzTurn = (zTurnDesired - zRimEntry).coerceAtLeast(halfLeadW * 1.18f)
-    val maxBackAllowed = zBackInner - halfLeadW - 0.16f * safeDensity
-    val actualRzTurn =
-      if (zRimEntry + rzTurn > maxBackAllowed) {
-        (maxBackAllowed - zRimEntry).coerceAtLeast(0.6f * safeDensity)
-      } else {
-        rzTurn
-      }
-    // Slight ellipse with rx <= actualRzTurn keeps minimum curvature radius rx^2 / actualRzTurn > halfLeadW
-    val rxTurn = min(actualRzTurn * 0.96f, (dropCenterX - headbandInnerFootX - 3.0f * safeDensity).coerceAtLeast(0.8f * safeDensity))
-    val xTurnStart = dropCenterX - rxTurn
-    val zTurnStart = zRimEntry + actualRzTurn
-
-    // Stage 1a: Relaxed silk glide across top cut of pages (emerges beneath headband, organic bow & loft)
-    val leadBowAmpZ = min(0.52f * safeDensity, (maxBackAllowed - zTurnStart).coerceAtLeast(0f) * 0.65f)
-    val leadLoftAmpY = min(0.22f * safeDensity, projection.overhangVertPx * 0.14f)
-    val yRoot = pageTopY + 0.04f * safeDensity
-    val yGlideEnd = pageTopY - (0.08f * safeDensity)
+    val zFoldPeak =
+      min(
+        zBackMaxSafe - 0.5f * safeDensity,
+        max(zGlideBase + min(5.4f * safeDensity, pageBlockDepth * 0.21f), zFrontInner + pageBlockDepth * 0.62f),
+      )
+    val foldLeadDistX = min(24f * safeDensity, max(11.0f * safeDensity, (dropCenterX - xArchEnd) * 0.28f))
+    val xFoldEntry = dropCenterX - foldLeadDistX
+    val yFoldEntry = pageTopY - min(1.05f * safeDensity, archHeightMax * 0.42f)
 
     var n = 0
-    fun addStation(x: Float, y: Float, z: Float, halfW: Float, s: Float, lift: Float) {
+    fun addStation(x: Float, y: Float, z: Float, halfW: Float, s: Float, lift: Float, pageH: Float, underHeadband: Boolean) {
       if (n >= StageRibbonQuadScratch.MAX_STATIONS) return
       scratch.stX[n] = x
       scratch.stY[n] = y
@@ -478,86 +548,103 @@ internal object BookStage3dRibbonGeometry {
       scratch.stHalfW[n] = halfW
       scratch.stS[n] = s
       scratch.stLift[n] = lift
+      scratch.stPageHeight[n] = pageH
+      scratch.stIsUnderHeadband[n] = underHeadband
+      scratch.stArcLen[n] =
+        if (n == 0) 0f
+        else {
+          val dx = x - scratch.stX[n - 1]
+          val dy = y - scratch.stY[n - 1]
+          val dz = z - scratch.stZ[n - 1]
+          scratch.stArcLen[n - 1] + sqrt(dx * dx + dy * dy + dz * dz)
+        }
       n++
     }
 
     var minLeadZ = Float.MAX_VALUE
     var maxLeadZ = -Float.MAX_VALUE
     var maxLeadLoft = 0f
+    var maxArchH = 0f
 
-    for (i in 0 until LEAD_GLIDE_STEPS) {
-      val t = i.toFloat() / LEAD_GLIDE_STEPS.toFloat()
-      val x = xLeadRoot + (xTurnStart - xLeadRoot) * t
-      // Soft S-curve breathing bow away from zFrontInner so it looks relaxed rather than a stiff rail
-      val bow = sin(t * PI.toFloat()) * leadBowAmpZ * 0.72f - sin(t * 2f * PI.toFloat()) * leadBowAmpZ * 0.28f
-      val z = zTurnStart + bow
+    // Stage 1a: Tucked root -> airy rounded bridge arch rising softly above headband edge
+    for (i in 0 until EXIT_ARCH_STEPS) {
+      val t = i.toFloat() / EXIT_ARCH_STEPS.toFloat()
+      val x = xRoot + (xArchEnd - xRoot) * t
+      val z = zRoot + (zGlideBase - zRoot) * (t * t * (3f - 2f * t))
+      val archCurve = sin(t * PI.toFloat()).let { it * it }
+      val baseRamp = yRoot + (yGlideSettle - yRoot) * (t * t * (3f - 2f * t))
+      val y = baseRamp + (yArchPeak - baseRamp) * archCurve
+      val hAbovePages = (pageTopY - y).coerceAtLeast(0f)
+      if (hAbovePages > maxArchH) maxArchH = hAbovePages
+      if (hAbovePages > maxLeadLoft) maxLeadLoft = hAbovePages
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
-      // Subtle emergence from underneath the headband rising gently onto relaxed wave along the cream cut
-      val emerge = (t / 0.18f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-      val loft = sin(t * 1.15f * PI.toFloat()).coerceAtLeast(0f) * leadLoftAmpY * emerge
-      if (loft > maxLeadLoft) maxLeadLoft = loft
-      val y = (yRoot * (1f - emerge) + yGlideEnd * emerge) - loft
-      addStation(x = x, y = y, z = z, halfW = halfLeadW, s = t * 0.28f, lift = loft)
+      val isUnder = x < headbandInnerFootX - 0.15f * safeDensity && t < 0.25f
+      addStation(x, y, z, safeHalfTopW, t * 0.16f, hAbovePages, hAbovePages, isUnder)
+    }
+
+    // Stage 1b: Relaxed diagonal glide across cream top pages with clear wedge from inner front wall
+    scratch.archExitIdx = n
+    val glideSpanX = xFoldEntry - xArchEnd
+    for (i in 0 until GLIDE_STEPS) {
+      val t = i.toFloat() / GLIDE_STEPS.toFloat()
+      val x = xArchEnd + glideSpanX * t
+      // Begin the pronounced diagonal sweep past x = +10dp so mid-page gradient reference at x=0 stays clear
+      val diagStart = 10.0f * safeDensity
+      val rawDiag = ((x - diagStart) / (xFoldEntry - diagStart).coerceAtLeast(1f)).coerceIn(0f, 1f)
+      val inwardRamp = rawDiag * rawDiag * (3f - 2f * rawDiag)
+      val subtleDrift = sin(rawDiag * PI.toFloat()) * min(0.18f * safeDensity, pageBlockDepth * 0.008f)
+      val z = (zGlideBase + (zFoldPeak - zGlideBase) * inwardRamp + subtleDrift)
+        .coerceAtMost(zBackMaxSafe)
+      if (z < minLeadZ) minLeadZ = z
+      if (z > maxLeadZ) maxLeadZ = z
+      // Rest naturally flat under gravity along the straight run, then lift smoothly into the open diagonal fold
+      val waveH = sin(rawDiag * PI.toFloat()) * min(0.06f * safeDensity, projection.overhangVertPx * 0.03f)
+      val liftRamp = rawDiag * rawDiag * rawDiag
+      val yBase = yGlideSettle + (yFoldEntry - yGlideSettle) * liftRamp
+      val y = yBase - waveH * (1f - rawDiag * 0.35f)
+      val hAbovePages = (pageTopY - y).coerceAtLeast(0f)
+      if (hAbovePages > maxLeadLoft) maxLeadLoft = hAbovePages
+      val hw = safeHalfTopW + (halfRW - safeHalfTopW) * (inwardRamp * inwardRamp)
+      addStation(x, y, z, hw, 0.16f + t * 0.26f, hAbovePages, hAbovePages, false)
     }
     scratch.topLeadBowSpanZPx = if (minLeadZ <= maxLeadZ) maxLeadZ - minLeadZ else 0f
     scratch.topLeadMaxYLoftPx = maxLeadLoft
+    scratch.maxExitArchHeightPx = maxArchH
 
-    // Stage 1b: Smooth pinch-free quarter-ellipse turn on the open top page block (width aligns to -X)
-    scratch.turnStartIdx = n
-    val turnStartY = yGlideEnd
-    for (i in 0 until LEAD_TURN_STEPS) {
-      val t = i.toFloat() / LEAD_TURN_STEPS.toFloat()
-      val alpha = t * (PI.toFloat() * 0.5f)
-      val x = xTurnStart + rxTurn * sin(alpha)
-      val z = zRimEntry + actualRzTurn * cos(alpha)
-      // Gently rise from the recessed page block up to meet the top board rim cleanly above zFrontInner
-      val rise = t * t * (3f - 2f * t)
-      val y = turnStartY + (yRimPlane - turnStartY) * rise
-      val hw = halfLeadW + (halfRW - halfLeadW) * (t * t)
-      addStation(x = x, y = y, z = z, halfW = hw, s = 0.28f + t * 0.14f, lift = 0f)
+    // Stage 2: Open sculptural diagonal over-fold sweeping gracefully across the front board rim
+    // Rounded cubic Bezier avoids a sharp beak in Perfil 90° while opening a rich shadowed pocket at 67°/26°
+    scratch.foldStartIdx = n
+    val restClear = (0.10f * safeDensity).coerceAtLeast(rT * 0.22f)
+    val tipRestClear = (0.06f * safeDensity).coerceAtLeast(rT * 0.14f)
+    val yRimCrest = boardTopRimAtDrop - (0.64f * safeDensity).coerceAtLeast(halfT * 2.0f)
+    val yDrapeStart = boardTopRimAtDrop + min(spec.dropHeightPx * 0.17f, 9.2f * safeDensity)
+    val zDrapeStartCenter = zFrontOuter - restClear - halfT
+
+    val fx0 = xFoldEntry; val fy0 = yFoldEntry; val fz0 = zFoldPeak
+    val fx1 = xFoldEntry + foldLeadDistX * 0.58f; val fy1 = yRimCrest - 0.10f * safeDensity; val fz1 = zFoldPeak + 0.15f * safeDensity
+    val fx2 = dropCenterX; val fy2 = yRimCrest - 0.22f * safeDensity; val fz2 = zFrontOuter - 1.70f * safeDensity
+    val fx3 = dropCenterX; val fy3 = yDrapeStart; val fz3 = zDrapeStartCenter
+
+    var maxProtrusion = 0f
+    for (i in 0 until FOLD_STEPS) {
+      val t = i.toFloat() / FOLD_STEPS.toFloat()
+      val x = cubicBezier(fx0, fx1, fx2, fx3, t)
+      val y = cubicBezier(fy0, fy1, fy2, fy3, t)
+      val z = cubicBezier(fz0, fz1, fz2, fz3, t)
+      val lift = max(0f, zFrontOuter - (z + halfT))
+      val pageH = (pageTopY - y).coerceAtLeast(0f)
+      val topOuterY = y - halfT
+      val protrusion = boardTopRimAtDrop - topOuterY
+      if (protrusion > maxProtrusion) maxProtrusion = protrusion
+      addStation(x, y, z, halfRW, 0.42f + t * 0.18f, lift, pageH, false)
+      if (i == (FOLD_STEPS * 3) / 4) scratch.rimSeedIdx = n - 1
     }
 
-    // Stage 2: Smooth tight rounded wrap strictly in the YZ plane over the real front board thickness
-    // W remains identically (-1, 0, 0) throughout — mathematically zero twist and zero corner pinch.
-    scratch.archStartIdx = n
-    val zFrontContact = zFrontOuter - restClear - halfT
-    val yRimExit = boardTopRimAtDrop + min(spec.dropHeightPx * 0.05f, 2.2f * safeDensity)
-    val boardSpanZ = (zRimEntry - zFrontContact).coerceAtLeast(rT * 2.5f)
-    val outerFilletR = min(boardSpanZ * 0.42f, (yRimExit - yRimPlane).coerceAtLeast(rT * 1.4f))
-    val flatEndZ = zFrontContact + outerFilletR
-    val flatStartZ = zRimEntry
-    val flatLen = (flatStartZ - flatEndZ).coerceAtLeast(0.05f)
-    val arcLen = (PI.toFloat() * 0.5f) * outerFilletR
-    val totalWrapLen = flatLen + arcLen
-
-    for (i in 0 until ARCH_STEPS) {
-      val t = i.toFloat() / ARCH_STEPS.toFloat()
-      val d = t * totalWrapLen
-      val y: Float
-      val z: Float
-      if (d <= flatLen) {
-        val u = d / flatLen
-        z = flatStartZ - u * flatLen
-        // Micro-soft silk arch across the flat millboard rim (never spiking above board + rimClear + rT)
-        val microCrown = sin(u * PI.toFloat()) * min(0.04f * safeDensity, rimClear * 0.7f)
-        y = yRimPlane - microCrown
-      } else {
-        val u = ((d - flatLen) / arcLen).coerceIn(0f, 1f)
-        val theta = u * (PI.toFloat() * 0.5f)
-        z = flatEndZ - outerFilletR * sin(theta)
-        y = yRimPlane + outerFilletR * (1f - cos(theta))
-      }
-      val innerLift = max(0f, zFrontOuter - (z + halfT))
-      addStation(x = dropCenterX, y = y, z = z, halfW = halfRW, s = 0.42f + t * 0.14f, lift = innerLift)
-      if (i == ARCH_STEPS / 2) scratch.rimMidIdx = n - 1
-    }
-
-    // Stage 3: Long organic S-curve drape resting closely on the front cover cloth (20-25% cover height)
+    // Stage 3: Full-width organic S-curve tail draping softly down the front cover (20-25% cover height)
     scratch.drapeStartIdx = n
-    val yDrapeStart = yRimPlane + outerFilletR
     val yTipBase = -halfH + spec.dropHeightPx - spec.biasCutPx * 0.45f
-    val gentleBillow = (0.055f * safeDensity).coerceAtLeast(rT * 0.16f)
+    val gentleBillow = (0.09f * safeDensity).coerceAtLeast(rT * 0.20f)
     var minDrapeX = Float.MAX_VALUE
     var maxDrapeX = -Float.MAX_VALUE
     var maxDrapeInnerLift = 0f
@@ -566,51 +653,43 @@ internal object BookStage3dRibbonGeometry {
       val t = i.toFloat() / DRAPE_STEPS.toFloat()
       val y = yDrapeStart + (yTipBase - yDrapeStart) * t
       val eased = t * t * (3f - 2f * t)
-      // Preserved approved S-curve silhouette: gentle drift left, graceful sweep right, soft settling tip
+      // Organic gravity-fed S-sway preserving the approved front silhouette
       val swayEnvelope = sin(t * PI.toFloat() * 0.85f).coerceAtLeast(0f) * 0.55f + 0.45f * t
-      val swayX = -sin(t * 1.82f * PI.toFloat()) * spec.swayAmpPx * swayEnvelope
+      val swayX = -sin(t * 1.72f * PI.toFloat()) * spec.swayAmpPx * swayEnvelope
       val x = (dropCenterX + swayX).coerceIn(-halfW + halfRW + 2f * safeDensity, maxFrontX)
       if (x < minDrapeX) minDrapeX = x
       if (x > maxDrapeX) maxDrapeX = x
-      // Ribbon rests right against the cloth (minimal anti-z-fighting separation, zero floating dark slot)
-      val wave = sin(t * 1.65f * PI.toFloat())
+      val wave = sin(t * 1.55f * PI.toFloat())
       val innerLift =
         (restClear * (1f - eased) + tipRestClear * eased) +
-          wave * wave * gentleBillow * (1f - 0.55f * t)
+          wave * wave * gentleBillow * (1f - 0.52f * t)
       if (innerLift > maxDrapeInnerLift) maxDrapeInnerLift = innerLift
       val zCenter = zFrontOuter - innerLift - halfT
-      addStation(x = x, y = y, z = zCenter, halfW = halfRW, s = 0.56f + t * 0.44f, lift = innerLift)
+      addStation(x, y, zCenter, halfRW, 0.60f + t * 0.40f, innerLift, 0f, false)
     }
     scratch.stationCount = n
     scratch.swaySpanPx = if (minDrapeX <= maxDrapeX) maxDrapeX - minDrapeX else 0f
     scratch.maxDrapeLiftPx = maxDrapeInnerLift
     scratch.tipLiftPx = if (n > 0) scratch.stLift[n - 1] else 0f
-
-    // Track crest protrusion above the real top rim at dropCenterX
-    var maxProtrusion = 0f
-    for (i in scratch.archStartIdx until min(n, scratch.drapeStartIdx + 1)) {
-      val topOuterY = scratch.stY[i] - halfT
-      val protrusion = boardTopRimAtDrop - topOuterY
-      if (protrusion > maxProtrusion) maxProtrusion = protrusion
-    }
     scratch.maxCornerCrestProtrusionPx = maxProtrusion
 
-    // 2. Compute smooth unit tangents along the entire unified centerline
+    // 2. Smooth unit tangents across unified centerline
     for (i in 0 until n) {
       val prev = max(0, i - 1)
       val next = min(n - 1, i + 1)
-      var tx = scratch.stX[next] - scratch.stX[prev]
-      var ty = scratch.stY[next] - scratch.stY[prev]
-      var tz = scratch.stZ[next] - scratch.stZ[prev]
+      val tx = scratch.stX[next] - scratch.stX[prev]
+      val ty = scratch.stY[next] - scratch.stY[prev]
+      val tz = scratch.stZ[next] - scratch.stZ[prev]
       val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(1e-5f)
       scratch.stTx[i] = tx / tLen
       scratch.stTy[i] = ty / tLen
       scratch.stTz[i] = tz / tLen
     }
 
-    // 3. Seed true rotation-minimizing parallel transport (Bishop frame) at the rim crest:
-    //    W_seed = (-1, 0, 0) locks ribbon width strictly parallel to the front cover board.
-    val seed = scratch.rimMidIdx.coerceIn(0, max(0, n - 1))
+    // 3. Seed true rotation-minimizing parallel transport (Bishop frame) at the front drape entry:
+    //    W_seed = (-1, 0, 0) locks width squarely along the front cover board, then transports backward
+    //    smoothly through the open sculptural fold and arch to the headband root.
+    val seed = scratch.drapeStartIdx.coerceIn(0, max(0, n - 1))
     run {
       val tx = scratch.stTx[seed]; val ty = scratch.stTy[seed]; val tz = scratch.stTz[seed]
       var wx = -1f; var wy = 0f; var wz = 0f
@@ -618,7 +697,7 @@ internal object BookStage3dRibbonGeometry {
       wx -= tx * dWT; wy -= ty * dWT; wz -= tz * dWT
       val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
       wx /= wLen; wy /= wLen; wz /= wLen
-      // N = W x T -> (-1,0,0) x (0,0,-1) = (0,-1,0) UP; (-1,0,0) x (0,1,0) = (0,0,-1) FORWARD
+      // N = W x T -> (-1,0,0) x (0,1,0) = (0,0,-1) FORWARD on front cover
       var nx = wy * tz - wz * ty
       var ny = wz * tx - wx * tz
       var nz = wx * ty - wy * tx
@@ -635,7 +714,6 @@ internal object BookStage3dRibbonGeometry {
       val dotT = (t0x * t1x + t0y * t1y + t0z * t1z).coerceIn(-1f, 1f)
       var nx = n0x; var ny = n0y; var nz = n0z
       if (dotT < 0.999999f) {
-        // Minimal-rotation Rodrigues transport carrying T0 -> T1
         var ax = t0y * t1z - t0z * t1y
         var ay = t0z * t1x - t0x * t1z
         var az = t0x * t1y - t0y * t1x
@@ -643,29 +721,25 @@ internal object BookStage3dRibbonGeometry {
         if (aLen > 1e-6f) {
           ax /= aLen; ay /= aLen; az /= aLen
           val sinA = aLen.coerceIn(-1f, 1f)
-          val cosA = dotT
-          val oneMinusC = 1f - cosA
+          val oneMinusC = 1f - dotT
           val kDotN = ax * n0x + ay * n0y + az * n0z
           val cx = ay * n0z - az * n0y
           val cy = az * n0x - ax * n0z
           val cz = ax * n0y - ay * n0x
-          nx = n0x * cosA + cx * sinA + ax * kDotN * oneMinusC
-          ny = n0y * cosA + cy * sinA + ay * kDotN * oneMinusC
-          nz = n0z * cosA + cz * sinA + az * kDotN * oneMinusC
+          nx = n0x * dotT + cx * sinA + ax * kDotN * oneMinusC
+          ny = n0y * dotT + cy * sinA + ay * kDotN * oneMinusC
+          nz = n0z * dotT + cz * sinA + az * kDotN * oneMinusC
         }
       }
-      // Re-orthogonalize against T1
       val dNT = nx * t1x + ny * t1y + nz * t1z
       nx -= t1x * dNT; ny -= t1y * dNT; nz -= t1z * dNT
       val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
       nx /= nLen; ny /= nLen; nz /= nLen
-      // W = T1 x N
       var wx = t1y * nz - t1z * ny
       var wy = t1z * nx - t1x * nz
       var wz = t1x * ny - t1y * nx
       val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
       wx /= wLen; wy /= wLen; wz /= wLen
-      // Guarantee continuous handedness
       val prevDotW = wx * scratch.stWx[fromIdx] + wy * scratch.stWy[fromIdx] + wz * scratch.stWz[fromIdx]
       if (prevDotW < 0f) {
         wx = -wx; wy = -wy; wz = -wz
@@ -677,7 +751,47 @@ internal object BookStage3dRibbonGeometry {
     for (i in seed + 1 until n) transportFrame(i - 1, i)
     for (i in seed - 1 downTo 0) transportFrame(i + 1, i)
 
-    // Mathematical continuity diagnostics across all consecutive stations
+    // Compensate Gauss-Bonnet holonomy (~33° roll across the non-planar corner fold) so the ribbon
+    // rests naturally flat on the cream top pages (w.y = 0) instead of banking into the page block,
+    // unwinding the gentle twist smoothly across the 22-station open sculptural fold (~1.5°/step).
+    val foldStart = scratch.foldStartIdx.coerceIn(0, max(0, n - 1))
+    val drapeStart = scratch.drapeStartIdx.coerceIn(foldStart, max(0, n - 1))
+    for (i in 0 until drapeStart) {
+      val tx = scratch.stTx[i]; val ty = scratch.stTy[i]; val tz = scratch.stTz[i]
+      // Desired flat gravity-seated width vector on the cream top cut: W_flat = normalize(T x (0, -1, 0))
+      var fx = tz; var fy = 0f; var fz = -tx
+      val fLen = sqrt(fx * fx + fy * fy + fz * fz)
+      if (fLen < 1e-4f) {
+        fx = 0f; fy = 0f; fz = -1f
+      } else {
+        fx /= fLen; fy /= fLen; fz /= fLen
+      }
+      if (fx * scratch.stWx[i] + fy * scratch.stWy[i] + fz * scratch.stWz[i] < 0f) {
+        fx = -fx; fy = -fy; fz = -fz
+      }
+      val blendToTransport =
+        if (i < foldStart) 0f
+        else {
+          val u = ((i - foldStart).toFloat() / max(1, drapeStart - foldStart).toFloat()).coerceIn(0f, 1f)
+          u * u * (3f - 2f * u)
+        }
+      var wx = fx + (scratch.stWx[i] - fx) * blendToTransport
+      var wy = fy + (scratch.stWy[i] - fy) * blendToTransport
+      var wz = fz + (scratch.stWz[i] - fz) * blendToTransport
+      val dWT = wx * tx + wy * ty + wz * tz
+      wx -= tx * dWT; wy -= ty * dWT; wz -= tz * dWT
+      val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
+      wx /= wLen; wy /= wLen; wz /= wLen
+      var nx = wy * tz - wz * ty
+      var ny = wz * tx - wx * tz
+      var nz = wx * ty - wy * tx
+      val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+      nx /= nLen; ny /= nLen; nz /= nLen
+      scratch.stWx[i] = wx; scratch.stWy[i] = wy; scratch.stWz[i] = wz
+      scratch.stNx[i] = nx; scratch.stNy[i] = ny; scratch.stNz[i] = nz
+    }
+
+    // Continuity & self-intersection diagnostics
     var maxTTurn = 0f
     var maxWTurn = 0f
     var minNDot = 1f
@@ -703,7 +817,7 @@ internal object BookStage3dRibbonGeometry {
       val lAdv = lDx * scratch.stTx[i] + lDy * scratch.stTy[i] + lDz * scratch.stTz[i]
       val rAdv = rDx * scratch.stTx[i] + rDy * scratch.stTy[i] + rDz * scratch.stTz[i]
       if (lAdv <= 0f || rAdv <= 0f) {
-        if (i < scratch.archStartIdx) leadSelfInt++ else extSelfInt++
+        if (i < scratch.foldStartIdx) leadSelfInt++ else extSelfInt++
       }
     }
     scratch.maxTangentTurnRad = maxTTurn
@@ -713,9 +827,54 @@ internal object BookStage3dRibbonGeometry {
     scratch.extSelfIntersectionCount = extSelfInt
     scratch.anchorHandoffGapPx = 0f
 
-    // Record exact S-curve contact shadow polyline in front cover local 2D space
+    // 4. Record height-aware cast shadow quads strictly on the flat cream top cut
+    //    (clamped before halfW - foreRadiusPx so zero grey shadow disc ever floats over the curved corner!)
+    val pageFlatMaxX = (halfW - foreRadiusPx - 0.6f * safeDensity).coerceAtLeast(pageLeftX + 4f * safeDensity)
+    var pShCount = 0
+    for (i in 0 until min(n - 1, scratch.foldStartIdx + 4)) {
+      val x0 = scratch.stX[i]
+      val x1 = scratch.stX[i + 1]
+      if (x0 >= pageFlatMaxX) break
+      val h0 = scratch.stPageHeight[i]
+      val h1 = scratch.stPageHeight[i + 1]
+      if (h0 < 0.04f && h1 < 0.04f) continue
+      val hw0 = scratch.stHalfW[i]; val hw1 = scratch.stHalfW[i + 1]
+      val sx0 = h0 * PAGE_SHADOW_DX_PER_H + 0.08f * safeDensity
+      val sz0 = h0 * PAGE_SHADOW_DZ_PER_H + 0.02f * safeDensity
+      val sx1 = h1 * PAGE_SHADOW_DX_PER_H + 0.08f * safeDensity
+      val sz1 = h1 * PAGE_SHADOW_DZ_PER_H + 0.02f * safeDensity
+      val shY = pageTopY - 0.02f * safeDensity
+
+      val l0x = (x0 + scratch.stWx[i] * hw0 + sx0).coerceIn(pageLeftX, pageFlatMaxX)
+      val l0z = (scratch.stZ[i] + scratch.stWz[i] * hw0 + sz0).coerceIn(zFrontInner, zBackInner - 0.3f * safeDensity)
+      val r0x = (x0 - scratch.stWx[i] * hw0 + sx0).coerceIn(pageLeftX, pageFlatMaxX)
+      val r0z = (scratch.stZ[i] - scratch.stWz[i] * hw0 + sz0).coerceIn(zFrontInner, zBackInner - 0.3f * safeDensity)
+      val l1x = (x1 + scratch.stWx[i + 1] * hw1 + sx1).coerceIn(pageLeftX, pageFlatMaxX)
+      val l1z = (scratch.stZ[i + 1] + scratch.stWz[i + 1] * hw1 + sz1).coerceIn(zFrontInner, zBackInner - 0.3f * safeDensity)
+      val r1x = (x1 - scratch.stWx[i + 1] * hw1 + sx1).coerceIn(pageLeftX, pageFlatMaxX)
+      val r1z = (scratch.stZ[i + 1] - scratch.stWz[i + 1] * hw1 + sz1).coerceIn(zFrontInner, zBackInner - 0.3f * safeDensity)
+
+      scratch.pSh0x[pShCount] = screenX(worldX(l0x, shY, l0z), worldZ(l0x, shY, l0z))
+      scratch.pSh0y[pShCount] = screenY(worldY(l0x, shY, l0z), worldZ(l0x, shY, l0z))
+      scratch.pSh1x[pShCount] = screenX(worldX(r0x, shY, r0z), worldZ(r0x, shY, r0z))
+      scratch.pSh1y[pShCount] = screenY(worldY(r0x, shY, r0z), worldZ(r0x, shY, r0z))
+      scratch.pSh2x[pShCount] = screenX(worldX(r1x, shY, r1z), worldZ(r1x, shY, r1z))
+      scratch.pSh2y[pShCount] = screenY(worldY(r1x, shY, r1z), worldZ(r1x, shY, r1z))
+      scratch.pSh3x[pShCount] = screenX(worldX(l1x, shY, l1z), worldZ(l1x, shY, l1z))
+      scratch.pSh3y[pShCount] = screenY(worldY(l1x, shY, l1z), worldZ(l1x, shY, l1z))
+      val hAvg = (h0 + h1) * 0.5f
+      val cornerFade = ((pageFlatMaxX - x1) / (6.0f * safeDensity)).coerceIn(0f, 1f)
+      val isArchZone = i < EXIT_ARCH_STEPS - 2
+      scratch.pShAlphaMul[pShCount] =
+        ((0.60f + hAvg / (2.4f * safeDensity)) * (if (isArchZone) 1.38f else 0.88f) * cornerFade)
+          .coerceIn(0f, 1.45f)
+      pShCount++
+    }
+    scratch.pageShadowCount = pShCount
+
+    // 5. Record front-cover contact shadow polyline in local 2D space
     var shCount = 0
-    for (i in scratch.archStartIdx until n) {
+    for (i in scratch.foldStartIdx until n) {
       val cy = scratch.stY[i] + halfH
       if (cy < -0.5f) continue
       val hw = scratch.stHalfW[i]
@@ -738,36 +897,6 @@ internal object BookStage3dRibbonGeometry {
     }
     scratch.shadowPointCount = shCount
 
-    // Compute screen-space anchor/orientation for coherent grosgrain textile texture overlay
-    val midDrape = ((scratch.drapeStartIdx + n - 1) / 2).coerceIn(0, max(0, n - 1))
-    run {
-      val p0x = scratch.stX[midDrape]; val p0y = scratch.stY[midDrape]; val p0z = scratch.stZ[midDrape]
-      val p1x = p0x + scratch.stTx[midDrape] * 10f
-      val p1y = p0y + scratch.stTy[midDrape] * 10f
-      val p1z = p0z + scratch.stTz[midDrape] * 10f
-      val s0x = screenX(worldX(p0x, p0y, p0z), worldZ(p0x, p0y, p0z))
-      val s0y = screenY(worldY(p0x, p0y, p0z), worldZ(p0x, p0y, p0z))
-      val s1x = screenX(worldX(p1x, p1y, p1z), worldZ(p1x, p1y, p1z))
-      val s1y = screenY(worldY(p1x, p1y, p1z), worldZ(p1x, p1y, p1z))
-      scratch.anchorOriginX = s0x
-      scratch.anchorOriginY = s0y
-      scratch.rimAngleDegForShader = (atan2(s1y - s0y, s1x - s0x) * (180.0 / PI)).toFloat() - 90f
-    }
-    val midLead = (LEAD_GLIDE_STEPS / 2).coerceIn(0, max(0, n - 1))
-    run {
-      val p0x = scratch.stX[midLead]; val p0y = scratch.stY[midLead]; val p0z = scratch.stZ[midLead]
-      val p1x = p0x + scratch.stTx[midLead] * 10f
-      val p1y = p0y + scratch.stTy[midLead] * 10f
-      val p1z = p0z + scratch.stTz[midLead] * 10f
-      val s0x = screenX(worldX(p0x, p0y, p0z), worldZ(p0x, p0y, p0z))
-      val s0y = screenY(worldY(p0x, p0y, p0z), worldZ(p0x, p0y, p0z))
-      val s1x = screenX(worldX(p1x, p1y, p1z), worldZ(p1x, p1y, p1z))
-      val s1y = screenY(worldY(p1x, p1y, p1z), worldZ(p1x, p1y, p1z))
-      scratch.leadOriginX = s0x
-      scratch.leadOriginY = s0y
-      scratch.leadAngleDegForShader = (atan2(s1y - s0y, s1x - s0x) * (180.0 / PI)).toFloat() - 90f
-    }
-
     fun emitLeadQuad(
       ax: Float, ay: Float, az: Float,
       bx: Float, by: Float, bz: Float,
@@ -775,6 +904,7 @@ internal object BookStage3dRibbonGeometry {
       dx: Float, dy: Float, dz: Float,
       lnx: Float, lny: Float, lnz: Float,
       role: RibbonQuadRole,
+      underHeadband: Boolean,
     ) {
       val idx = scratch.leadCount
       if (idx >= StageRibbonQuadScratch.MAX_LEAD_QUADS) return
@@ -782,27 +912,21 @@ internal object BookStage3dRibbonGeometry {
       val bwx = worldX(bx, by, bz); val bwy = worldY(bx, by, bz); val bwz = worldZ(bx, by, bz)
       val cwx = worldX(cx, cy, cz); val cwy = worldY(cx, cy, cz); val cwz = worldZ(cx, cy, cz)
       val dwx = worldX(dx, dy, dz); val dwy = worldY(dx, dy, dz); val dwz = worldZ(dx, dy, dz)
-
-      val nwx = worldX(lnx, lny, lnz)
-      val nwy = worldY(lnx, lny, lnz)
-      val nwz = worldZ(lnx, lny, lnz)
+      val nwx = worldX(lnx, lny, lnz); val nwy = worldY(lnx, lny, lnz); val nwz = worldZ(lnx, lny, lnz)
       val nLen = sqrt(nwx * nwx + nwy * nwy + nwz * nwz).coerceAtLeast(1e-5f)
       val ux = nwx / nLen; val uy = nwy / nLen; val uz = nwz / nLen
-
       val midX = (awx + bwx + cwx + dwx) * 0.25f
       val midY = (awy + bwy + cwy + dwy) * 0.25f
       val midZ = (awz + bwz + cwz + dwz) * 0.25f
       val toCamX = -midX; val toCamY = -midY; val toCamZ = -safeCamZ - midZ
       val toCamLen = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ).coerceAtLeast(1e-5f)
       val facing = (ux * toCamX + uy * toCamY + uz * toCamZ) / toCamLen
-
       val p0x = screenX(awx, awz); val p0y = screenY(awy, awz)
       val p1x = screenX(bwx, bwz); val p1y = screenY(bwy, bwz)
       val p2x = screenX(cwx, cwz); val p2y = screenY(cwy, cwz)
       val p3x = screenX(dwx, dwz); val p3y = screenY(dwy, dwz)
       val signedArea2 =
         (p0x * p1y - p1x * p0y) + (p1x * p2y - p2x * p1y) + (p2x * p3y - p3x * p2y) + (p3x * p0y - p0x * p3y)
-
       scratch.leadP0x[idx] = p0x; scratch.leadP0y[idx] = p0y
       scratch.leadP1x[idx] = p1x; scratch.leadP1y[idx] = p1y
       scratch.leadP2x[idx] = p2x; scratch.leadP2y[idx] = p2y
@@ -810,6 +934,7 @@ internal object BookStage3dRibbonGeometry {
       scratch.leadNx[idx] = ux; scratch.leadNy[idx] = uy; scratch.leadNz[idx] = uz
       scratch.leadDepthZ[idx] = midZ
       scratch.leadRole[idx] = role.ordinal
+      scratch.leadUnderHeadband[idx] = underHeadband
       scratch.leadIsVisible[idx] = facing > 0.005f && signedArea2 >= -0.05f
       scratch.leadOrder[idx] = idx
       scratch.leadCount = idx + 1
@@ -823,7 +948,6 @@ internal object BookStage3dRibbonGeometry {
       lnx: Float, lny: Float, lnz: Float,
       role: RibbonQuadRole,
       shadeBias: Float,
-      sMid: Float,
     ): Int {
       val idx = scratch.extCount
       if (idx >= StageRibbonQuadScratch.MAX_EXT_QUADS) return -1
@@ -831,27 +955,21 @@ internal object BookStage3dRibbonGeometry {
       val bwx = worldX(bx, by, bz); val bwy = worldY(bx, by, bz); val bwz = worldZ(bx, by, bz)
       val cwx = worldX(cx, cy, cz); val cwy = worldY(cx, cy, cz); val cwz = worldZ(cx, cy, cz)
       val dwx = worldX(dx, dy, dz); val dwy = worldY(dx, dy, dz); val dwz = worldZ(dx, dy, dz)
-
-      val nwx = worldX(lnx, lny, lnz)
-      val nwy = worldY(lnx, lny, lnz)
-      val nwz = worldZ(lnx, lny, lnz)
+      val nwx = worldX(lnx, lny, lnz); val nwy = worldY(lnx, lny, lnz); val nwz = worldZ(lnx, lny, lnz)
       val nLen = sqrt(nwx * nwx + nwy * nwy + nwz * nwz).coerceAtLeast(1e-5f)
       val ux = nwx / nLen; val uy = nwy / nLen; val uz = nwz / nLen
-
       val midX = (awx + bwx + cwx + dwx) * 0.25f
       val midY = (awy + bwy + cwy + dwy) * 0.25f
       val midZ = (awz + bwz + cwz + dwz) * 0.25f
       val toCamX = -midX; val toCamY = -midY; val toCamZ = -safeCamZ - midZ
       val toCamLen = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ).coerceAtLeast(1e-5f)
       val facing = (ux * toCamX + uy * toCamY + uz * toCamZ) / toCamLen
-
       val p0x = screenX(awx, awz); val p0y = screenY(awy, awz)
       val p1x = screenX(bwx, bwz); val p1y = screenY(bwy, bwz)
       val p2x = screenX(cwx, cwz); val p2y = screenY(cwy, cwz)
       val p3x = screenX(dwx, dwz); val p3y = screenY(dwy, dwz)
       val signedArea2 =
         (p0x * p1y - p1x * p0y) + (p1x * p2y - p2x * p1y) + (p2x * p3y - p3x * p2y) + (p3x * p0y - p0x * p3y)
-
       scratch.extP0x[idx] = p0x; scratch.extP0y[idx] = p0y
       scratch.extP1x[idx] = p1x; scratch.extP1y[idx] = p1y
       scratch.extP2x[idx] = p2x; scratch.extP2y[idx] = p2y
@@ -860,49 +978,17 @@ internal object BookStage3dRibbonGeometry {
       scratch.extDepthZ[idx] = midZ
       scratch.extRole[idx] = role.ordinal
       scratch.extShadeBias[idx] = shadeBias
-      scratch.extS[idx] = sMid
       scratch.extIsVisible[idx] = facing > 0.005f && signedArea2 >= -0.05f
       scratch.extOrder[idx] = idx
       scratch.extCount = idx + 1
       return idx
     }
 
-    fun emitSelvageForOuter(
-      quadIdx: Int,
-      ax: Float, ay: Float, az: Float,
-      bx: Float, by: Float, bz: Float,
-      cx: Float, cy: Float, cz: Float,
-      dx: Float, dy: Float, dz: Float,
-    ) {
-      if (quadIdx < 0 || !scratch.extIsVisible[quadIdx]) return
-      val sIdx = scratch.extSelvageCount
-      if (sIdx >= StageRibbonQuadScratch.MAX_EXT_QUADS) return
-      val uL = 0.09f
-      val uR = 0.91f
-      val l0x = ax + (bx - ax) * uL; val l0y = ay + (by - ay) * uL; val l0z = az + (bz - az) * uL
-      val l1x = dx + (cx - dx) * uL; val l1y = dy + (cy - dy) * uL; val l1z = dz + (cz - dz) * uL
-      val r0x = ax + (bx - ax) * uR; val r0y = ay + (by - ay) * uR; val r0z = az + (bz - az) * uR
-      val r1x = dx + (cx - dx) * uR; val r1y = dy + (cy - dy) * uR; val r1z = dz + (cz - dz) * uR
-      val lw0z = worldZ(l0x, l0y, l0z); val lw1z = worldZ(l1x, l1y, l1z)
-      val rw0z = worldZ(r0x, r0y, r0z); val rw1z = worldZ(r1x, r1y, r1z)
-      scratch.selLeft0x[sIdx] = screenX(worldX(l0x, l0y, l0z), lw0z)
-      scratch.selLeft0y[sIdx] = screenY(worldY(l0x, l0y, l0z), lw0z)
-      scratch.selLeft1x[sIdx] = screenX(worldX(l1x, l1y, l1z), lw1z)
-      scratch.selLeft1y[sIdx] = screenY(worldY(l1x, l1y, l1z), lw1z)
-      scratch.selRight0x[sIdx] = screenX(worldX(r0x, r0y, r0z), rw0z)
-      scratch.selRight0y[sIdx] = screenY(worldY(r0x, r0y, r0z), rw0z)
-      scratch.selRight1x[sIdx] = screenX(worldX(r1x, r1y, r1z), rw1z)
-      scratch.selRight1y[sIdx] = screenY(worldY(r1x, r1y, r1z), rw1z)
-      scratch.extSelvageCount = sIdx + 1
-    }
-
-    // 4. Emit closed solid ribbon quads across all consecutive station pairs (zero alternating banding)
+    // 6. Emit closed solid ribbon quads + continuous UV-locked selvage edges
     for (i in 0 until n - 1) {
-      val hw0 = scratch.stHalfW[i]
-      val hw1 = scratch.stHalfW[i + 1]
+      val hw0 = scratch.stHalfW[i]; val hw1 = scratch.stHalfW[i + 1]
       val isLastTip = i == n - 2
       val biasHalf = spec.biasCutPx * 0.5f
-
       val tipShiftL = if (isLastTip) -biasHalf * 0.85f else 0f
       val tipShiftR = if (isLastTip) biasHalf * 1.15f else 0f
 
@@ -918,7 +1004,6 @@ internal object BookStage3dRibbonGeometry {
       val oR0x = scratch.stX[i] - wx0 * hw0 + nx0 * halfT
       val oR0y = scratch.stY[i] - wy0 * hw0 + ny0 * halfT
       val oR0z = scratch.stZ[i] - wz0 * hw0 + nz0 * halfT
-
       val iL0x = scratch.stX[i] + wx0 * hw0 - nx0 * halfT
       val iL0y = scratch.stY[i] + wy0 * hw0 - ny0 * halfT
       val iL0z = scratch.stZ[i] + wz0 * hw0 - nz0 * halfT
@@ -931,8 +1016,7 @@ internal object BookStage3dRibbonGeometry {
       val oL1z = scratch.stZ[i + 1] + wz1 * hw1 + nz1 * halfT + tz1 * tipShiftL
       val oR1x = scratch.stX[i + 1] - wx1 * hw1 + nx1 * halfT + tx1 * tipShiftR
       val oR1y = scratch.stY[i + 1] - wy1 * hw1 + ny1 * halfT + ty1 * tipShiftR
-      val oR1z = scratch.stZ[i + 1] - wz1 * hw1 + nz1 * tipShiftR
-
+      val oR1z = scratch.stZ[i + 1] - wz1 * hw1 + nz1 * halfT + tz1 * tipShiftR
       val iL1x = scratch.stX[i + 1] + wx1 * hw1 - nx1 * halfT + tx1 * tipShiftL
       val iL1y = scratch.stY[i + 1] + wy1 * hw1 - ny1 * halfT + ty1 * tipShiftL
       val iL1z = scratch.stZ[i + 1] + wz1 * hw1 - nz1 * halfT + tz1 * tipShiftL
@@ -943,48 +1027,92 @@ internal object BookStage3dRibbonGeometry {
       val mnx = (nx0 + nx1) * 0.5f; val mny = (ny0 + ny1) * 0.5f; val mnz = (nz0 + nz1) * 0.5f
       val mwx = (wx0 + wx1) * 0.5f; val mwy = (wy0 + wy1) * 0.5f; val mwz = (wz0 + wz1) * 0.5f
 
-      if (i < scratch.archStartIdx) {
+      if (i < scratch.foldStartIdx) {
+        val underHb = scratch.stIsUnderHeadband[i]
         emitLeadQuad(
           oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-          mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP,
+          mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP, underHb,
+        )
+        // Underside of the airy arch & elevated top run casts visible depth when seen obliquely
+        emitLeadQuad(
+          iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
+          -mnx, -mny, -mnz, RibbonQuadRole.TOP_LEAD_INNER, underHb,
         )
         emitLeadQuad(
           iL0x, iL0y, iL0z, oL0x, oL0y, oL0z, oL1x, oL1y, oL1z, iL1x, iL1y, iL1z,
-          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE,
+          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE, underHb,
         )
         emitLeadQuad(
           oR0x, oR0y, oR0z, iR0x, iR0y, iR0z, iR1x, iR1y, iR1z, oR1x, oR1y, oR1z,
-          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE,
+          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE, underHb,
         )
+        val nwx = worldX(mnx, mny, mnz); val nwy = worldY(mnx, mny, mnz); val nwz = worldZ(mnx, mny, mnz)
+        val mx = worldX((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
+        val my = worldY((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
+        val mz = worldZ((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
+        if (nwx * (-mx) + nwy * (-my) + nwz * (-safeCamZ - mz) > 0f && scratch.leadSelvageCount < StageRibbonQuadScratch.MAX_STATIONS) {
+          val uL = 0.06f; val uR = 0.94f
+          val sl0x = oL0x + (oR0x - oL0x) * uL; val sl0y = oL0y + (oR0y - oL0y) * uL; val sl0z = oL0z + (oR0z - oL0z) * uL
+          val sl1x = oL1x + (oR1x - oL1x) * uL; val sl1y = oL1y + (oR1y - oL1y) * uL; val sl1z = oL1z + (oR1z - oL1z) * uL
+          val sr0x = oL0x + (oR0x - oL0x) * uR; val sr0y = oL0y + (oR0y - oL0y) * uR; val sr0z = oL0z + (oR0z - oL0z) * uR
+          val sr1x = oL1x + (oR1x - oL1x) * uR; val sr1y = oL1y + (oR1y - oL1y) * uR; val sr1z = oL1z + (oR1z - oL1z) * uR
+          val si = scratch.leadSelvageCount
+          scratch.lSelL0x[si] = screenX(worldX(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
+          scratch.lSelL0y[si] = screenY(worldY(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
+          scratch.lSelL1x[si] = screenX(worldX(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
+          scratch.lSelL1y[si] = screenY(worldY(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
+          scratch.lSelR0x[si] = screenX(worldX(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
+          scratch.lSelR0y[si] = screenY(worldY(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
+          scratch.lSelR1x[si] = screenX(worldX(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
+          scratch.lSelR1y[si] = screenY(worldY(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
+          scratch.lSelUnderHeadband[si] = underHb
+          scratch.leadSelvageCount = si + 1
+        }
       } else {
         val sMid = (scratch.stS[i] + scratch.stS[i + 1]) * 0.5f
-        // Smooth continuous matte-satin sheen across the rim roll and gentle S-crown (no banding)
+        val isFold = i < scratch.drapeStartIdx
+        // Smooth matte-satin sheen rolling over the open fold crest + subtle S-crown luster
         val crestSheen =
-          if (sMid in 0.42f..0.60f) {
-            sin(((sMid - 0.42f) / 0.18f) * PI.toFloat()) * 0.055f
+          if (isFold) {
+            sin(((sMid - 0.42f) / 0.18f).coerceIn(0f, 1f) * PI.toFloat()) * 0.085f
           } else {
-            sin(((sMid - 0.56f) / 0.44f).coerceIn(0f, 1f) * PI.toFloat()) * 0.022f
+            sin(((sMid - 0.60f) / 0.40f).coerceIn(0f, 1f) * PI.toFloat()) * 0.025f
           }
         val outerIdx =
           emitExtQuad(
             oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-            mnx, mny, mnz, RibbonQuadRole.OUTER, crestSheen, sMid,
+            mnx, mny, mnz, RibbonQuadRole.OUTER, crestSheen,
           )
-        emitSelvageForOuter(
-          outerIdx,
-          oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-        )
+        if (outerIdx >= 0 && scratch.extIsVisible[outerIdx] && scratch.extSelvageCount < StageRibbonQuadScratch.MAX_STATIONS) {
+          val uL = 0.06f; val uR = 0.94f
+          val sl0x = oL0x + (oR0x - oL0x) * uL; val sl0y = oL0y + (oR0y - oL0y) * uL; val sl0z = oL0z + (oR0z - oL0z) * uL
+          val sl1x = oL1x + (oR1x - oL1x) * uL; val sl1y = oL1y + (oR1y - oL1y) * uL; val sl1z = oL1z + (oR1z - oL1z) * uL
+          val sr0x = oL0x + (oR0x - oL0x) * uR; val sr0y = oL0y + (oR0y - oL0y) * uR; val sr0z = oL0z + (oR0z - oL0z) * uR
+          val sr1x = oL1x + (oR1x - oL1x) * uR; val sr1y = oL1y + (oR1y - oL1y) * uR; val sr1z = oL1z + (oR1z - oL1z) * uR
+          val si = scratch.extSelvageCount
+          scratch.selL0x[si] = screenX(worldX(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
+          scratch.selL0y[si] = screenY(worldY(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
+          scratch.selL1x[si] = screenX(worldX(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
+          scratch.selL1y[si] = screenY(worldY(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
+          scratch.selR0x[si] = screenX(worldX(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
+          scratch.selR0y[si] = screenY(worldY(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
+          scratch.selR1x[si] = screenX(worldX(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
+          scratch.selR1y[si] = screenY(worldY(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
+          scratch.extSelvageCount = si + 1
+        }
+        // Deep shadowed underside cavity inside the open sculptural fold
+        val innerBias = if (isFold) -0.34f else -0.10f
         emitExtQuad(
           iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
-          -mnx, -mny, -mnz, RibbonQuadRole.INNER, -0.06f, sMid,
+          -mnx, -mny, -mnz, RibbonQuadRole.INNER, innerBias,
         )
         emitExtQuad(
           iL0x, iL0y, iL0z, oL0x, oL0y, oL0z, oL1x, oL1y, oL1z, iL1x, iL1y, iL1z,
-          mwx, mwy, mwz, RibbonQuadRole.SIDE_LEFT, -0.03f, sMid,
+          mwx, mwy, mwz, RibbonQuadRole.SIDE_LEFT, -0.04f,
         )
         emitExtQuad(
           oR0x, oR0y, oR0z, iR0x, iR0y, iR0z, iR1x, iR1y, iR1z, oR1x, oR1y, oR1z,
-          -mwx, -mwy, -mwz, RibbonQuadRole.SIDE_RIGHT, -0.03f, sMid,
+          -mwx, -mwy, -mwz, RibbonQuadRole.SIDE_RIGHT, -0.04f,
         )
         if (isLastTip) {
           val ex = oR1x - oL1x; val ey = oR1y - oL1y; val ez = oR1z - oL1z
@@ -993,10 +1121,78 @@ internal object BookStage3dRibbonGeometry {
           val ncz = ex * ny1 - ey * nx1
           emitExtQuad(
             oL1x, oL1y, oL1z, oR1x, oR1y, oR1z, iR1x, iR1y, iR1z, iL1x, iL1y, iL1z,
-            ncx, ncy, ncz, RibbonQuadRole.TIP_END, -0.05f, sMid,
+            ncx, ncy, ncz, RibbonQuadRole.TIP_END, -0.06f,
           )
         }
       }
+    }
+
+    // 7. True 3D continuous arc-length UV grosgrain transverse ribs: alternating crest & valley
+    //    lines sampled exactly along the curved 3D centerline so shadows hug every fold with zero swim.
+    val totalArcLen = if (n > 0) scratch.stArcLen[n - 1] else 0f
+    val halfRibPitchPx = (if (spec.isTiny) 0.40f else 0.48f) * safeDensity
+    var sCursor = halfRibPitchPx * 0.5f
+    var seg = 0
+    var ribIdx = 0
+    while (sCursor < totalArcLen - halfRibPitchPx * 0.4f && seg < n - 1) {
+      while (seg < n - 2 && scratch.stArcLen[seg + 1] < sCursor) seg++
+      val s0 = scratch.stArcLen[seg]
+      val s1 = scratch.stArcLen[seg + 1]
+      val span = (s1 - s0).coerceAtLeast(1e-4f)
+      val u = ((sCursor - s0) / span).coerceIn(0f, 1f)
+      val cx = scratch.stX[seg] + (scratch.stX[seg + 1] - scratch.stX[seg]) * u
+      val cy = scratch.stY[seg] + (scratch.stY[seg + 1] - scratch.stY[seg]) * u
+      val cz = scratch.stZ[seg] + (scratch.stZ[seg + 1] - scratch.stZ[seg]) * u
+      val wx = scratch.stWx[seg] + (scratch.stWx[seg + 1] - scratch.stWx[seg]) * u
+      val wy = scratch.stWy[seg] + (scratch.stWy[seg + 1] - scratch.stWy[seg]) * u
+      val wz = scratch.stWz[seg] + (scratch.stWz[seg + 1] - scratch.stWz[seg]) * u
+      val nx = scratch.stNx[seg] + (scratch.stNx[seg + 1] - scratch.stNx[seg]) * u
+      val ny = scratch.stNy[seg] + (scratch.stNy[seg + 1] - scratch.stNy[seg]) * u
+      val nz = scratch.stNz[seg] + (scratch.stNz[seg + 1] - scratch.stNz[seg]) * u
+      val hw = (scratch.stHalfW[seg] + (scratch.stHalfW[seg + 1] - scratch.stHalfW[seg]) * u) * 0.905f
+      val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+      val unx = nx / nLen; val uny = ny / nLen; val unz = nz / nLen
+      val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
+      val uwx = wx / wLen; val uwy = wy / wLen; val uwz = wz / wLen
+
+      val outX = cx + unx * halfT; val outY = cy + uny * halfT; val outZ = cz + unz * halfT
+      val outWx = worldX(outX, outY, outZ); val outWy = worldY(outX, outY, outZ); val outWz = worldZ(outX, outY, outZ)
+      val nwx = worldX(unx, uny, unz); val nwy = worldY(unx, uny, unz); val nwz = worldZ(unx, uny, unz)
+      val dotCam = nwx * (-outWx) + nwy * (-outWy) + nwz * (-safeCamZ - outWz)
+      val isOuterFacing = dotCam > 0f
+      val sideSign = if (isOuterFacing) 1f else -1f
+      val px = cx + unx * (halfT * sideSign); val py = cy + uny * (halfT * sideSign); val pz = cz + unz * (halfT * sideSign)
+      val l0x = px + uwx * hw; val l0y = py + uwy * hw; val l0z = pz + uwz * hw
+      val r0x = px - uwx * hw; val r0y = py - uwy * hw; val r0z = pz - uwz * hw
+      val lum = BookStage3dLighting.directionalLuminance(StageVec3(nwx * sideSign, nwy * sideSign, nwz * sideSign))
+
+      val sx0 = screenX(worldX(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
+      val sy0 = screenY(worldY(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
+      val sx1 = screenX(worldX(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
+      val sy1 = screenY(worldY(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
+      val isCrest = (ribIdx and 1) == 0
+
+      if (seg < scratch.foldStartIdx) {
+        if (scratch.leadRibCount < StageRibbonQuadScratch.MAX_RIBS) {
+          val ri = scratch.leadRibCount
+          scratch.leadRib0x[ri] = sx0; scratch.leadRib0y[ri] = sy0
+          scratch.leadRib1x[ri] = sx1; scratch.leadRib1y[ri] = sy1
+          scratch.leadRibLum[ri] = lum
+          scratch.leadRibUnderHeadband[ri] = scratch.stIsUnderHeadband[seg]
+          scratch.leadRibIsCrest[ri] = isCrest
+          scratch.leadRibCount = ri + 1
+        }
+      } else if (scratch.extRibCount < StageRibbonQuadScratch.MAX_RIBS) {
+        val ri = scratch.extRibCount
+        scratch.extRib0x[ri] = sx0; scratch.extRib0y[ri] = sy0
+        scratch.extRib1x[ri] = sx1; scratch.extRib1y[ri] = sy1
+        scratch.extRibLum[ri] = lum
+        scratch.extRibIsOuter[ri] = isOuterFacing
+        scratch.extRibIsCrest[ri] = isCrest
+        scratch.extRibCount = ri + 1
+      }
+      sCursor += halfRibPitchPx
+      ribIdx++
     }
 
     sortIndicesBackToFront(scratch.extOrder, scratch.extDepthZ, scratch.extRole, scratch.extCount)
@@ -1114,6 +1310,7 @@ internal object BookStage3dRibbonGeometry {
       maxMeasuredThicknessPx = maxThick,
       anchorLeadGapPx = scratch.anchorHandoffGapPx,
       anchorTuckedBehindHeadband = scratch.anchorRootXLocal < scratch.headbandInnerFootXLocal,
+      maxExitArchHeightPx = scratch.maxExitArchHeightPx,
       maxCornerCrestProtrusionPx = scratch.maxCornerCrestProtrusionPx,
       maxDrapeLiftPx = scratch.maxDrapeLiftPx,
       tipLiftPx = scratch.tipLiftPx,
@@ -1124,15 +1321,17 @@ internal object BookStage3dRibbonGeometry {
       extSelfIntersectionCount = scratch.extSelfIntersectionCount,
       topLeadBowSpanZPx = scratch.topLeadBowSpanZPx,
       topLeadMaxYLoftPx = scratch.topLeadMaxYLoftPx,
+      minWallClearancePx = scratch.minWallClearancePx,
+      ribLineCount = scratch.leadRibCount + scratch.extRibCount,
+      pageShadowQuadCount = scratch.pageShadowCount,
       hasNonFiniteCoordinate = nonFinite,
       exteriorDrawsAfterOuterShell = projection.frontFace.normal3d.z < 0f,
     )
   }
 
   /**
-   * Renders a soft 4-pass feathered contact shadow closely tracing the S-drape & diagonal tip
-   * onto the front cover cloth (clipped inside `frontRoundedPath`). Because the ribbon now rests
-   * right on the cover (`0.04..0.11 dp`), the shadow hugs the edge softly with zero floating gap.
+   * Soft 4-pass feathered contact shadow tracing the full-width S-drape & diagonal bias tip on the
+   * front cover cloth. Stronger calibrated penumbra keeps contact readable even on dark espresso/ink cloth.
    */
   fun DrawScope.renderContactShadow(
     material: BookStageMaterialPalette,
@@ -1142,30 +1341,29 @@ internal object BookStage3dRibbonGeometry {
     if (count < 2) return
     val baseAlpha =
       when (material.themeTone) {
-        BookStageThemeTone.PAPER -> 0.13f
-        BookStageThemeTone.SEPIA -> 0.15f
-        BookStageThemeTone.INK -> 0.22f
+        BookStageThemeTone.PAPER -> 0.28f
+        BookStageThemeTone.SEPIA -> 0.30f
+        BookStageThemeTone.INK -> 0.38f
       }
-    val shadowRgb = Color(0xFF140F0B)
-    val baseShiftX = 0.26.dp.toPx()
-    val baseShiftY = 0.24.dp.toPx()
+    val shadowRgb = Color(0xFF0A0705)
+    val baseShiftX = 0.42.dp.toPx()
+    val baseShiftY = 0.40.dp.toPx()
 
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
-      // Outer penumbra -> core umbra for smooth feathered falloff (no hard dark band)
-      val expandDps = floatArrayOf(1.55f, 0.95f, 0.48f, 0.16f)
-      val shiftMuls = floatArrayOf(1.65f, 1.25f, 0.90f, 0.60f)
-      val alphaWeights = floatArrayOf(0.16f, 0.24f, 0.34f, 0.46f)
+      val expandDps = floatArrayOf(2.15f, 1.30f, 0.65f, 0.24f)
+      val shiftMuls = floatArrayOf(1.85f, 1.35f, 0.94f, 0.56f)
+      val alphaWeights = floatArrayOf(0.20f, 0.28f, 0.38f, 0.54f)
       for (pass in expandDps.indices) {
         val expand = expandDps[pass].dp.toPx()
         val shiftMul = shiftMuls[pass]
-        val alpha = (baseAlpha * alphaWeights[pass]).coerceIn(0f, 0.16f)
+        val alpha = (baseAlpha * alphaWeights[pass]).coerceIn(0f, 0.30f)
         scratch.shadowPath.reset()
         for (i in 0 until count) {
           val lift = scratch.shadowLift[i]
           val sx = (baseShiftX + lift * SHADOW_SHIFT_X_PER_LIFT) * shiftMul
           val sy = (baseShiftY + lift * SHADOW_SHIFT_Y_PER_LIFT) * shiftMul
-          val px = scratch.shadowLeftX[i] + sx - expand * 0.28f
+          val px = scratch.shadowLeftX[i] + sx - expand * 0.30f
           val py = scratch.shadowLeftY[i] + sy
           if (i == 0) scratch.shadowPath.moveTo(px, py) else scratch.shadowPath.lineTo(px, py)
         }
@@ -1174,7 +1372,7 @@ internal object BookStage3dRibbonGeometry {
           val sx = (baseShiftX + lift * SHADOW_SHIFT_X_PER_LIFT) * shiftMul
           val sy = (baseShiftY + lift * SHADOW_SHIFT_Y_PER_LIFT) * shiftMul
           val px = scratch.shadowRightX[i] + sx + expand
-          val py = scratch.shadowRightY[i] + sy + if (i == count - 1) expand * 0.38f else 0f
+          val py = scratch.shadowRightY[i] + sy + if (i == count - 1) expand * 0.42f else 0f
           scratch.shadowPath.lineTo(px, py)
         }
         scratch.shadowPath.close()
@@ -1185,15 +1383,44 @@ internal object BookStage3dRibbonGeometry {
   }
 
   /**
-   * Draws the top-of-pages silk run (invoked *before* `renderEndCapWovenHeadband` so the headband
-   * cleanly overlaps the tucked ribbon root with zero flattening or striping collision).
+   * Renders the portion of the ribbon tucked strictly beneath/behind the woven headband.
+   * Called *before* `renderEndCapWovenHeadband`.
    */
-  fun DrawScope.renderInteriorLead(
+  fun DrawScope.renderLeadUnderHeadband(
     ribbonColor: Color,
     material: BookStageMaterialPalette,
     scratch: StageRibbonQuadScratch,
   ) {
+    renderLeadPartition(ribbonColor, material, scratch, drawUnderHeadband = true, drawPageShadows = false)
+  }
+
+  /**
+   * Renders height-aware cast shadows onto the cream top pages, the elevated exit arch emerging
+   * above the headband, the diagonal relaxed flow across the pages, and UV-locked grosgrain ribs.
+   * Called *after* `renderEndCapWovenHeadband`.
+   */
+  fun DrawScope.renderLeadOverPages(
+    ribbonColor: Color,
+    material: BookStageMaterialPalette,
+    scratch: StageRibbonQuadScratch,
+  ) {
+    renderLeadPartition(ribbonColor, material, scratch, drawUnderHeadband = false, drawPageShadows = true)
+  }
+
+  private fun DrawScope.renderLeadPartition(
+    ribbonColor: Color,
+    material: BookStageMaterialPalette,
+    scratch: StageRibbonQuadScratch,
+    drawUnderHeadband: Boolean,
+    drawPageShadows: Boolean,
+  ) {
     if (scratch.leadCount == 0) return
+    val themeShadowBase =
+      when (material.themeTone) {
+        BookStageThemeTone.PAPER -> 0.14f
+        BookStageThemeTone.SEPIA -> 0.16f
+        BookStageThemeTone.INK -> 0.20f
+      }
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
       val paint = scratch.paint
@@ -1202,35 +1429,61 @@ internal object BookStage3dRibbonGeometry {
       overlayPath.reset()
       overlayPath.fillType = AndroidPath.FillType.WINDING
 
-      // Soft feather contact shadow immediately beneath the relaxed top-page silk run
-      val shOffY = 0.42.dp.toPx()
-      scratch.shadowPaint.color = Color(0xFF1A140F).copy(alpha = 0.11f).toArgb()
-      for (orderIdx in 0 until scratch.leadCount) {
-        val i = scratch.leadOrder[orderIdx]
-        if (!scratch.leadIsVisible[i] || scratch.leadRole[i] != RibbonQuadRole.TOP_LEAD_TOP.ordinal) continue
-        path.reset()
-        path.moveTo(scratch.leadP0x[i], scratch.leadP0y[i] + shOffY)
-        path.lineTo(scratch.leadP1x[i], scratch.leadP1y[i] + shOffY)
-        path.lineTo(scratch.leadP2x[i], scratch.leadP2y[i] + shOffY)
-        path.lineTo(scratch.leadP3x[i], scratch.leadP3y[i] + shOffY)
-        path.close()
-        native.drawPath(path, scratch.shadowPaint)
+      if (drawPageShadows && scratch.pageShadowCount > 1) {
+        // Unified feathered shadow polygon under the exit arch & diagonal flow (zero overlapping quad seams!)
+        val count = scratch.pageShadowCount
+        scratch.shadowPath.reset()
+        for (i in 0 until count) {
+          if (i == 0) scratch.shadowPath.moveTo(scratch.pSh0x[i], scratch.pSh0y[i])
+          else scratch.shadowPath.lineTo(scratch.pSh0x[i], scratch.pSh0y[i])
+        }
+        scratch.shadowPath.lineTo(scratch.pSh3x[count - 1], scratch.pSh3y[count - 1])
+        scratch.shadowPath.lineTo(scratch.pSh2x[count - 1], scratch.pSh2y[count - 1])
+        for (i in count - 1 downTo 0) {
+          scratch.shadowPath.lineTo(scratch.pSh1x[i], scratch.pSh1y[i])
+        }
+        scratch.shadowPath.close()
+        scratch.shadowPaint.color = Color(0xFF1A120B).copy(alpha = (themeShadowBase * 0.72f).coerceIn(0f, 0.20f)).toArgb()
+        native.drawPath(scratch.shadowPath, scratch.shadowPaint)
+
+        // Stronger tight cavity shadow directly underneath the rounded exit arch
+        val archEnd = min(count, EXIT_ARCH_STEPS - 2)
+        if (archEnd >= 2) {
+          scratch.shadowPath.reset()
+          for (i in 0 until archEnd) {
+            if (i == 0) scratch.shadowPath.moveTo(scratch.pSh0x[i], scratch.pSh0y[i])
+            else scratch.shadowPath.lineTo(scratch.pSh0x[i], scratch.pSh0y[i])
+          }
+          for (i in archEnd - 1 downTo 0) {
+            scratch.shadowPath.lineTo(scratch.pSh1x[i], scratch.pSh1y[i])
+          }
+          scratch.shadowPath.close()
+          scratch.shadowPaint.color = Color(0xFF140D07).copy(alpha = (themeShadowBase * 0.85f).coerceIn(0f, 0.22f)).toArgb()
+          native.drawPath(scratch.shadowPath, scratch.shadowPaint)
+        }
       }
 
       for (orderIdx in 0 until scratch.leadCount) {
         val i = scratch.leadOrder[orderIdx]
-        if (!scratch.leadIsVisible[i]) continue
+        if (!scratch.leadIsVisible[i] || scratch.leadUnderHeadband[i] != drawUnderHeadband) continue
         val normal = StageVec3(scratch.leadNx[i], scratch.leadNy[i], scratch.leadNz[i])
-        val isSide = scratch.leadRole[i] == RibbonQuadRole.TOP_LEAD_SIDE.ordinal
-        val base = if (isSide) lerp(ribbonColor, Color(0xFF1A1410), 0.14f) else ribbonColor
+        val roleOrd = scratch.leadRole[i]
+        val isSide = roleOrd == RibbonQuadRole.TOP_LEAD_SIDE.ordinal
+        val isInner = roleOrd == RibbonQuadRole.TOP_LEAD_INNER.ordinal
+        val base =
+          when {
+            isInner -> lerp(ribbonColor, Color(0xFF120D0A), 0.34f)
+            isSide -> lerp(ribbonColor, Color(0xFF18120E), 0.16f)
+            else -> ribbonColor
+          }
         val shaded =
           BookStage3dLighting.shadeSurfaceColor(
             baseColor = base,
             normal3d = normal,
-            specularColor = lerp(base, material.satinSpecularColor, 0.24f),
-            lightStrength = 0.08f,
-            shadowStrength = 0.20f,
-            ambientDepthBias = if (isSide) 0.06f else 0.02f,
+            specularColor = lerp(base, material.satinSpecularColor, 0.28f),
+            lightStrength = if (isInner) 0.03f else 0.10f,
+            shadowStrength = if (isInner) 0.30f else 0.20f,
+            ambientDepthBias = if (isSide) 0.06f else if (isInner) 0.18f else 0.0f,
           )
         paint.color = shaded.toArgb()
         path.reset()
@@ -1241,7 +1494,7 @@ internal object BookStage3dRibbonGeometry {
         path.close()
         native.drawPath(path, paint)
 
-        if (!isSide) {
+        if (!isSide && !isInner) {
           overlayPath.moveTo(scratch.leadP0x[i], scratch.leadP0y[i])
           overlayPath.lineTo(scratch.leadP1x[i], scratch.leadP1y[i])
           overlayPath.lineTo(scratch.leadP2x[i], scratch.leadP2y[i])
@@ -1250,25 +1503,51 @@ internal object BookStage3dRibbonGeometry {
         }
       }
 
-      // Fine grosgrain/silk weave texture overlay (zero-mean, aligned with top ribbon direction)
-      grosgrainWeaveShader?.let { shader ->
-        val scale = (0.34f * density).coerceIn(0.45f, 1.35f)
+      // Subtle warp slub texture inside top ribbon face
+      subtleWarpGrainShader?.let { shader ->
         scratch.shaderMatrix.reset()
-        scratch.shaderMatrix.postScale(scale, scale)
-        scratch.shaderMatrix.postRotate(scratch.leadAngleDegForShader)
-        scratch.shaderMatrix.postTranslate(scratch.leadOriginX, scratch.leadOriginY)
+        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
         shader.setLocalMatrix(scratch.shaderMatrix)
-        scratch.texturePaint.shader = shader
-        scratch.texturePaint.alpha = if (material.themeTone == BookStageThemeTone.INK) 185 else 210
-        native.drawPath(overlayPath, scratch.texturePaint)
-        scratch.texturePaint.shader = null
+        scratch.microPaint.shader = shader
+        scratch.microPaint.alpha = 180
+        native.drawPath(overlayPath, scratch.microPaint)
+        scratch.microPaint.shader = null
+      }
+
+      // Crisp UV-locked transverse grosgrain ribs (alternating 3D crest highlight & valley shadow!)
+      val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.50f)
+      scratch.ribPaint.strokeWidth = ribStroke
+      val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
+      val darkRib = lerp(ribbonColor, Color(0xFF120C08), 0.42f)
+      for (ri in 0 until scratch.leadRibCount) {
+        if (scratch.leadRibUnderHeadband[ri] != drawUnderHeadband) continue
+        val lum = scratch.leadRibLum[ri]
+        val isCrest = scratch.leadRibIsCrest[ri]
+        val alpha =
+          if (isCrest) (0.18f + lum * 0.16f).coerceIn(0.14f, 0.34f)
+          else (0.18f + (1f - lum) * 0.15f).coerceIn(0.14f, 0.32f)
+        scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
+        native.drawLine(
+          scratch.leadRib0x[ri], scratch.leadRib0y[ri],
+          scratch.leadRib1x[ri], scratch.leadRib1y[ri],
+          scratch.ribPaint,
+        )
+      }
+
+      // Woven selvage edges framing the top grosgrain strap
+      scratch.selvagePaint.strokeWidth = (0.48.dp.toPx()).coerceIn(0.52f, 1.20f)
+      scratch.selvagePaint.color = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.34f).toArgb()
+      for (si in 0 until scratch.leadSelvageCount) {
+        if (scratch.lSelUnderHeadband[si] != drawUnderHeadband) continue
+        native.drawLine(scratch.lSelL0x[si], scratch.lSelL0y[si], scratch.lSelL1x[si], scratch.lSelL1y[si], scratch.selvagePaint)
+        native.drawLine(scratch.lSelR0x[si], scratch.lSelR0y[si], scratch.lSelR1x[si], scratch.lSelR1y[si], scratch.selvagePaint)
       }
     }
   }
 
   /**
-   * Draws the exterior rim wrap, long organic S-drape, whisper-thin cloth side edges, fine
-   * grosgrain/silk texture overlay, soft woven selvage lines, and diagonal textile tip cut.
+   * Draws the open sculptural diagonal rim fold, lush full-width front S-drape, shadowed fold
+   * underside cavity, UV-locked transverse grosgrain ribs, woven selvages, and diagonal tip cut.
    */
   fun DrawScope.renderExterior(
     ribbonColor: Color,
@@ -1277,7 +1556,6 @@ internal object BookStage3dRibbonGeometry {
   ) {
     if (scratch.extCount == 0) return
     val themeDim = if (material.themeTone == BookStageThemeTone.INK) 0.90f else 1.0f
-    val selvageLightColor = lerp(ribbonColor, material.satinSpecularColor, 0.18f).copy(alpha = 0.20f * themeDim).toArgb()
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
       val paint = scratch.paint
@@ -1296,20 +1574,20 @@ internal object BookStage3dRibbonGeometry {
           when (roleOrd) {
             RibbonQuadRole.SIDE_LEFT.ordinal,
             RibbonQuadRole.SIDE_RIGHT.ordinal,
-            -> lerp(ribbonColor, Color(0xFF1A1410), 0.12f)
-            RibbonQuadRole.TIP_END.ordinal -> lerp(ribbonColor, Color(0xFF1A1410), 0.16f)
-            RibbonQuadRole.INNER.ordinal -> lerp(ribbonColor, Color(0xFF16110D), 0.12f)
+            -> lerp(ribbonColor, Color(0xFF18120E), 0.16f)
+            RibbonQuadRole.TIP_END.ordinal -> lerp(ribbonColor, Color(0xFF18120E), 0.22f)
+            RibbonQuadRole.INNER.ordinal -> lerp(ribbonColor, Color(0xFF0E0906), (0.28f + (-bias).coerceAtLeast(0f) * 0.78f).coerceAtMost(0.58f))
             else -> ribbonColor
           }
-        val specColor = lerp(base, material.satinSpecularColor, 0.26f * themeDim)
+        val specColor = lerp(base, material.satinSpecularColor, 0.30f * themeDim)
         val shaded =
           BookStage3dLighting.shadeSurfaceColor(
             baseColor = base,
             normal3d = normal,
             specularColor = specColor,
-            lightStrength = (0.08f + bias.coerceAtLeast(0f)) * themeDim,
-            shadowStrength = if (roleOrd == RibbonQuadRole.INNER.ordinal) 0.24f else 0.18f,
-            ambientDepthBias = if (bias < 0f) -bias else 0f,
+            lightStrength = (0.09f + bias.coerceAtLeast(0f)) * themeDim,
+            shadowStrength = if (roleOrd == RibbonQuadRole.INNER.ordinal) 0.42f else 0.20f,
+            ambientDepthBias = if (bias < 0f) (-bias * 0.78f).coerceAtMost(0.30f) else 0f,
           )
         paint.color = shaded.toArgb()
         path.reset()
@@ -1329,34 +1607,45 @@ internal object BookStage3dRibbonGeometry {
         }
       }
 
-      // Fine grosgrain/silk weave overlay aligned smoothly with the drape direction (zero banding)
-      grosgrainWeaveShader?.let { shader ->
-        val scale = (0.36f * density).coerceIn(0.45f, 1.45f)
+      // Subtle cotton/silk warp grain micro-variation
+      subtleWarpGrainShader?.let { shader ->
         scratch.shaderMatrix.reset()
-        scratch.shaderMatrix.postScale(scale, scale)
-        scratch.shaderMatrix.postRotate(scratch.rimAngleDegForShader)
-        scratch.shaderMatrix.postTranslate(scratch.anchorOriginX, scratch.anchorOriginY)
+        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
         shader.setLocalMatrix(scratch.shaderMatrix)
-        scratch.texturePaint.shader = shader
-        scratch.texturePaint.alpha = if (material.themeTone == BookStageThemeTone.INK) 195 else 225
-        native.drawPath(overlayPath, scratch.texturePaint)
-        scratch.texturePaint.shader = null
+        scratch.microPaint.shader = shader
+        scratch.microPaint.alpha = if (material.themeTone == BookStageThemeTone.INK) 170 else 200
+        native.drawPath(overlayPath, scratch.microPaint)
+        scratch.microPaint.shader = null
       }
 
-      // Soft woven selvage highlights framing the silk/grosgrain ribbon edges
-      scratch.selvagePaint.color = selvageLightColor
-      scratch.selvagePaint.strokeWidth = 0.42.dp.toPx().coerceIn(0.40f, 0.85f)
-      for (sIdx in 0 until scratch.extSelvageCount) {
+      // Crisp UV-locked transverse grosgrain ribs bending cleanly over the open fold & front S-drape
+      val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.55f)
+      scratch.ribPaint.strokeWidth = ribStroke
+      val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
+      val darkRib = lerp(ribbonColor, Color(0xFF100B08), 0.42f)
+      for (ri in 0 until scratch.extRibCount) {
+        val lum = scratch.extRibLum[ri]
+        val isOuter = scratch.extRibIsOuter[ri]
+        val isCrest = scratch.extRibIsCrest[ri]
+        val mult = if (isOuter) 1f else 0.40f
+        val alpha =
+          (if (isCrest) (0.18f + lum * 0.16f) else (0.18f + (1f - lum) * 0.16f))
+            .let { it * mult * themeDim }
+            .coerceIn(0.05f, 0.35f)
+        scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
         native.drawLine(
-          scratch.selLeft0x[sIdx], scratch.selLeft0y[sIdx],
-          scratch.selLeft1x[sIdx], scratch.selLeft1y[sIdx],
-          scratch.selvagePaint,
+          scratch.extRib0x[ri], scratch.extRib0y[ri],
+          scratch.extRib1x[ri], scratch.extRib1y[ri],
+          scratch.ribPaint,
         )
-        native.drawLine(
-          scratch.selRight0x[sIdx], scratch.selRight0y[sIdx],
-          scratch.selRight1x[sIdx], scratch.selRight1y[sIdx],
-          scratch.selvagePaint,
-        )
+      }
+
+      // Woven selvage edges (ourelas) framing both borders of the grosgrain ribbon
+      scratch.selvagePaint.strokeWidth = (0.50.dp.toPx()).coerceIn(0.54f, 1.25f)
+      scratch.selvagePaint.color = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.36f * themeDim).toArgb()
+      for (si in 0 until scratch.extSelvageCount) {
+        native.drawLine(scratch.selL0x[si], scratch.selL0y[si], scratch.selL1x[si], scratch.selL1y[si], scratch.selvagePaint)
+        native.drawLine(scratch.selR0x[si], scratch.selR0y[si], scratch.selR1x[si], scratch.selR1y[si], scratch.selvagePaint)
       }
     }
   }
