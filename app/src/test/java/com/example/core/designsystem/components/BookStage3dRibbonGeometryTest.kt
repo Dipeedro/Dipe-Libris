@@ -585,6 +585,339 @@ class BookStage3dRibbonGeometryTest {
     }
   }
 
+  @Test
+  @Config(sdk = [36], qualifiers = "xxhdpi")
+  fun rendersR27b33ValidationSheets() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    Coil.setImageLoader(ImageLoader.Builder(context).build())
+    val photoFile =
+      File(context.cacheDir, "r27b33_photo_${System.nanoTime()}.png").also { f ->
+        val b = Bitmap.createBitmap(240, 360, Bitmap.Config.ARGB_8888)
+        val c = AndroidCanvas(b)
+        val p = Paint().apply { color = AndroidColor.rgb(38, 66, 98) }
+        c.drawRect(0f, 0f, 240f, 360f, p)
+        FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        b.recycle()
+        tempFiles.add(f)
+      }
+
+    val terracottaBook = findTitleForClothIndex(3)
+    val greenBook = findTitleForClothIndex(2)
+
+    var activeTitle by mutableStateOf(terracottaBook)
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 26f))
+    var activePages by mutableStateOf(600)
+    var activeCoverUri by mutableStateOf<String?>(null)
+    var latestMetrics: BookStage3dMetrics? = null
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+      DipeLibrisTheme(themeMode = activeTheme, userReduceMotion = true) {
+        Box(
+          modifier =
+            Modifier.size(300.dp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = activeTitle,
+            author = "Machado de Assis",
+            coverUri = activeCoverUri,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = 156.dp,
+            totalPages = activePages,
+            modifier = Modifier.size(300.dp),
+            onMetricsUpdated = { latestMetrics = it },
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun captureHiRes(
+      title: String,
+      theme: AppThemeMode,
+      pose: BookStage3dPose,
+      pages: Int = 600,
+      photo: Boolean = false,
+    ): Bitmap {
+      composeTestRule.runOnUiThread {
+        activeTitle = title
+        activeTheme = theme
+        activePose = pose
+        activePages = pages
+        activeCoverUri = if (photo) photoFile.absolutePath else null
+      }
+      if (photo && (abs(pose.yawDeg) < 82f || abs(pose.yawDeg) > 278f)) {
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+          composeTestRule.waitForIdle()
+          latestMetrics?.renderedPhotoFrontCover == true
+        }
+      }
+      composeTestRule.mainClock.advanceTimeBy(300L)
+      composeTestRule.waitForIdle()
+      val full = hostView.drawToBitmap(Bitmap.Config.ARGB_8888)
+      val x = boxBounds.left.roundToInt().coerceIn(0, full.width - 1)
+      val y = boxBounds.top.roundToInt().coerceIn(0, full.height - 1)
+      val w = boxBounds.width.roundToInt().coerceIn(1, full.width - x)
+      val h = boxBounds.height.roundToInt().coerceIn(1, full.height - y)
+      return Bitmap.createBitmap(full, x, y, w, h).also { full.recycle() }
+    }
+
+    val reportDir = File("build/reports/r27b33").apply { mkdirs() }
+    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(35, 30, 26); textSize = 18f }
+
+    // 1. Macro sheet targeting the exact 3 reported artifacts (Top view, Oblique front, Underside/Rear) + Photo #B34436
+    val mW = 460
+    val mH = 480
+    val artifactMacros =
+      listOf(
+        Triple("Topo · Foto #B34436 (0,26)", Triple(greenBook, 600, true), BookStage3dPose(0f, 26f)),
+        Triple("Topo · Terracota (12,26)", Triple(terracottaBook, 600, false), BookStage3dPose(12f, 26f)),
+        Triple("Oblíqua · Foto #B34436 (67,26)", Triple(greenBook, 600, true), BookStage3dPose(67f, 26f)),
+        Triple("Oblíqua · Terracota (67,26)", Triple(terracottaBook, 600, false), BookStage3dPose(67f, 26f)),
+        Triple("Inf/Trás · Terracota (135,-24)", Triple(terracottaBook, 600, false), BookStage3dPose(135f, -24f)),
+        Triple("Inf/Frente · Terracota (67,-24)", Triple(terracottaBook, 600, false), BookStage3dPose(67f, -24f)),
+        Triple("Traseira · Foto #B34436 (165,24)", Triple(greenBook, 600, true), BookStage3dPose(165f, 24f)),
+        Triple("Perfil · Terracota (90,22)", Triple(terracottaBook, 600, false), BookStage3dPose(90f, 22f)),
+      )
+    val sheetMacro = Bitmap.createBitmap(4 * mW, 2 * mH, Bitmap.Config.ARGB_8888)
+    val cm = AndroidCanvas(sheetMacro)
+    cm.drawColor(AndroidColor.rgb(245, 241, 234))
+    try {
+      for (idx in artifactMacros.indices) {
+        val (label, cfg, pose) = artifactMacros[idx]
+        val (title, pages, isPhoto) = cfg
+        val bmp = captureHiRes(title, AppThemeMode.PAPER, pose, pages = pages, photo = isPhoto)
+        try {
+          val cw = (bmp.width * 0.46f).roundToInt()
+          val ch = (bmp.height * 0.48f).roundToInt()
+          val sx =
+            when {
+              pose.yawDeg in 120f..210f -> (bmp.width * 0.22f).roundToInt()
+              else -> (bmp.width * 0.28f).roundToInt()
+            }
+          val sy =
+            when {
+              pose.pitchDeg < 0f -> (bmp.height * 0.04f).roundToInt()
+              else -> 0
+            }
+          val src = android.graphics.Rect(sx, sy, (sx + cw).coerceAtMost(bmp.width), (sy + ch).coerceAtMost(bmp.height))
+          val col = idx % 4
+          val row = idx / 4
+          val x0 = col * mW
+          val y0 = row * mH
+          cm.drawBitmap(bmp, src, android.graphics.Rect(x0, y0 + 26, x0 + mW, y0 + mH), null)
+          cm.drawText(label, x0 + 10f, y0 + 19f, labelPaint)
+        } finally {
+          bmp.recycle()
+        }
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b33_artifact_macros_sheet.png")).use {
+        sheetMacro.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheetMacro.recycle()
+    }
+
+    // 2. Complete 6-view + extreme angles x 3 themes sheet
+    val tW = 260
+    val tH = 290
+    val smallLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(35, 30, 26); textSize = 14f }
+    val views =
+      listOf(
+        "Superior (0,26)" to BookStage3dPose(0f, 26f),
+        "Oblíqua (67,26)" to BookStage3dPose(67f, 26f),
+        "Perfil (90,18)" to BookStage3dPose(90f, 18f),
+        "Inferior (0,-26)" to BookStage3dPose(0f, -26f),
+        "Traseira (180,18)" to BookStage3dPose(180f, 18f),
+        "Lombada (270,22)" to BookStage3dPose(270f, 22f),
+        "Extremo (-82,26)" to BookStage3dPose(-82f, 26f),
+        "Extremo (115,-26)" to BookStage3dPose(115f, -26f),
+      )
+    val themes = listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)
+    val sheetAngles = Bitmap.createBitmap(views.size * tW, themes.size * tH, Bitmap.Config.ARGB_8888)
+    val ca = AndroidCanvas(sheetAngles)
+    ca.drawColor(AndroidColor.rgb(245, 241, 234))
+    try {
+      for (r in themes.indices) {
+        for (c in views.indices) {
+          val (label, pose) = views[c]
+          val bmp = captureHiRes(terracottaBook, themes[r], pose, pages = 600, photo = false)
+          try {
+            val x0 = c * tW
+            val y0 = r * tH
+            ca.drawBitmap(bmp, null, android.graphics.Rect(x0, y0 + 22, x0 + tW, y0 + tH), null)
+            ca.drawText("${themes[r]} · $label", x0 + 6f, y0 + 16f, smallLabel)
+          } finally {
+            bmp.recycle()
+          }
+        }
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b33_six_views_themes_sheet.png")).use {
+        sheetAngles.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheetAngles.recycle()
+    }
+
+    // 3. Thicknesses & Cover types matrix (60p, 420p, 950p, Photo 600p)
+    val thickCases =
+      listOf(
+        Triple("60p (Fino)", terracottaBook, 60 to false),
+        Triple("420p (Médio)", terracottaBook, 420 to false),
+        Triple("950p (Grosso)", terracottaBook, 950 to false),
+        Triple("Foto 600p (#B34436)", greenBook, 600 to true),
+      )
+    val thickPoses =
+      listOf(
+        "Superior (0,26)" to BookStage3dPose(0f, 26f),
+        "Oblíqua (67,26)" to BookStage3dPose(67f, 26f),
+        "Inferior (67,-26)" to BookStage3dPose(67f, -26f),
+        "Traseira (150,24)" to BookStage3dPose(150f, 24f),
+      )
+    val sheetThick = Bitmap.createBitmap(thickCases.size * tW, thickPoses.size * tH, Bitmap.Config.ARGB_8888)
+    val ct = AndroidCanvas(sheetThick)
+    ct.drawColor(AndroidColor.rgb(245, 241, 234))
+    try {
+      for (r in thickPoses.indices) {
+        val (pLabel, pose) = thickPoses[r]
+        for (c in thickCases.indices) {
+          val (cLabel, title, pair) = thickCases[c]
+          val bmp = captureHiRes(title, AppThemeMode.PAPER, pose, pages = pair.first, photo = pair.second)
+          try {
+            val x0 = c * tW
+            val y0 = r * tH
+            ct.drawBitmap(bmp, null, android.graphics.Rect(x0, y0 + 22, x0 + tW, y0 + tH), null)
+            ct.drawText("$cLabel · $pLabel", x0 + 6f, y0 + 16f, smallLabel)
+          } finally {
+            bmp.recycle()
+          }
+        }
+      }
+    } finally {
+      FileOutputStream(File(reportDir, "r27b33_thickness_photo_sheet.png")).use {
+        sheetThick.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheetThick.recycle()
+    }
+  }
+
+  @Test
+  fun r27b33RenderingIntegrityGuardsEliminateSliversUnifyUndersideAndSortByRealZ() {
+    val density = 2.0f
+    val coverW = 156f * density
+    val coverH = 234f * density
+    val pageCounts = listOf(60, 420, 600, 950)
+    val pitches = listOf(BookStage3dPose.MIN_PITCH_DEG, -12f, 0f, 15f, BookStage3dPose.MAX_PITCH_DEG)
+    val scratch = StageRibbonQuadScratch()
+
+    // 1. Paint configuration guards: fill-only sides & butt/miter selvages prevent hairline/round-cap bloat
+    assertEquals(android.graphics.Paint.Style.FILL, scratch.sidePaint.style)
+    assertEquals(android.graphics.Paint.Cap.BUTT, scratch.selvagePaint.strokeCap)
+    assertEquals(android.graphics.Paint.Join.MITER, scratch.selvagePaint.strokeJoin)
+
+    var checked = 0
+    for (pages in pageCounts) {
+      val thickness = calculateStageBookThicknessPx(coverW, pages, density)
+      for (pitch in pitches) {
+        var yaw = 0f
+        while (yaw < 360f) {
+          val proj =
+            calculateBookStage3dProjection(
+              widthPx = coverW,
+              heightPx = coverH,
+              thicknessPx = thickness,
+              pose = BookStage3dPose(yawDeg = yaw, pitchDeg = pitch),
+              centerX = coverW * 0.85f,
+              centerY = coverH * 0.65f,
+              boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * density,
+              frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * density,
+              backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * density,
+              shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * density,
+              spineRadiusPx = 8f * density,
+              foreRadiusPx = 16f * density,
+            )
+          BookStage3dRibbonGeometry.populate(proj, density, scratch)
+          val ctx = "pages=$pages yaw=$yaw pitch=$pitch"
+          val segLimit = scratch.stationCount - 1
+
+          // 2. Zero degenerate or inverted visible quads (prevents razor-thin edge-on slivers)
+          for (i in 0 until scratch.leadCount) {
+            val seg = scratch.leadSegIdx[i]
+            assertTrue("Lead segIdx out of bounds at $ctx (seg=$seg)", seg in 0 until segLimit)
+            if (scratch.leadIsVisible[i]) {
+              val p0x = scratch.leadP0x[i]; val p0y = scratch.leadP0y[i]
+              val p1x = scratch.leadP1x[i]; val p1y = scratch.leadP1y[i]
+              val p2x = scratch.leadP2x[i]; val p2y = scratch.leadP2y[i]
+              val p3x = scratch.leadP3x[i]; val p3y = scratch.leadP3y[i]
+              val area2 =
+                (p0x * p1y - p1x * p0y) + (p1x * p2y - p2x * p1y) + (p2x * p3y - p3x * p2y) + (p3x * p0y - p0x * p3y)
+              assertTrue("Visible lead quad must have positive screen area > 0.04f at $ctx (area2=$area2)", area2 > 0.04f)
+            }
+          }
+          for (i in 0 until scratch.extCount) {
+            val seg = scratch.extSegIdx[i]
+            assertTrue("Ext segIdx out of bounds at $ctx (seg=$seg)", seg in 0 until segLimit)
+            if (scratch.extIsVisible[i]) {
+              val p0x = scratch.extP0x[i]; val p0y = scratch.extP0y[i]
+              val p1x = scratch.extP1x[i]; val p1y = scratch.extP1y[i]
+              val p2x = scratch.extP2x[i]; val p2y = scratch.extP2y[i]
+              val p3x = scratch.extP3x[i]; val p3y = scratch.extP3y[i]
+              val area2 =
+                (p0x * p1y - p1x * p0y) + (p1x * p2y - p2x * p1y) + (p2x * p3y - p3x * p2y) + (p3x * p0y - p0x * p3y)
+              assertTrue("Visible ext quad must have positive screen area > 0.04f at $ctx (area2=$area2)", area2 > 0.04f)
+            }
+          }
+
+          // 3. Monotonic, in-bounds per-segment rib slices (prevents unsorted global rib bleed-through)
+          var lastLeadEnd = 0
+          var lastExtEnd = 0
+          for (seg in 0 until segLimit) {
+            val lStart = scratch.leadRibSegStart[seg]
+            val lCount = scratch.leadRibSegCount[seg]
+            if (lCount > 0) {
+              assertTrue("Lead rib slice invalid at $ctx seg=$seg ($lStart, $lCount)", lStart >= lastLeadEnd && lStart + lCount <= scratch.leadRibCount)
+              lastLeadEnd = lStart + lCount
+            }
+            val eStart = scratch.extRibSegStart[seg]
+            val eCount = scratch.extRibSegCount[seg]
+            if (eCount > 0) {
+              assertTrue("Ext rib slice invalid at $ctx seg=$seg ($eStart, $eCount)", eStart >= lastExtEnd && eStart + eCount <= scratch.extRibCount)
+              lastExtEnd = eStart + eCount
+            }
+          }
+
+          // 4. Back-to-front painter's order must strictly follow real depthZ (no coarse 0.14f role override)
+          for (k in 0 until scratch.leadCount - 1) {
+            val z0 = scratch.leadDepthZ[scratch.leadOrder[k]]
+            val z1 = scratch.leadDepthZ[scratch.leadOrder[k + 1]]
+            assertTrue("Lead Z-order inverted at $ctx k=$k (z0=$z0 < z1=$z1)", z0 >= z1 - 0.011f)
+          }
+          for (k in 0 until scratch.extCount - 1) {
+            val z0 = scratch.extDepthZ[scratch.extOrder[k]]
+            val z1 = scratch.extDepthZ[scratch.extOrder[k + 1]]
+            assertTrue("Ext Z-order inverted at $ctx k=$k (z0=$z0 < z1=$z1)", z0 >= z1 - 0.011f)
+          }
+          checked++
+          yaw += 5f
+        }
+      }
+    }
+    println("R2.7-B3.3 RENDERING INTEGRITY GUARDS PASSED: $checked pose x thickness combinations")
+  }
+
   private fun findTitleForClothIndex(targetIndex: Int): String {
     val author = "Machado de Assis"
     var i = 0

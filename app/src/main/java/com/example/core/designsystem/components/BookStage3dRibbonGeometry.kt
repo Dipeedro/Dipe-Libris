@@ -83,6 +83,8 @@ internal class StageRibbonQuadScratch {
   val extDepthZ = FloatArray(MAX_EXT_QUADS)
   val extRole = IntArray(MAX_EXT_QUADS)
   val extShadeBias = FloatArray(MAX_EXT_QUADS)
+  val extSegIdx = IntArray(MAX_EXT_QUADS)
+  val extS = FloatArray(MAX_EXT_QUADS)
   val extIsVisible = BooleanArray(MAX_EXT_QUADS)
   val extOrder = IntArray(MAX_EXT_QUADS)
 
@@ -101,6 +103,8 @@ internal class StageRibbonQuadScratch {
   val leadNz = FloatArray(MAX_LEAD_QUADS)
   val leadDepthZ = FloatArray(MAX_LEAD_QUADS)
   val leadRole = IntArray(MAX_LEAD_QUADS)
+  val leadSegIdx = IntArray(MAX_LEAD_QUADS)
+  val leadS = FloatArray(MAX_LEAD_QUADS)
   val leadUnderHeadband = BooleanArray(MAX_LEAD_QUADS)
   val leadIsVisible = BooleanArray(MAX_LEAD_QUADS)
   val leadOrder = IntArray(MAX_LEAD_QUADS)
@@ -118,15 +122,17 @@ internal class StageRibbonQuadScratch {
   val pShAlphaMul = FloatArray(MAX_STATIONS)
 
   // Projected grosgrain transverse ribs in exact 3D arc-length UV space (alternating crest & valley!)
+  // Monotonically grouped by owning segment index so each visible quad draws ONLY its own ribs.
   var extRibCount: Int = 0
   val extRib0x = FloatArray(MAX_RIBS)
   val extRib0y = FloatArray(MAX_RIBS)
   val extRib1x = FloatArray(MAX_RIBS)
   val extRib1y = FloatArray(MAX_RIBS)
   val extRibLum = FloatArray(MAX_RIBS)
-  val extRibNormal = FloatArray(MAX_RIBS * 3)
   val extRibIsOuter = BooleanArray(MAX_RIBS)
   val extRibIsCrest = BooleanArray(MAX_RIBS)
+  val extRibSegStart = IntArray(MAX_STATIONS)
+  val extRibSegCount = IntArray(MAX_STATIONS)
 
   var leadRibCount: Int = 0
   val leadRib0x = FloatArray(MAX_RIBS)
@@ -134,30 +140,31 @@ internal class StageRibbonQuadScratch {
   val leadRib1x = FloatArray(MAX_RIBS)
   val leadRib1y = FloatArray(MAX_RIBS)
   val leadRibLum = FloatArray(MAX_RIBS)
+  val leadRibIsOuter = BooleanArray(MAX_RIBS)
   val leadRibUnderHeadband = BooleanArray(MAX_RIBS)
   val leadRibIsCrest = BooleanArray(MAX_RIBS)
+  val leadRibSegStart = IntArray(MAX_STATIONS)
+  val leadRibSegCount = IntArray(MAX_STATIONS)
 
-  // Continuous perspective-locked woven selvage highlight lines along both outer edges
+  // Per-segment woven selvage edge lines for BOTH outer and inner faces (drawn strictly with owning quad)
+  val segOutSelL0x = FloatArray(MAX_STATIONS)
+  val segOutSelL0y = FloatArray(MAX_STATIONS)
+  val segOutSelL1x = FloatArray(MAX_STATIONS)
+  val segOutSelL1y = FloatArray(MAX_STATIONS)
+  val segOutSelR0x = FloatArray(MAX_STATIONS)
+  val segOutSelR0y = FloatArray(MAX_STATIONS)
+  val segOutSelR1x = FloatArray(MAX_STATIONS)
+  val segOutSelR1y = FloatArray(MAX_STATIONS)
+  val segInSelL0x = FloatArray(MAX_STATIONS)
+  val segInSelL0y = FloatArray(MAX_STATIONS)
+  val segInSelL1x = FloatArray(MAX_STATIONS)
+  val segInSelL1y = FloatArray(MAX_STATIONS)
+  val segInSelR0x = FloatArray(MAX_STATIONS)
+  val segInSelR0y = FloatArray(MAX_STATIONS)
+  val segInSelR1x = FloatArray(MAX_STATIONS)
+  val segInSelR1y = FloatArray(MAX_STATIONS)
   var extSelvageCount: Int = 0
-  val selL0x = FloatArray(MAX_STATIONS)
-  val selL0y = FloatArray(MAX_STATIONS)
-  val selL1x = FloatArray(MAX_STATIONS)
-  val selL1y = FloatArray(MAX_STATIONS)
-  val selR0x = FloatArray(MAX_STATIONS)
-  val selR0y = FloatArray(MAX_STATIONS)
-  val selR1x = FloatArray(MAX_STATIONS)
-  val selR1y = FloatArray(MAX_STATIONS)
-
   var leadSelvageCount: Int = 0
-  val lSelL0x = FloatArray(MAX_STATIONS)
-  val lSelL0y = FloatArray(MAX_STATIONS)
-  val lSelL1x = FloatArray(MAX_STATIONS)
-  val lSelL1y = FloatArray(MAX_STATIONS)
-  val lSelR0x = FloatArray(MAX_STATIONS)
-  val lSelR0y = FloatArray(MAX_STATIONS)
-  val lSelR1x = FloatArray(MAX_STATIONS)
-  val lSelR1y = FloatArray(MAX_STATIONS)
-  val lSelUnderHeadband = BooleanArray(MAX_STATIONS)
 
   // Contact shadow polyline in front cover local 2D space (traces the exact S-curve & diagonal tip)
   var shadowPointCount: Int = 0
@@ -188,6 +195,10 @@ internal class StageRibbonQuadScratch {
   var topLeadMaxYLoftPx: Float = 0f
   var minWallClearancePx: Float = 0f
 
+  val sidePaint =
+    AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+      style = AndroidPaint.Style.FILL
+    }
   val paint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
       style = AndroidPaint.Style.FILL_AND_STROKE
@@ -202,8 +213,8 @@ internal class StageRibbonQuadScratch {
   val selvagePaint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
       style = AndroidPaint.Style.STROKE
-      strokeCap = AndroidPaint.Cap.ROUND
-      strokeJoin = AndroidPaint.Join.ROUND
+      strokeCap = AndroidPaint.Cap.BUTT
+      strokeJoin = AndroidPaint.Join.MITER
     }
   val microPaint =
     AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
@@ -246,6 +257,10 @@ internal class StageRibbonQuadScratch {
     topLeadBowSpanZPx = 0f
     topLeadMaxYLoftPx = 0f
     minWallClearancePx = 0f
+    leadRibSegStart.fill(-1)
+    leadRibSegCount.fill(0)
+    extRibSegStart.fill(-1)
+    extRibSegCount.fill(0)
   }
 
   companion object {
@@ -904,10 +919,12 @@ internal object BookStage3dRibbonGeometry {
       dx: Float, dy: Float, dz: Float,
       lnx: Float, lny: Float, lnz: Float,
       role: RibbonQuadRole,
+      segIdx: Int,
+      sMid: Float,
       underHeadband: Boolean,
-    ) {
+    ): Int {
       val idx = scratch.leadCount
-      if (idx >= StageRibbonQuadScratch.MAX_LEAD_QUADS) return
+      if (idx >= StageRibbonQuadScratch.MAX_LEAD_QUADS) return -1
       val awx = worldX(ax, ay, az); val awy = worldY(ax, ay, az); val awz = worldZ(ax, ay, az)
       val bwx = worldX(bx, by, bz); val bwy = worldY(bx, by, bz); val bwz = worldZ(bx, by, bz)
       val cwx = worldX(cx, cy, cz); val cwy = worldY(cx, cy, cz); val cwz = worldZ(cx, cy, cz)
@@ -934,10 +951,14 @@ internal object BookStage3dRibbonGeometry {
       scratch.leadNx[idx] = ux; scratch.leadNy[idx] = uy; scratch.leadNz[idx] = uz
       scratch.leadDepthZ[idx] = midZ
       scratch.leadRole[idx] = role.ordinal
+      scratch.leadSegIdx[idx] = segIdx
+      scratch.leadS[idx] = sMid
       scratch.leadUnderHeadband[idx] = underHeadband
-      scratch.leadIsVisible[idx] = facing > 0.005f && signedArea2 >= -0.05f
+      // Strict positive-winding culling eliminates degenerate/edge-on filament slivers
+      scratch.leadIsVisible[idx] = facing > 0.010f && signedArea2 > 0.04f
       scratch.leadOrder[idx] = idx
       scratch.leadCount = idx + 1
+      return idx
     }
 
     fun emitExtQuad(
@@ -947,6 +968,8 @@ internal object BookStage3dRibbonGeometry {
       dx: Float, dy: Float, dz: Float,
       lnx: Float, lny: Float, lnz: Float,
       role: RibbonQuadRole,
+      segIdx: Int,
+      sMid: Float,
       shadeBias: Float,
     ): Int {
       val idx = scratch.extCount
@@ -977,16 +1000,19 @@ internal object BookStage3dRibbonGeometry {
       scratch.extNx[idx] = ux; scratch.extNy[idx] = uy; scratch.extNz[idx] = uz
       scratch.extDepthZ[idx] = midZ
       scratch.extRole[idx] = role.ordinal
+      scratch.extSegIdx[idx] = segIdx
+      scratch.extS[idx] = sMid
       scratch.extShadeBias[idx] = shadeBias
-      scratch.extIsVisible[idx] = facing > 0.005f && signedArea2 >= -0.05f
+      scratch.extIsVisible[idx] = facing > 0.010f && signedArea2 > 0.04f
       scratch.extOrder[idx] = idx
       scratch.extCount = idx + 1
       return idx
     }
 
-    // 6. Emit closed solid ribbon quads + continuous UV-locked selvage edges
+    // 6. Emit closed solid ribbon quads + per-segment outer/inner woven selvage edge lines
     for (i in 0 until n - 1) {
       val hw0 = scratch.stHalfW[i]; val hw1 = scratch.stHalfW[i + 1]
+      val sMid = (scratch.stS[i] + scratch.stS[i + 1]) * 0.5f
       val isLastTip = i == n - 2
       val biasHalf = spec.biasCutPx * 0.5f
       val tipShiftL = if (isLastTip) -biasHalf * 0.85f else 0f
@@ -1027,49 +1053,58 @@ internal object BookStage3dRibbonGeometry {
       val mnx = (nx0 + nx1) * 0.5f; val mny = (ny0 + ny1) * 0.5f; val mnz = (nz0 + nz1) * 0.5f
       val mwx = (wx0 + wx1) * 0.5f; val mwy = (wy0 + wy1) * 0.5f; val mwz = (wz0 + wz1) * 0.5f
 
+      // Store exact screen-space selvage segments for BOTH outer & inner faces (drawn only if owning quad renders)
+      val uL = 0.06f; val uR = 0.94f
+      val osl0x = oL0x + (oR0x - oL0x) * uL; val osl0y = oL0y + (oR0y - oL0y) * uL; val osl0z = oL0z + (oR0z - oL0z) * uL
+      val osl1x = oL1x + (oR1x - oL1x) * uL; val osl1y = oL1y + (oR1y - oL1y) * uL; val osl1z = oL1z + (oR1z - oL1z) * uL
+      val osr0x = oL0x + (oR0x - oL0x) * uR; val osr0y = oL0y + (oR0y - oL0y) * uR; val osr0z = oL0z + (oR0z - oL0z) * uR
+      val osr1x = oL1x + (oR1x - oL1x) * uR; val osr1y = oL1y + (oR1y - oL1y) * uR; val osr1z = oL1z + (oR1z - oL1z) * uR
+      scratch.segOutSelL0x[i] = screenX(worldX(osl0x, osl0y, osl0z), worldZ(osl0x, osl0y, osl0z))
+      scratch.segOutSelL0y[i] = screenY(worldY(osl0x, osl0y, osl0z), worldZ(osl0x, osl0y, osl0z))
+      scratch.segOutSelL1x[i] = screenX(worldX(osl1x, osl1y, osl1z), worldZ(osl1x, osl1y, osl1z))
+      scratch.segOutSelL1y[i] = screenY(worldY(osl1x, osl1y, osl1z), worldZ(osl1x, osl1y, osl1z))
+      scratch.segOutSelR0x[i] = screenX(worldX(osr0x, osr0y, osr0z), worldZ(osr0x, osr0y, osr0z))
+      scratch.segOutSelR0y[i] = screenY(worldY(osr0x, osr0y, osr0z), worldZ(osr0x, osr0y, osr0z))
+      scratch.segOutSelR1x[i] = screenX(worldX(osr1x, osr1y, osr1z), worldZ(osr1x, osr1y, osr1z))
+      scratch.segOutSelR1y[i] = screenY(worldY(osr1x, osr1y, osr1z), worldZ(osr1x, osr1y, osr1z))
+
+      val isl0x = iL0x + (iR0x - iL0x) * uL; val isl0y = iL0y + (iR0y - iL0y) * uL; val isl0z = iL0z + (iR0z - iL0z) * uL
+      val isl1x = iL1x + (iR1x - iL1x) * uL; val isl1y = iL1y + (iR1y - iL1y) * uL; val isl1z = iL1z + (iR1z - iL1z) * uL
+      val isr0x = iL0x + (iR0x - iL0x) * uR; val isr0y = iL0y + (iR0y - iL0y) * uR; val isr0z = iL0z + (iR0z - iL0z) * uR
+      val isr1x = iL1x + (iR1x - iL1x) * uR; val isr1y = iL1y + (iR1y - iL1y) * uR; val isr1z = iL1z + (iR1z - iL1z) * uR
+      scratch.segInSelL0x[i] = screenX(worldX(isl0x, isl0y, isl0z), worldZ(isl0x, isl0y, isl0z))
+      scratch.segInSelL0y[i] = screenY(worldY(isl0x, isl0y, isl0z), worldZ(isl0x, isl0y, isl0z))
+      scratch.segInSelL1x[i] = screenX(worldX(isl1x, isl1y, isl1z), worldZ(isl1x, isl1y, isl1z))
+      scratch.segInSelL1y[i] = screenY(worldY(isl1x, isl1y, isl1z), worldZ(isl1x, isl1y, isl1z))
+      scratch.segInSelR0x[i] = screenX(worldX(isr0x, isr0y, isr0z), worldZ(isr0x, isr0y, isr0z))
+      scratch.segInSelR0y[i] = screenY(worldY(isr0x, isr0y, isr0z), worldZ(isr0x, isr0y, isr0z))
+      scratch.segInSelR1x[i] = screenX(worldX(isr1x, isr1y, isr1z), worldZ(isr1x, isr1y, isr1z))
+      scratch.segInSelR1y[i] = screenY(worldY(isr1x, isr1y, isr1z), worldZ(isr1x, isr1y, isr1z))
+
       if (i < scratch.foldStartIdx) {
         val underHb = scratch.stIsUnderHeadband[i]
-        emitLeadQuad(
-          oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-          mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP, underHb,
-        )
-        // Underside of the airy arch & elevated top run casts visible depth when seen obliquely
-        emitLeadQuad(
-          iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
-          -mnx, -mny, -mnz, RibbonQuadRole.TOP_LEAD_INNER, underHb,
-        )
+        val topIdx =
+          emitLeadQuad(
+            oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
+            mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP, i, sMid, underHb,
+          )
+        val innerIdx =
+          emitLeadQuad(
+            iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
+            -mnx, -mny, -mnz, RibbonQuadRole.TOP_LEAD_INNER, i, sMid, underHb,
+          )
+        if ((topIdx >= 0 && scratch.leadIsVisible[topIdx]) || (innerIdx >= 0 && scratch.leadIsVisible[innerIdx])) {
+          scratch.leadSelvageCount++
+        }
         emitLeadQuad(
           iL0x, iL0y, iL0z, oL0x, oL0y, oL0z, oL1x, oL1y, oL1z, iL1x, iL1y, iL1z,
-          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE, underHb,
+          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid, underHb,
         )
         emitLeadQuad(
           oR0x, oR0y, oR0z, iR0x, iR0y, iR0z, iR1x, iR1y, iR1z, oR1x, oR1y, oR1z,
-          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE, underHb,
+          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid, underHb,
         )
-        val nwx = worldX(mnx, mny, mnz); val nwy = worldY(mnx, mny, mnz); val nwz = worldZ(mnx, mny, mnz)
-        val mx = worldX((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
-        val my = worldY((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
-        val mz = worldZ((oL0x + oR1x) * 0.5f, (oL0y + oR1y) * 0.5f, (oL0z + oR1z) * 0.5f)
-        if (nwx * (-mx) + nwy * (-my) + nwz * (-safeCamZ - mz) > 0f && scratch.leadSelvageCount < StageRibbonQuadScratch.MAX_STATIONS) {
-          val uL = 0.06f; val uR = 0.94f
-          val sl0x = oL0x + (oR0x - oL0x) * uL; val sl0y = oL0y + (oR0y - oL0y) * uL; val sl0z = oL0z + (oR0z - oL0z) * uL
-          val sl1x = oL1x + (oR1x - oL1x) * uL; val sl1y = oL1y + (oR1y - oL1y) * uL; val sl1z = oL1z + (oR1z - oL1z) * uL
-          val sr0x = oL0x + (oR0x - oL0x) * uR; val sr0y = oL0y + (oR0y - oL0y) * uR; val sr0z = oL0z + (oR0z - oL0z) * uR
-          val sr1x = oL1x + (oR1x - oL1x) * uR; val sr1y = oL1y + (oR1y - oL1y) * uR; val sr1z = oL1z + (oR1z - oL1z) * uR
-          val si = scratch.leadSelvageCount
-          scratch.lSelL0x[si] = screenX(worldX(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
-          scratch.lSelL0y[si] = screenY(worldY(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
-          scratch.lSelL1x[si] = screenX(worldX(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
-          scratch.lSelL1y[si] = screenY(worldY(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
-          scratch.lSelR0x[si] = screenX(worldX(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
-          scratch.lSelR0y[si] = screenY(worldY(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
-          scratch.lSelR1x[si] = screenX(worldX(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
-          scratch.lSelR1y[si] = screenY(worldY(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
-          scratch.lSelUnderHeadband[si] = underHb
-          scratch.leadSelvageCount = si + 1
-        }
       } else {
-        val sMid = (scratch.stS[i] + scratch.stS[i + 1]) * 0.5f
         val isFold = i < scratch.drapeStartIdx
         // Smooth matte-satin sheen rolling over the open fold crest + subtle S-crown luster
         val crestSheen =
@@ -1081,38 +1116,23 @@ internal object BookStage3dRibbonGeometry {
         val outerIdx =
           emitExtQuad(
             oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-            mnx, mny, mnz, RibbonQuadRole.OUTER, crestSheen,
+            mnx, mny, mnz, RibbonQuadRole.OUTER, i, sMid, crestSheen,
           )
-        if (outerIdx >= 0 && scratch.extIsVisible[outerIdx] && scratch.extSelvageCount < StageRibbonQuadScratch.MAX_STATIONS) {
-          val uL = 0.06f; val uR = 0.94f
-          val sl0x = oL0x + (oR0x - oL0x) * uL; val sl0y = oL0y + (oR0y - oL0y) * uL; val sl0z = oL0z + (oR0z - oL0z) * uL
-          val sl1x = oL1x + (oR1x - oL1x) * uL; val sl1y = oL1y + (oR1y - oL1y) * uL; val sl1z = oL1z + (oR1z - oL1z) * uL
-          val sr0x = oL0x + (oR0x - oL0x) * uR; val sr0y = oL0y + (oR0y - oL0y) * uR; val sr0z = oL0z + (oR0z - oL0z) * uR
-          val sr1x = oL1x + (oR1x - oL1x) * uR; val sr1y = oL1y + (oR1y - oL1y) * uR; val sr1z = oL1z + (oR1z - oL1z) * uR
-          val si = scratch.extSelvageCount
-          scratch.selL0x[si] = screenX(worldX(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
-          scratch.selL0y[si] = screenY(worldY(sl0x, sl0y, sl0z), worldZ(sl0x, sl0y, sl0z))
-          scratch.selL1x[si] = screenX(worldX(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
-          scratch.selL1y[si] = screenY(worldY(sl1x, sl1y, sl1z), worldZ(sl1x, sl1y, sl1z))
-          scratch.selR0x[si] = screenX(worldX(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
-          scratch.selR0y[si] = screenY(worldY(sr0x, sr0y, sr0z), worldZ(sr0x, sr0y, sr0z))
-          scratch.selR1x[si] = screenX(worldX(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
-          scratch.selR1y[si] = screenY(worldY(sr1x, sr1y, sr1z), worldZ(sr1x, sr1y, sr1z))
-          scratch.extSelvageCount = si + 1
+        val innerIdx =
+          emitExtQuad(
+            iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
+            -mnx, -mny, -mnz, RibbonQuadRole.INNER, i, sMid, 0f,
+          )
+        if ((outerIdx >= 0 && scratch.extIsVisible[outerIdx]) || (innerIdx >= 0 && scratch.extIsVisible[innerIdx])) {
+          scratch.extSelvageCount++
         }
-        // Deep shadowed underside cavity inside the open sculptural fold
-        val innerBias = if (isFold) -0.34f else -0.10f
-        emitExtQuad(
-          iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
-          -mnx, -mny, -mnz, RibbonQuadRole.INNER, innerBias,
-        )
         emitExtQuad(
           iL0x, iL0y, iL0z, oL0x, oL0y, oL0z, oL1x, oL1y, oL1z, iL1x, iL1y, iL1z,
-          mwx, mwy, mwz, RibbonQuadRole.SIDE_LEFT, -0.04f,
+          mwx, mwy, mwz, RibbonQuadRole.SIDE_LEFT, i, sMid, 0f,
         )
         emitExtQuad(
           oR0x, oR0y, oR0z, iR0x, iR0y, iR0z, iR1x, iR1y, iR1z, oR1x, oR1y, oR1z,
-          -mwx, -mwy, -mwz, RibbonQuadRole.SIDE_RIGHT, -0.04f,
+          -mwx, -mwy, -mwz, RibbonQuadRole.SIDE_RIGHT, i, sMid, 0f,
         )
         if (isLastTip) {
           val ex = oR1x - oL1x; val ey = oR1y - oL1y; val ez = oR1z - oL1z
@@ -1121,14 +1141,14 @@ internal object BookStage3dRibbonGeometry {
           val ncz = ex * ny1 - ey * nx1
           emitExtQuad(
             oL1x, oL1y, oL1z, oR1x, oR1y, oR1z, iR1x, iR1y, iR1z, iL1x, iL1y, iL1z,
-            ncx, ncy, ncz, RibbonQuadRole.TIP_END, -0.06f,
+            ncx, ncy, ncz, RibbonQuadRole.TIP_END, i, sMid, 0f,
           )
         }
       }
     }
 
-    // 7. True 3D continuous arc-length UV grosgrain transverse ribs: alternating crest & valley
-    //    lines sampled exactly along the curved 3D centerline so shadows hug every fold with zero swim.
+    // 7. True 3D continuous arc-length UV grosgrain transverse ribs grouped monotonically by segment
+    //    so each visible face draws ONLY its own ribs in exact back-to-front painter's order.
     val totalArcLen = if (n > 0) scratch.stArcLen[n - 1] else 0f
     val halfRibPitchPx = (if (spec.isTiny) 0.40f else 0.48f) * safeDensity
     var sCursor = halfRibPitchPx * 0.5f
@@ -1149,7 +1169,7 @@ internal object BookStage3dRibbonGeometry {
       val nx = scratch.stNx[seg] + (scratch.stNx[seg + 1] - scratch.stNx[seg]) * u
       val ny = scratch.stNy[seg] + (scratch.stNy[seg + 1] - scratch.stNy[seg]) * u
       val nz = scratch.stNz[seg] + (scratch.stNz[seg + 1] - scratch.stNz[seg]) * u
-      val hw = (scratch.stHalfW[seg] + (scratch.stHalfW[seg + 1] - scratch.stHalfW[seg]) * u) * 0.905f
+      val hw = (scratch.stHalfW[seg] + (scratch.stHalfW[seg + 1] - scratch.stHalfW[seg]) * u) * 0.90f
       val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
       val unx = nx / nLen; val uny = ny / nLen; val unz = nz / nLen
       val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
@@ -1158,38 +1178,47 @@ internal object BookStage3dRibbonGeometry {
       val outX = cx + unx * halfT; val outY = cy + uny * halfT; val outZ = cz + unz * halfT
       val outWx = worldX(outX, outY, outZ); val outWy = worldY(outX, outY, outZ); val outWz = worldZ(outX, outY, outZ)
       val nwx = worldX(unx, uny, unz); val nwy = worldY(unx, uny, unz); val nwz = worldZ(unx, uny, unz)
-      val dotCam = nwx * (-outWx) + nwy * (-outWy) + nwz * (-safeCamZ - outWz)
-      val isOuterFacing = dotCam > 0f
-      val sideSign = if (isOuterFacing) 1f else -1f
-      val px = cx + unx * (halfT * sideSign); val py = cy + uny * (halfT * sideSign); val pz = cz + unz * (halfT * sideSign)
-      val l0x = px + uwx * hw; val l0y = py + uwy * hw; val l0z = pz + uwz * hw
-      val r0x = px - uwx * hw; val r0y = py - uwy * hw; val r0z = pz - uwz * hw
-      val lum = BookStage3dLighting.directionalLuminance(StageVec3(nwx * sideSign, nwy * sideSign, nwz * sideSign))
+      val toCamX = -outWx; val toCamY = -outWy; val toCamZ = -safeCamZ - outWz
+      val toCamLen = sqrt(toCamX * toCamX + toCamY * toCamY + toCamZ * toCamZ).coerceAtLeast(1e-5f)
+      val facing = (nwx * toCamX + nwy * toCamY + nwz * toCamZ) / toCamLen
+      if (abs(facing) > 0.015f) {
+        val isOuterFacing = facing > 0f
+        val sideSign = if (isOuterFacing) 1f else -1f
+        val px = cx + unx * (halfT * sideSign); val py = cy + uny * (halfT * sideSign); val pz = cz + unz * (halfT * sideSign)
+        val l0x = px + uwx * hw; val l0y = py + uwy * hw; val l0z = pz + uwz * hw
+        val r0x = px - uwx * hw; val r0y = py - uwy * hw; val r0z = pz - uwz * hw
+        val lum = BookStage3dLighting.directionalLuminance(StageVec3(nwx * sideSign, nwy * sideSign, nwz * sideSign))
 
-      val sx0 = screenX(worldX(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
-      val sy0 = screenY(worldY(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
-      val sx1 = screenX(worldX(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
-      val sy1 = screenY(worldY(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
-      val isCrest = (ribIdx and 1) == 0
+        val sx0 = screenX(worldX(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
+        val sy0 = screenY(worldY(l0x, l0y, l0z), worldZ(l0x, l0y, l0z))
+        val sx1 = screenX(worldX(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
+        val sy1 = screenY(worldY(r0x, r0y, r0z), worldZ(r0x, r0y, r0z))
+        val isCrest = (ribIdx and 1) == 0
 
-      if (seg < scratch.foldStartIdx) {
-        if (scratch.leadRibCount < StageRibbonQuadScratch.MAX_RIBS) {
-          val ri = scratch.leadRibCount
-          scratch.leadRib0x[ri] = sx0; scratch.leadRib0y[ri] = sy0
-          scratch.leadRib1x[ri] = sx1; scratch.leadRib1y[ri] = sy1
-          scratch.leadRibLum[ri] = lum
-          scratch.leadRibUnderHeadband[ri] = scratch.stIsUnderHeadband[seg]
-          scratch.leadRibIsCrest[ri] = isCrest
-          scratch.leadRibCount = ri + 1
+        if (seg < scratch.foldStartIdx) {
+          if (scratch.leadRibCount < StageRibbonQuadScratch.MAX_RIBS) {
+            val ri = scratch.leadRibCount
+            if (scratch.leadRibSegStart[seg] < 0) scratch.leadRibSegStart[seg] = ri
+            scratch.leadRibSegCount[seg]++
+            scratch.leadRib0x[ri] = sx0; scratch.leadRib0y[ri] = sy0
+            scratch.leadRib1x[ri] = sx1; scratch.leadRib1y[ri] = sy1
+            scratch.leadRibLum[ri] = lum
+            scratch.leadRibIsOuter[ri] = isOuterFacing
+            scratch.leadRibUnderHeadband[ri] = scratch.stIsUnderHeadband[seg]
+            scratch.leadRibIsCrest[ri] = isCrest
+            scratch.leadRibCount = ri + 1
+          }
+        } else if (scratch.extRibCount < StageRibbonQuadScratch.MAX_RIBS) {
+          val ri = scratch.extRibCount
+          if (scratch.extRibSegStart[seg] < 0) scratch.extRibSegStart[seg] = ri
+          scratch.extRibSegCount[seg]++
+          scratch.extRib0x[ri] = sx0; scratch.extRib0y[ri] = sy0
+          scratch.extRib1x[ri] = sx1; scratch.extRib1y[ri] = sy1
+          scratch.extRibLum[ri] = lum
+          scratch.extRibIsOuter[ri] = isOuterFacing
+          scratch.extRibIsCrest[ri] = isCrest
+          scratch.extRibCount = ri + 1
         }
-      } else if (scratch.extRibCount < StageRibbonQuadScratch.MAX_RIBS) {
-        val ri = scratch.extRibCount
-        scratch.extRib0x[ri] = sx0; scratch.extRib0y[ri] = sy0
-        scratch.extRib1x[ri] = sx1; scratch.extRib1y[ri] = sy1
-        scratch.extRibLum[ri] = lum
-        scratch.extRibIsOuter[ri] = isOuterFacing
-        scratch.extRibIsCrest[ri] = isCrest
-        scratch.extRibCount = ri + 1
       }
       sCursor += halfRibPitchPx
       ribIdx++
@@ -1214,8 +1243,9 @@ internal object BookStage3dRibbonGeometry {
         val candIdx = order[j]
         val candZ = depths[candIdx]
         val candRole = roles[candIdx]
+        // Tie-break by role ONLY for true coplanar overlaps (<= 0.01f), preserving real Z-ordering
         val swap =
-          if (abs(candZ - keyZ) <= 0.14f && candRole != keyRole) {
+          if (abs(candZ - keyZ) <= 0.01f && candRole != keyRole) {
             candRole > keyRole
           } else {
             candZ < keyZ
@@ -1407,6 +1437,13 @@ internal object BookStage3dRibbonGeometry {
     renderLeadPartition(ribbonColor, material, scratch, drawUnderHeadband = false, drawPageShadows = true)
   }
 
+  private fun undersidePocketDepth(sMid: Float): Float {
+    // Smooth bell deepening gently inside the sculptural fold cavity (zero cliffs at fold/drape junctions!)
+    val u = ((sMid - 0.36f) / 0.32f).coerceIn(0f, 1f)
+    val bell = sin(u * PI.toFloat())
+    return bell * bell
+  }
+
   private fun DrawScope.renderLeadPartition(
     ribbonColor: Color,
     material: BookStageMaterialPalette,
@@ -1415,19 +1452,25 @@ internal object BookStage3dRibbonGeometry {
     drawPageShadows: Boolean,
   ) {
     if (scratch.leadCount == 0) return
+    val themeDim = if (material.themeTone == BookStageThemeTone.INK) 0.90f else 1.0f
     val themeShadowBase =
       when (material.themeTone) {
         BookStageThemeTone.PAPER -> 0.14f
         BookStageThemeTone.SEPIA -> 0.16f
         BookStageThemeTone.INK -> 0.20f
       }
+    val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.50f)
+    val selStroke = (0.48.dp.toPx()).coerceIn(0.52f, 1.20f)
+    val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
+    val darkRib = lerp(ribbonColor, Color(0xFF140D09), 0.40f)
+    val outerSelColor = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.34f * themeDim).toArgb()
+    val innerSelColor = lerp(lerp(ribbonColor, Color(0xFF1A130F), 0.16f), material.satinSpecularColor, 0.22f).copy(alpha = 0.24f * themeDim).toArgb()
+
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
       val paint = scratch.paint
+      val sidePaint = scratch.sidePaint
       val path = scratch.path
-      val overlayPath = scratch.overlayPath
-      overlayPath.reset()
-      overlayPath.fillType = AndroidPath.FillType.WINDING
 
       if (drawPageShadows && scratch.pageShadowCount > 1) {
         // Unified feathered shadow polygon under the exit arch & diagonal flow (zero overlapping quad seams!)
@@ -1463,6 +1506,15 @@ internal object BookStage3dRibbonGeometry {
         }
       }
 
+      subtleWarpGrainShader?.let { shader ->
+        scratch.shaderMatrix.reset()
+        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
+        shader.setLocalMatrix(scratch.shaderMatrix)
+      }
+      scratch.ribPaint.strokeWidth = ribStroke
+      scratch.selvagePaint.strokeWidth = selStroke
+
+      // Strict per-quad painter's order: fill -> warp grain -> owning ribs -> owning selvages
       for (orderIdx in 0 until scratch.leadCount) {
         val i = scratch.leadOrder[orderIdx]
         if (!scratch.leadIsVisible[i] || scratch.leadUnderHeadband[i] != drawUnderHeadband) continue
@@ -1470,9 +1522,12 @@ internal object BookStage3dRibbonGeometry {
         val roleOrd = scratch.leadRole[i]
         val isSide = roleOrd == RibbonQuadRole.TOP_LEAD_SIDE.ordinal
         val isInner = roleOrd == RibbonQuadRole.TOP_LEAD_INNER.ordinal
+        val segIdx = scratch.leadSegIdx[i]
+        val sMid = scratch.leadS[i]
+        val pocket = if (isInner) undersidePocketDepth(sMid) else 0f
         val base =
           when {
-            isInner -> lerp(ribbonColor, Color(0xFF120D0A), 0.34f)
+            isInner -> lerp(ribbonColor, Color(0xFF1A130F), 0.12f + pocket * 0.16f)
             isSide -> lerp(ribbonColor, Color(0xFF18120E), 0.16f)
             else -> ribbonColor
           }
@@ -1480,73 +1535,71 @@ internal object BookStage3dRibbonGeometry {
           BookStage3dLighting.shadeSurfaceColor(
             baseColor = base,
             normal3d = normal,
-            specularColor = lerp(base, material.satinSpecularColor, 0.28f),
-            lightStrength = if (isInner) 0.03f else 0.10f,
-            shadowStrength = if (isInner) 0.30f else 0.20f,
-            ambientDepthBias = if (isSide) 0.06f else if (isInner) 0.18f else 0.0f,
+            specularColor = lerp(base, material.satinSpecularColor, if (isInner) 0.22f else 0.28f * themeDim),
+            lightStrength = if (isInner) 0.07f * themeDim else if (isSide) 0.08f * themeDim else 0.10f * themeDim,
+            shadowStrength = if (isInner) 0.24f else if (isSide) 0.22f else 0.20f,
+            ambientDepthBias = if (isSide) 0.04f else if (isInner) 0.04f + pocket * 0.09f else 0.0f,
           )
-        paint.color = shaded.toArgb()
         path.reset()
         path.moveTo(scratch.leadP0x[i], scratch.leadP0y[i])
         path.lineTo(scratch.leadP1x[i], scratch.leadP1y[i])
         path.lineTo(scratch.leadP2x[i], scratch.leadP2y[i])
         path.lineTo(scratch.leadP3x[i], scratch.leadP3y[i])
         path.close()
+        if (isSide) {
+          sidePaint.color = shaded.toArgb()
+          native.drawPath(path, sidePaint)
+          continue
+        }
+        paint.color = shaded.toArgb()
         native.drawPath(path, paint)
 
-        if (!isSide && !isInner) {
-          overlayPath.moveTo(scratch.leadP0x[i], scratch.leadP0y[i])
-          overlayPath.lineTo(scratch.leadP1x[i], scratch.leadP1y[i])
-          overlayPath.lineTo(scratch.leadP2x[i], scratch.leadP2y[i])
-          overlayPath.lineTo(scratch.leadP3x[i], scratch.leadP3y[i])
-          overlayPath.close()
+        // Subtle cotton/silk warp slub grain on both top and underside faces
+        subtleWarpGrainShader?.let { shader ->
+          scratch.microPaint.shader = shader
+          scratch.microPaint.alpha = if (isInner) 150 else 180
+          native.drawPath(path, scratch.microPaint)
+          scratch.microPaint.shader = null
         }
-      }
 
-      // Subtle warp slub texture inside top ribbon face
-      subtleWarpGrainShader?.let { shader ->
-        scratch.shaderMatrix.reset()
-        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
-        shader.setLocalMatrix(scratch.shaderMatrix)
-        scratch.microPaint.shader = shader
-        scratch.microPaint.alpha = 180
-        native.drawPath(overlayPath, scratch.microPaint)
-        scratch.microPaint.shader = null
-      }
+        // Only this visible quad's own UV-locked transverse grosgrain ribs
+        val rStart = scratch.leadRibSegStart[segIdx]
+        val rCount = scratch.leadRibSegCount[segIdx]
+        val wantOuter = !isInner
+        if (rStart >= 0 && rCount > 0) {
+          val ribMult = if (isInner) 0.72f else 1.0f
+          for (rk in 0 until rCount) {
+            val ri = rStart + rk
+            if (scratch.leadRibIsOuter[ri] != wantOuter) continue
+            val lum = scratch.leadRibLum[ri]
+            val isCrest = scratch.leadRibIsCrest[ri]
+            val alpha =
+              ((if (isCrest) (0.18f + lum * 0.16f) else (0.18f + (1f - lum) * 0.15f)) * ribMult * themeDim)
+                .coerceIn(0.08f, 0.34f)
+            scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
+            native.drawLine(
+              scratch.leadRib0x[ri], scratch.leadRib0y[ri],
+              scratch.leadRib1x[ri], scratch.leadRib1y[ri],
+              scratch.ribPaint,
+            )
+          }
+        }
 
-      // Crisp UV-locked transverse grosgrain ribs (alternating 3D crest highlight & valley shadow!)
-      val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.50f)
-      scratch.ribPaint.strokeWidth = ribStroke
-      val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
-      val darkRib = lerp(ribbonColor, Color(0xFF120C08), 0.42f)
-      for (ri in 0 until scratch.leadRibCount) {
-        if (scratch.leadRibUnderHeadband[ri] != drawUnderHeadband) continue
-        val lum = scratch.leadRibLum[ri]
-        val isCrest = scratch.leadRibIsCrest[ri]
-        val alpha =
-          if (isCrest) (0.18f + lum * 0.16f).coerceIn(0.14f, 0.34f)
-          else (0.18f + (1f - lum) * 0.15f).coerceIn(0.14f, 0.32f)
-        scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
-        native.drawLine(
-          scratch.leadRib0x[ri], scratch.leadRib0y[ri],
-          scratch.leadRib1x[ri], scratch.leadRib1y[ri],
-          scratch.ribPaint,
-        )
-      }
-
-      // Woven selvage edges framing the top grosgrain strap
-      scratch.selvagePaint.strokeWidth = (0.48.dp.toPx()).coerceIn(0.52f, 1.20f)
-      scratch.selvagePaint.color = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.34f).toArgb()
-      for (si in 0 until scratch.leadSelvageCount) {
-        if (scratch.lSelUnderHeadband[si] != drawUnderHeadband) continue
-        native.drawLine(scratch.lSelL0x[si], scratch.lSelL0y[si], scratch.lSelL1x[si], scratch.lSelL1y[si], scratch.selvagePaint)
-        native.drawLine(scratch.lSelR0x[si], scratch.lSelR0y[si], scratch.lSelR1x[si], scratch.lSelR1y[si], scratch.selvagePaint)
+        // Only this visible quad's own woven selvage borders
+        scratch.selvagePaint.color = if (isInner) innerSelColor else outerSelColor
+        if (isInner) {
+          native.drawLine(scratch.segInSelL0x[segIdx], scratch.segInSelL0y[segIdx], scratch.segInSelL1x[segIdx], scratch.segInSelL1y[segIdx], scratch.selvagePaint)
+          native.drawLine(scratch.segInSelR0x[segIdx], scratch.segInSelR0y[segIdx], scratch.segInSelR1x[segIdx], scratch.segInSelR1y[segIdx], scratch.selvagePaint)
+        } else {
+          native.drawLine(scratch.segOutSelL0x[segIdx], scratch.segOutSelL0y[segIdx], scratch.segOutSelL1x[segIdx], scratch.segOutSelL1y[segIdx], scratch.selvagePaint)
+          native.drawLine(scratch.segOutSelR0x[segIdx], scratch.segOutSelR0y[segIdx], scratch.segOutSelR1x[segIdx], scratch.segOutSelR1y[segIdx], scratch.selvagePaint)
+        }
       }
     }
   }
 
   /**
-   * Draws the open sculptural diagonal rim fold, lush full-width front S-drape, shadowed fold
+   * Draws the open sculptural diagonal rim fold, lush full-width front S-drape, woven shadowed
    * underside cavity, UV-locked transverse grosgrain ribs, woven selvages, and diagonal tip cut.
    */
   fun DrawScope.renderExterior(
@@ -1556,96 +1609,130 @@ internal object BookStage3dRibbonGeometry {
   ) {
     if (scratch.extCount == 0) return
     val themeDim = if (material.themeTone == BookStageThemeTone.INK) 0.90f else 1.0f
+    val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.55f)
+    val selStroke = (0.50.dp.toPx()).coerceIn(0.54f, 1.25f)
+    val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
+    val darkRib = lerp(ribbonColor, Color(0xFF140D09), 0.40f)
+    val outerSelColor = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.36f * themeDim).toArgb()
+    val innerSelColor = lerp(lerp(ribbonColor, Color(0xFF1A130F), 0.16f), material.satinSpecularColor, 0.22f).copy(alpha = 0.24f * themeDim).toArgb()
+
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
       val paint = scratch.paint
+      val sidePaint = scratch.sidePaint
       val path = scratch.path
-      val overlayPath = scratch.overlayPath
-      overlayPath.reset()
-      overlayPath.fillType = AndroidPath.FillType.WINDING
 
+      subtleWarpGrainShader?.let { shader ->
+        scratch.shaderMatrix.reset()
+        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
+        shader.setLocalMatrix(scratch.shaderMatrix)
+      }
+      scratch.ribPaint.strokeWidth = ribStroke
+      scratch.selvagePaint.strokeWidth = selStroke
+
+      // Strict per-quad painter's order: fill -> warp grain -> owning ribs -> owning selvages
       for (orderIdx in 0 until scratch.extCount) {
         val i = scratch.extOrder[orderIdx]
         if (!scratch.extIsVisible[i]) continue
         val normal = StageVec3(scratch.extNx[i], scratch.extNy[i], scratch.extNz[i])
         val roleOrd = scratch.extRole[i]
         val bias = scratch.extShadeBias[i]
+        val segIdx = scratch.extSegIdx[i]
+        val sMid = scratch.extS[i]
+        val isInner = roleOrd == RibbonQuadRole.INNER.ordinal
+        val isSideOrTip =
+          roleOrd == RibbonQuadRole.SIDE_LEFT.ordinal ||
+            roleOrd == RibbonQuadRole.SIDE_RIGHT.ordinal ||
+            roleOrd == RibbonQuadRole.TIP_END.ordinal
+        val pocket = if (isInner) undersidePocketDepth(sMid) else 0f
         val base =
           when (roleOrd) {
             RibbonQuadRole.SIDE_LEFT.ordinal,
             RibbonQuadRole.SIDE_RIGHT.ordinal,
             -> lerp(ribbonColor, Color(0xFF18120E), 0.16f)
             RibbonQuadRole.TIP_END.ordinal -> lerp(ribbonColor, Color(0xFF18120E), 0.22f)
-            RibbonQuadRole.INNER.ordinal -> lerp(ribbonColor, Color(0xFF0E0906), (0.28f + (-bias).coerceAtLeast(0f) * 0.78f).coerceAtMost(0.58f))
+            RibbonQuadRole.INNER.ordinal -> lerp(ribbonColor, Color(0xFF1A130F), 0.12f + pocket * 0.16f)
             else -> ribbonColor
           }
-        val specColor = lerp(base, material.satinSpecularColor, 0.30f * themeDim)
+        val specColor = lerp(base, material.satinSpecularColor, (if (isInner) 0.22f else 0.30f) * themeDim)
         val shaded =
           BookStage3dLighting.shadeSurfaceColor(
             baseColor = base,
             normal3d = normal,
             specularColor = specColor,
-            lightStrength = (0.09f + bias.coerceAtLeast(0f)) * themeDim,
-            shadowStrength = if (roleOrd == RibbonQuadRole.INNER.ordinal) 0.42f else 0.20f,
-            ambientDepthBias = if (bias < 0f) (-bias * 0.78f).coerceAtMost(0.30f) else 0f,
+            lightStrength =
+              when {
+                isInner -> 0.07f * themeDim
+                isSideOrTip -> 0.08f * themeDim
+                else -> (0.09f + bias.coerceAtLeast(0f)) * themeDim
+              },
+            shadowStrength = if (isInner) 0.24f else if (isSideOrTip) 0.22f else 0.20f,
+            ambientDepthBias =
+              when {
+                isInner -> 0.04f + pocket * 0.09f
+                isSideOrTip -> 0.04f
+                else -> 0.0f
+              },
           )
-        paint.color = shaded.toArgb()
         path.reset()
         path.moveTo(scratch.extP0x[i], scratch.extP0y[i])
         path.lineTo(scratch.extP1x[i], scratch.extP1y[i])
         path.lineTo(scratch.extP2x[i], scratch.extP2y[i])
         path.lineTo(scratch.extP3x[i], scratch.extP3y[i])
         path.close()
+        if (isSideOrTip) {
+          sidePaint.color = shaded.toArgb()
+          native.drawPath(path, sidePaint)
+          continue
+        }
+        paint.color = shaded.toArgb()
         native.drawPath(path, paint)
 
-        if (roleOrd == RibbonQuadRole.OUTER.ordinal) {
-          overlayPath.moveTo(scratch.extP0x[i], scratch.extP0y[i])
-          overlayPath.lineTo(scratch.extP1x[i], scratch.extP1y[i])
-          overlayPath.lineTo(scratch.extP2x[i], scratch.extP2y[i])
-          overlayPath.lineTo(scratch.extP3x[i], scratch.extP3y[i])
-          overlayPath.close()
+        // Subtle cotton/silk warp grain micro-variation on BOTH outer and underside faces
+        subtleWarpGrainShader?.let { shader ->
+          scratch.microPaint.shader = shader
+          scratch.microPaint.alpha =
+            when {
+              isInner -> if (material.themeTone == BookStageThemeTone.INK) 140 else 160
+              material.themeTone == BookStageThemeTone.INK -> 170
+              else -> 200
+            }
+          native.drawPath(path, scratch.microPaint)
+          scratch.microPaint.shader = null
         }
-      }
 
-      // Subtle cotton/silk warp grain micro-variation
-      subtleWarpGrainShader?.let { shader ->
-        scratch.shaderMatrix.reset()
-        scratch.shaderMatrix.postScale(0.45f * density, 0.45f * density)
-        shader.setLocalMatrix(scratch.shaderMatrix)
-        scratch.microPaint.shader = shader
-        scratch.microPaint.alpha = if (material.themeTone == BookStageThemeTone.INK) 170 else 200
-        native.drawPath(overlayPath, scratch.microPaint)
-        scratch.microPaint.shader = null
-      }
+        // Only this visible quad's own UV-locked transverse grosgrain ribs
+        val rStart = scratch.extRibSegStart[segIdx]
+        val rCount = scratch.extRibSegCount[segIdx]
+        val wantOuter = !isInner
+        if (rStart >= 0 && rCount > 0) {
+          val ribMult = if (isInner) 0.72f else 1.0f
+          for (rk in 0 until rCount) {
+            val ri = rStart + rk
+            if (scratch.extRibIsOuter[ri] != wantOuter) continue
+            val lum = scratch.extRibLum[ri]
+            val isCrest = scratch.extRibIsCrest[ri]
+            val alpha =
+              ((if (isCrest) (0.18f + lum * 0.16f) else (0.18f + (1f - lum) * 0.16f)) * ribMult * themeDim)
+                .coerceIn(0.08f, 0.35f)
+            scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
+            native.drawLine(
+              scratch.extRib0x[ri], scratch.extRib0y[ri],
+              scratch.extRib1x[ri], scratch.extRib1y[ri],
+              scratch.ribPaint,
+            )
+          }
+        }
 
-      // Crisp UV-locked transverse grosgrain ribs bending cleanly over the open fold & front S-drape
-      val ribStroke = (0.42.dp.toPx()).coerceIn(0.52f, 1.55f)
-      scratch.ribPaint.strokeWidth = ribStroke
-      val lightRib = lerp(ribbonColor, material.satinSpecularColor, 0.36f)
-      val darkRib = lerp(ribbonColor, Color(0xFF100B08), 0.42f)
-      for (ri in 0 until scratch.extRibCount) {
-        val lum = scratch.extRibLum[ri]
-        val isOuter = scratch.extRibIsOuter[ri]
-        val isCrest = scratch.extRibIsCrest[ri]
-        val mult = if (isOuter) 1f else 0.40f
-        val alpha =
-          (if (isCrest) (0.18f + lum * 0.16f) else (0.18f + (1f - lum) * 0.16f))
-            .let { it * mult * themeDim }
-            .coerceIn(0.05f, 0.35f)
-        scratch.ribPaint.color = (if (isCrest) lightRib else darkRib).copy(alpha = alpha).toArgb()
-        native.drawLine(
-          scratch.extRib0x[ri], scratch.extRib0y[ri],
-          scratch.extRib1x[ri], scratch.extRib1y[ri],
-          scratch.ribPaint,
-        )
-      }
-
-      // Woven selvage edges (ourelas) framing both borders of the grosgrain ribbon
-      scratch.selvagePaint.strokeWidth = (0.50.dp.toPx()).coerceIn(0.54f, 1.25f)
-      scratch.selvagePaint.color = lerp(ribbonColor, material.satinSpecularColor, 0.28f).copy(alpha = 0.36f * themeDim).toArgb()
-      for (si in 0 until scratch.extSelvageCount) {
-        native.drawLine(scratch.selL0x[si], scratch.selL0y[si], scratch.selL1x[si], scratch.selL1y[si], scratch.selvagePaint)
-        native.drawLine(scratch.selR0x[si], scratch.selR0y[si], scratch.selR1x[si], scratch.selR1y[si], scratch.selvagePaint)
+        // Only this visible quad's own woven selvage borders
+        scratch.selvagePaint.color = if (isInner) innerSelColor else outerSelColor
+        if (isInner) {
+          native.drawLine(scratch.segInSelL0x[segIdx], scratch.segInSelL0y[segIdx], scratch.segInSelL1x[segIdx], scratch.segInSelL1y[segIdx], scratch.selvagePaint)
+          native.drawLine(scratch.segInSelR0x[segIdx], scratch.segInSelR0y[segIdx], scratch.segInSelR1x[segIdx], scratch.segInSelR1y[segIdx], scratch.selvagePaint)
+        } else {
+          native.drawLine(scratch.segOutSelL0x[segIdx], scratch.segOutSelL0y[segIdx], scratch.segOutSelL1x[segIdx], scratch.segOutSelL1y[segIdx], scratch.selvagePaint)
+          native.drawLine(scratch.segOutSelR0x[segIdx], scratch.segOutSelR0y[segIdx], scratch.segOutSelR1x[segIdx], scratch.segOutSelR1y[segIdx], scratch.selvagePaint)
+        }
       }
     }
   }
