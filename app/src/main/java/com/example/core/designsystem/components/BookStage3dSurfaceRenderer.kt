@@ -633,9 +633,10 @@ internal fun DrawScope.renderCinematicBookStage(
         it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
       }
 
-  // Eliminate the dead-band (normal3d.z in 0..0.14) where front-cover drape painted across
-  // the top page block and headband at yaw ~82-90° and ~262-270° before CurvedSpine.
-  val ribbonExteriorInFront = projection.frontFace.isVisible
+  // Exterior partition boundary is the rim crest (see BookStage3dRibbonGeometry): before the
+  // crest the lead is occluded by the shell, from the crest on the exterior paints after it
+  // whenever the front cover faces the camera or the drape is in fore-edge profile.
+  val ribbonExteriorInFront = BookStage3dRibbonGeometry.exteriorDrawsAfterOuterShell(projection)
   val ribbonExteriorBehind = !ribbonExteriorInFront
 
   drawBoardRimLayer(BookStageDepthLayer.FAR_BOARD_DETAIL)
@@ -2146,9 +2147,10 @@ private fun ensureWovenHeadbandBitmap(
     }
 
   val pixels = IntArray(w * h)
-  // 12 woven stripe cycles (24 alternating terracotta/off-white threads) with smooth cosine feathering
-  // so edges stay natural and free of staircase aliasing across zooms & oblique angles.
-  val cycleCount = 12f
+  // 18 woven stripe cycles (36 alternating terracotta/off-white threads) with smooth cosine feathering
+  // so edges stay natural and free of staircase aliasing across zooms & oblique angles. Finer
+  // cycles keep the headband reading as woven cloth instead of checker teeth at macro zoom.
+  val cycleCount = 18f
   for (y in 0 until h) {
     val v = (y + 0.5f) / h.toFloat()
     // Subtle cylindrical cord shading across v (outer throat -> crest -> inner foot)
@@ -2158,7 +2160,7 @@ private fun ensureWovenHeadbandBitmap(
       val u = (x + 0.5f) / w.toFloat()
       val phase = (u * cycleCount) % 1f
       // Smooth woven thread blend between terracotta [0..0.5) and off-white [0.5..1.0)
-      val edgeSoft = 0.14f
+      val edgeSoft = 0.20f
       val creamWeight =
         when {
           phase < edgeSoft -> {

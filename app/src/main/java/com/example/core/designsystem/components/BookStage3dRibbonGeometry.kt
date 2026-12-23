@@ -67,7 +67,7 @@ internal class StageRibbonQuadScratch {
   val stS = FloatArray(MAX_STATIONS)
   val stIsUnderHeadband = BooleanArray(MAX_STATIONS)
 
-  // Exterior quad pool (sculptural open diagonal fold + rim wrap + front S-drape + diagonal tip)
+  // Exterior quad pool (rim crest + corner wrap + front S-drape + diagonal tip)
   var extCount: Int = 0
   val extP0x = FloatArray(MAX_EXT_QUADS)
   val extP0y = FloatArray(MAX_EXT_QUADS)
@@ -313,22 +313,25 @@ internal data class StageRibbonMetrics(
 )
 
 /**
- * Procedural 3D grosgrain bookmark ribbon calibrated to the target sculptural flow, volume, and
- * woven rib materiality:
- * 1. Anchored discreetly behind/under the woven headband inside the binding pocket.
- * 2. Rises into a rounded airy bridge arch above the headband edge, casting a soft shadow on the pages.
- * 3. Sweeps diagonally across the cream top cut with breathing room from the front inner wall and
- *    gentle organic S-undulation (keeping the central page-gradient reference unobstructed).
- * 4. Rolls through an open, sculptural diagonal over-fold across the front board rim with a
- *    visible shadowed cavity beneath, zero pinch, zero twist, and zero rear/profile silhouette spike.
+ * Procedural 3D grosgrain bookmark ribbon. The centerline follows the path a physical ribbon
+ * takes, so painter's-order partitions can occlude it correctly without a depth buffer:
+ * 1. Anchored behind/under the woven headband, seated on the top page cut.
+ * 2. A low exit arch that stays below the board rim silhouette, then settles flat on the pages.
+ * 3. A seated diagonal glide across the cream top cut, then a flat quarter-turn on the pages so
+ *    the ribbon approaches the front board rim perpendicular to it, width already across X.
+ * 4. A rim crossing that actually passes over the board top edge: the approach climbs the
+ *    overhang gap, crests above the rim, wraps the outer corner on a small radius, and only then
+ *    becomes the exterior partition (drawn after the shell). Everything before the crest is the
+ *    lead partition (drawn before the shell), so the front cover occludes it in front views.
  * 5. Drapes 20-25% down the upper-right front cover at full constant width with UV-locked
  *    transverse grosgrain ribs, woven selvage edges, soft contact shadow, and a subtle diagonal tip.
  */
 internal object BookStage3dRibbonGeometry {
   private const val EXIT_ARCH_STEPS = 12
   private const val UNDER_HEADBAND_STEPS = 4
-  private const val GLIDE_STEPS = 18
-  private const val FOLD_STEPS = 22
+  private const val GLIDE_STEPS = 14
+  private const val TURN_STEPS = 10
+  private const val APPROACH_STEPS = 8
   private const val DRAPE_STEPS = 24
   private const val MICRO_SLUB_TILE_SIZE = 48
 
@@ -521,9 +524,10 @@ internal object BookStage3dRibbonGeometry {
     scratch.anchorRootXLocal = xRoot
     scratch.headbandInnerFootXLocal = headbandInnerFootX
 
-    // Safe Z corridor: starts near front wall behind the headband, detaches gently across mid-cut
-    // (staying in front of the z=0 gradient reference sample at x=0), then sweeps diagonally deep
-    // across the cream pages to form the signature cream wedge of 64849.png before the over-fold.
+    // Safe Z corridor: the lead starts near the front inner wall behind the headband, glides
+    // diagonally deeper across the cream pages, and quarter-turns flat on the page cut so it
+    // approaches the front board rim perpendicular to it. The turn radius is bounded by the
+    // rear corridor: the full cross-section must stay inside the rear page cut.
     val isUltraThin = pageBlockDepth < rW * 1.65f
     val wallGapAtExit =
       if (isUltraThin) max(0.25f * safeDensity, pageBlockDepth * 0.02f)
@@ -532,9 +536,6 @@ internal object BookStage3dRibbonGeometry {
     val rearMargin = (0.85f * safeDensity).coerceAtMost(pageBlockDepth * 0.10f)
     val zBackMaxSafe =
       (zBackInner - safeHalfTopW - halfT - rearMargin)
-        .coerceAtLeast(zFrontInner + safeHalfTopW + halfT + 0.10f * safeDensity)
-    val zCenterMaxFullSection =
-      (zBackInner - halfRW - halfT - rearMargin)
         .coerceAtLeast(zFrontInner + safeHalfTopW + halfT + 0.10f * safeDensity)
     // Centerline Z at x <= 0: clears front inner wall while leaving >=3.5dp cream margin before z=0 sample
     val zMidMaxForTest = -safeHalfTopW - 3.5f * safeDensity
@@ -547,26 +548,41 @@ internal object BookStage3dRibbonGeometry {
     val zRoot = (zFrontInner + safeHalfTopW + min(0.95f * safeDensity, pageBlockDepth * 0.045f)).coerceAtMost(zBackMaxSafe)
     scratch.minWallClearancePx = (zGlideBase - safeHalfTopW) - zFrontInner
 
-    // Elevated sculptural bridge arch peaking neatly right above the headband edge,
-    // then settling naturally onto the cream sheets under gravity before lifting into the open fold.
-    val archHeightMax = min(projection.overhangVertPx * 1.15f, 2.75f * safeDensity)
-    val yRoot = pageTopY + 0.06f * safeDensity
-    val yArchPeak = pageTopY - archHeightMax
+    // Seated centerline height on the page cut: underside rests on the sheets instead of
+    // burying half the thickness in the block or hovering above it.
+    val ySeat = pageTopY - halfT + 0.02f * safeDensity
+    // Low exit arch: peaks above the pages but strictly below the board rim silhouette
+    // (arch height is a fraction of the overhang, never a multiple of it).
+    val archHeightMax = min(projection.overhangVertPx * 0.46f, 1.05f * safeDensity)
+    val yRoot = ySeat
+    val yArchPeak = ySeat - archHeightMax
     val xArchEnd = (headbandInnerFootX + min(14.0f * safeDensity, projection.widthPx * 0.095f)).coerceAtMost(dropCenterX - 24f * safeDensity)
-    val yGlideSettle = pageTopY - min(0.02f * safeDensity, archHeightMax * 0.01f)
 
-    // Fold entry deeper on cream pages: creates the unmistakable diagonal cream triangle vs inner front wall
-    // while keeping the full cross-section (center + half-width + half-thickness) inside the rear page cut.
-    val boardTopRimAtDrop = boardTopRimYAt(dropCenterX, halfW, halfH, foreRadiusPx)
-    val zFoldPeakLimit = (zCenterMaxFullSection - 0.35f * safeDensity).coerceAtLeast(zGlideBase)
-    val zFoldPeak =
+    // Flat quarter-turn on the pages: center (xTurnCenter, zGlideBase), radius turnRadius.
+    // Starts heading +X at (xTurnCenter, zGlideBase + turnRadius), ends heading -Z at
+    // (dropCenterX, zGlideBase), width already across X for the rim crossing and drape.
+    val turnRadiusMaxByCorridor = (zBackInner - rearMargin) - (zGlideBase + halfRW)
+    val turnRadius =
       min(
-        zFoldPeakLimit,
-        max(zGlideBase + min(5.4f * safeDensity, pageBlockDepth * 0.21f), zFrontInner + pageBlockDepth * 0.62f),
-      )
-    val foldLeadDistX = min(24f * safeDensity, max(11.0f * safeDensity, (dropCenterX - xArchEnd) * 0.28f))
-    val xFoldEntry = dropCenterX - foldLeadDistX
-    val yFoldEntry = pageTopY - min(1.05f * safeDensity, archHeightMax * 0.42f)
+        (pageBlockDepth * 0.40f).coerceIn(6.0f * safeDensity, 11.0f * safeDensity),
+        turnRadiusMaxByCorridor,
+      ).coerceAtLeast(0.8f * safeDensity)
+    // On very thin books the turn cannot fit the full width; taper only through the turn so the
+    // inner edge keeps a positive radius, then reopen to full width on the approach.
+    val hwTurn = min(halfRW, max(0.9f * safeDensity, turnRadius * 0.85f))
+    val zTurnStart = zGlideBase + turnRadius
+    val xTurnCenter = dropCenterX - turnRadius
+
+    // Rim crossing: crest above the board top edge, then a small-radius wrap around the outer
+    // corner (centerline offset wrapRadius from the corner point), then down the front face.
+    val boardTopRimAtDrop = boardTopRimYAt(dropCenterX, halfW, halfH, foreRadiusPx)
+    val wrapRadius = max(0.50f * safeDensity, halfT + 0.28f * safeDensity)
+    val yCrest = boardTopRimAtDrop - wrapRadius
+    val zCrest = (zFrontInner + zFrontOuter) * 0.5f
+    val restClear = (0.10f * safeDensity).coerceAtLeast(rT * 0.22f)
+    val tipRestClear = (0.06f * safeDensity).coerceAtLeast(rT * 0.14f)
+    val yDrapeStart = boardTopRimAtDrop + min(spec.dropHeightPx * 0.17f, 9.2f * safeDensity)
+    val zDrapeStartCenter = zFrontOuter - restClear - halfT
 
     var n = 0
     fun addStation(x: Float, y: Float, z: Float, halfW: Float, s: Float, lift: Float, pageH: Float, underHeadband: Boolean) {
@@ -604,14 +620,13 @@ internal object BookStage3dRibbonGeometry {
       val x = xRoot + (xArchEnd - xRoot) * t
       val z = zRoot + (zGlideBase - zRoot) * (t * t * (3f - 2f * t))
       val archCurve = sin(t * PI.toFloat()).let { it * it }
-      val baseRamp = yRoot + (yGlideSettle - yRoot) * (t * t * (3f - 2f * t))
-      val y = baseRamp + (yArchPeak - baseRamp) * archCurve
+      val y = yRoot + (yArchPeak - yRoot) * archCurve
       val hAbovePages = (pageTopY - y).coerceAtLeast(0f)
       if (hAbovePages > maxArchH) maxArchH = hAbovePages
       if (hAbovePages > maxLeadLoft) maxLeadLoft = hAbovePages
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
-      addStation(x, y, z, safeHalfTopW, t * 0.16f, hAbovePages, hAbovePages, underHeadband)
+      addStation(x, y, z, safeHalfTopW, t * 0.14f, hAbovePages, hAbovePages, underHeadband)
     }
     for (k in 0 until UNDER_HEADBAND_STEPS) {
       val t = tBoundary * (k.toFloat() / UNDER_HEADBAND_STEPS.toFloat())
@@ -625,67 +640,100 @@ internal object BookStage3dRibbonGeometry {
       addArchStation(t, underHeadband = false)
     }
 
-    // Stage 1b: Relaxed diagonal glide across cream top pages with clear wedge from inner front wall
+    // Stage 1b: Seated diagonal glide across the cream top pages, from the front-wall corridor
+    // to the turn entry depth. The diagonal begins past x = +10dp so the mid-page gradient
+    // reference at x=0 stays clear, and its smoothstep ends with zero slope so the glide hands
+    // off to the flat turn heading exactly +X.
     scratch.archExitIdx = n
-    val glideSpanX = xFoldEntry - xArchEnd
+    val glideSpanX = xTurnCenter - xArchEnd
+    val seatHeight = (pageTopY - ySeat).coerceAtLeast(0f)
     for (i in 0 until GLIDE_STEPS) {
       val t = i.toFloat() / GLIDE_STEPS.toFloat()
       val x = xArchEnd + glideSpanX * t
-      // Begin the pronounced diagonal sweep past x = +10dp so mid-page gradient reference at x=0 stays clear
       val diagStart = 10.0f * safeDensity
-      val rawDiag = ((x - diagStart) / (xFoldEntry - diagStart).coerceAtLeast(1f)).coerceIn(0f, 1f)
+      val rawDiag = ((x - diagStart) / (xTurnCenter - diagStart).coerceAtLeast(1f)).coerceIn(0f, 1f)
       val inwardRamp = rawDiag * rawDiag * (3f - 2f * rawDiag)
-      val subtleDrift = sin(rawDiag * PI.toFloat()) * min(0.18f * safeDensity, pageBlockDepth * 0.008f)
-      val z = (zGlideBase + (zFoldPeak - zGlideBase) * inwardRamp + subtleDrift)
-        .coerceAtMost(zBackMaxSafe)
+      val z = zGlideBase + (zTurnStart - zGlideBase) * inwardRamp
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
-      // Rest naturally flat under gravity along the straight run, then lift smoothly into the open diagonal fold
-      val waveH = sin(rawDiag * PI.toFloat()) * min(0.06f * safeDensity, projection.overhangVertPx * 0.03f)
-      val liftRamp = rawDiag * rawDiag * rawDiag
-      val yBase = yGlideSettle + (yFoldEntry - yGlideSettle) * liftRamp
-      val y = yBase - waveH * (1f - rawDiag * 0.35f)
-      val hAbovePages = (pageTopY - y).coerceAtLeast(0f)
-      if (hAbovePages > maxLeadLoft) maxLeadLoft = hAbovePages
-      val hw = safeHalfTopW + (halfRW - safeHalfTopW) * (inwardRamp * inwardRamp)
-      addStation(x, y, z, hw, 0.16f + t * 0.26f, hAbovePages, hAbovePages, false)
+      val hw = safeHalfTopW + (hwTurn - safeHalfTopW) * (inwardRamp * inwardRamp)
+      addStation(x, ySeat, z, hw, 0.14f + t * 0.20f, seatHeight, seatHeight, false)
+    }
+
+    // Stage 1c: Flat quarter-turn on the page cut. Normal stays up, width rotates in the page
+    // plane from across-Z to across-X, so there is no twist to compensate later.
+    for (i in 0..TURN_STEPS) {
+      val t = i.toFloat() / TURN_STEPS.toFloat()
+      val theta = t * (PI.toFloat() * 0.5f)
+      val x = xTurnCenter + turnRadius * sin(theta)
+      val z = zGlideBase + turnRadius * cos(theta)
+      if (z < minLeadZ) minLeadZ = z
+      if (z > maxLeadZ) maxLeadZ = z
+      addStation(x, ySeat, z, hwTurn, 0.34f + t * 0.10f, seatHeight, seatHeight, false)
     }
     scratch.topLeadBowSpanZPx = if (minLeadZ <= maxLeadZ) maxLeadZ - minLeadZ else 0f
     scratch.topLeadMaxYLoftPx = maxLeadLoft
     scratch.maxExitArchHeightPx = maxArchH
 
-    // Stage 2: Open sculptural diagonal over-fold sweeping gracefully across the front board rim
-    // Rounded cubic Bezier avoids a sharp beak in Perfil 90° while opening a rich shadowed pocket at 67°/26°
-    scratch.foldStartIdx = n
-    val restClear = (0.10f * safeDensity).coerceAtLeast(rT * 0.22f)
-    val tipRestClear = (0.06f * safeDensity).coerceAtLeast(rT * 0.14f)
-    val yRimCrest = boardTopRimAtDrop - (0.64f * safeDensity).coerceAtLeast(halfT * 2.0f)
-    val yDrapeStart = boardTopRimAtDrop + min(spec.dropHeightPx * 0.17f, 9.2f * safeDensity)
-    val zDrapeStartCenter = zFrontOuter - restClear - halfT
-
-    val fx0 = xFoldEntry; val fy0 = yFoldEntry; val fz0 = zFoldPeak
-    val fx1 = xFoldEntry + foldLeadDistX * 0.58f
-    val fy1 = yRimCrest - 0.10f * safeDensity
-    val fz1 = (zFoldPeak + 0.15f * safeDensity).coerceAtMost(zCenterMaxFullSection)
-    val fz2Clear =
-      min(0.62f * safeDensity, pageBlockDepth * 0.045f)
-        .coerceAtLeast(restClear + halfT + 0.14f * safeDensity)
-    val fx2 = dropCenterX; val fy2 = yRimCrest - 0.22f * safeDensity; val fz2 = zFrontOuter - fz2Clear
-    val fx3 = dropCenterX; val fy3 = yDrapeStart; val fz3 = zDrapeStartCenter
-
-    var maxProtrusion = 0f
-    for (i in 0 until FOLD_STEPS) {
-      val t = i.toFloat() / FOLD_STEPS.toFloat()
-      val x = cubicBezier(fx0, fx1, fx2, fx3, t)
-      val y = cubicBezier(fy0, fy1, fy2, fy3, t)
-      val z = cubicBezier(fz0, fz1, fz2, fz3, t)
-      val lift = max(0f, zFrontOuter - (z + halfT))
+    // Stage 1d: Approach climbing the overhang gap to the rim crest. Cubic Bezier in the YZ
+    // plane at x = dropCenterX, horizontal tangents at both ends, z crossing delayed so the
+    // centerline is already above the rim before it enters the board's z range: it passes over
+    // the board top edge instead of tunneling through the board volume.
+    for (i in 1 until APPROACH_STEPS) {
+      val t = i.toFloat() / APPROACH_STEPS.toFloat()
+      val y = cubicBezier(ySeat, ySeat, yCrest, yCrest, t)
+      val z = cubicBezier(
+        zGlideBase,
+        zFrontInner + 2.4f * safeDensity,
+        zFrontInner + 0.7f * safeDensity,
+        zCrest,
+        t,
+      )
       val pageH = (pageTopY - y).coerceAtLeast(0f)
-      val topOuterY = y - halfT
-      val protrusion = boardTopRimAtDrop - topOuterY
-      if (protrusion > maxProtrusion) maxProtrusion = protrusion
-      addStation(x, y, z, halfRW, 0.42f + t * 0.18f, lift, pageH, false)
-      if (i == (FOLD_STEPS * 3) / 4) scratch.rimSeedIdx = n - 1
+      val hw = hwTurn + (halfRW - hwTurn) * (t * t * (3f - 2f * t))
+      addStation(dropCenterX, y, z, hw, 0.44f + t * 0.08f, pageH, pageH, false)
+    }
+
+    // Stage 2: Rim crest + corner wrap. The crest station is the partition boundary: segments
+    // before it are lead (occluded by the front cover in front views), segments from it on are
+    // exterior (painted after the shell, visible over the rim and down the cover).
+    scratch.foldStartIdx = n
+    scratch.rimSeedIdx = n
+    scratch.maxCornerCrestProtrusionPx = boardTopRimAtDrop - (yCrest - halfT)
+    addStation(
+      dropCenterX, yCrest, zCrest, halfRW, 0.52f,
+      max(0f, zFrontOuter - (zCrest + halfT)), (pageTopY - yCrest).coerceAtLeast(0f), false,
+    )
+    // Horizontal run over the board top edge to the corner arc start.
+    for (i in 1..2) {
+      val t = i.toFloat() / 3f
+      val z = zCrest + (zFrontOuter - zCrest) * t
+      addStation(
+        dropCenterX, yCrest, z, halfRW, 0.52f + t * 0.02f,
+        max(0f, zFrontOuter - (z + halfT)), (pageTopY - yCrest).coerceAtLeast(0f), false,
+      )
+    }
+    // Quarter arc around the outer corner point (rim, zFrontOuter) at centerline radius
+    // wrapRadius: inner face clears the corner by wrapRadius - halfT everywhere.
+    for (i in 0..5) {
+      val t = i.toFloat() / 5f
+      val theta = t * (PI.toFloat() * 0.5f)
+      val y = boardTopRimAtDrop - wrapRadius * cos(theta)
+      val z = zFrontOuter - wrapRadius * sin(theta)
+      addStation(
+        dropCenterX, y, z, halfRW, 0.54f + t * 0.03f,
+        max(0f, zFrontOuter - (z + halfT)), (pageTopY - y).coerceAtLeast(0f), false,
+      )
+    }
+    // Short vertical settle from the corner arc to the drape rest clearance.
+    for (i in 1..3) {
+      val t = i.toFloat() / 4f
+      val y = boardTopRimAtDrop + (yDrapeStart - boardTopRimAtDrop) * t
+      val z = (zFrontOuter - wrapRadius) + (zDrapeStartCenter - (zFrontOuter - wrapRadius)) * (t * t * (3f - 2f * t))
+      addStation(
+        dropCenterX, y, z, halfRW, 0.57f + t * 0.03f,
+        max(0f, zFrontOuter - (z + halfT)), 0f, false,
+      )
     }
 
     // Stage 3: Full-width organic S-curve tail draping softly down the front cover (20-25% cover height)
@@ -718,7 +766,6 @@ internal object BookStage3dRibbonGeometry {
     scratch.swaySpanPx = if (minDrapeX <= maxDrapeX) maxDrapeX - minDrapeX else 0f
     scratch.maxDrapeLiftPx = maxDrapeInnerLift
     scratch.tipLiftPx = if (n > 0) scratch.stLift[n - 1] else 0f
-    scratch.maxCornerCrestProtrusionPx = maxProtrusion
 
     // 2. Smooth unit tangents across unified centerline
     for (i in 0 until n) {
@@ -735,7 +782,7 @@ internal object BookStage3dRibbonGeometry {
 
     // 3. Seed true rotation-minimizing parallel transport (Bishop frame) at the front drape entry:
     //    W_seed = (-1, 0, 0) locks width squarely along the front cover board, then transports backward
-    //    smoothly through the open sculptural fold and arch to the headband root.
+    //    smoothly through the rim wrap, approach, flat turn, glide, and arch to the headband root.
     val seed = scratch.drapeStartIdx.coerceIn(0, max(0, n - 1))
     run {
       val tx = scratch.stTx[seed]; val ty = scratch.stTy[seed]; val tz = scratch.stTz[seed]
@@ -789,7 +836,9 @@ internal object BookStage3dRibbonGeometry {
       wx /= wLen; wy /= wLen; wz /= wLen
       val prevDotW = wx * scratch.stWx[fromIdx] + wy * scratch.stWy[fromIdx] + wz * scratch.stWz[fromIdx]
       if (prevDotW < 0f) {
+        // Flip W and N together so the frame stays right-handed (N = W x T).
         wx = -wx; wy = -wy; wz = -wz
+        nx = -nx; ny = -ny; nz = -nz
       }
       scratch.stNx[toIdx] = nx; scratch.stNy[toIdx] = ny; scratch.stNz[toIdx] = nz
       scratch.stWx[toIdx] = wx; scratch.stWy[toIdx] = wy; scratch.stWz[toIdx] = wz
@@ -798,46 +847,11 @@ internal object BookStage3dRibbonGeometry {
     for (i in seed + 1 until n) transportFrame(i - 1, i)
     for (i in seed - 1 downTo 0) transportFrame(i + 1, i)
 
-    // Compensate Gauss-Bonnet holonomy (~33° roll across the non-planar corner fold) so the ribbon
-    // rests naturally flat on the cream top pages (w.y = 0) instead of banking into the page block,
-    // unwinding the gentle twist smoothly across the 22-station open sculptural fold (~1.5°/step).
+    // No holonomy compensation needed: the centerline turns flat on the pages and crosses the
+    // rim in the YZ plane, so parallel transport from the drape seed already yields a ribbon
+    // seated flat on the page cut (normal up) with width across X at the crest and drape.
     val foldStart = scratch.foldStartIdx.coerceIn(0, max(0, n - 1))
     val drapeStart = scratch.drapeStartIdx.coerceIn(foldStart, max(0, n - 1))
-    for (i in 0 until drapeStart) {
-      val tx = scratch.stTx[i]; val ty = scratch.stTy[i]; val tz = scratch.stTz[i]
-      // Desired flat gravity-seated width vector on the cream top cut: W_flat = normalize(T x (0, -1, 0))
-      var fx = tz; var fy = 0f; var fz = -tx
-      val fLen = sqrt(fx * fx + fy * fy + fz * fz)
-      if (fLen < 1e-4f) {
-        fx = 0f; fy = 0f; fz = -1f
-      } else {
-        fx /= fLen; fy /= fLen; fz /= fLen
-      }
-      if (fx * scratch.stWx[i] + fy * scratch.stWy[i] + fz * scratch.stWz[i] < 0f) {
-        fx = -fx; fy = -fy; fz = -fz
-      }
-      val blendEnd = max(foldStart + 1, drapeStart - 2)
-      val blendToTransport =
-        if (i < foldStart) 0f
-        else {
-          val q = ((i - foldStart).toFloat() / (blendEnd - foldStart).toFloat()).coerceIn(0f, 1f)
-          q * q * q * (q * (q * 6f - 15f) + 10f)
-        }
-      var wx = fx + (scratch.stWx[i] - fx) * blendToTransport
-      var wy = fy + (scratch.stWy[i] - fy) * blendToTransport
-      var wz = fz + (scratch.stWz[i] - fz) * blendToTransport
-      val dWT = wx * tx + wy * ty + wz * tz
-      wx -= tx * dWT; wy -= ty * dWT; wz -= tz * dWT
-      val wLen = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-5f)
-      wx /= wLen; wy /= wLen; wz /= wLen
-      var nx = wy * tz - wz * ty
-      var ny = wz * tx - wx * tz
-      var nz = wx * ty - wy * tx
-      val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-      nx /= nLen; ny /= nLen; nz /= nLen
-      scratch.stWx[i] = wx; scratch.stWy[i] = wy; scratch.stWz[i] = wz
-      scratch.stNx[i] = nx; scratch.stNy[i] = ny; scratch.stNz[i] = nz
-    }
 
     // Post-transport full cross-section rear corridor guard (no abrupt vertex clipping):
     // If any station's full width + half-thickness extent protrudes past zBackInner - rearMargin,
@@ -940,7 +954,7 @@ internal object BookStage3dRibbonGeometry {
     }
     var pShCount = 0
     val archSpan = max(1, scratch.archExitIdx - hbBoundaryIdx).toFloat()
-    val foldEndIdx = min(n - 1, scratch.foldStartIdx + 4)
+    val foldEndIdx = scratch.foldStartIdx
     for (i in hbBoundaryIdx until foldEndIdx) {
       val x0 = scratch.stX[i]
       val x1 = scratch.stX[i + 1]
@@ -985,30 +999,12 @@ internal object BookStage3dRibbonGeometry {
     }
     scratch.pageShadowCount = pShCount
 
-    // 5. Record front-cover contact shadow polyline in local 2D space (interpolating cleanly at cy=0f
-    //    so slanted fold stations never bunch onto the top rim independent of mesh smoothing).
+    // 5. Record front-cover contact shadow polyline in local 2D space, tracing only the part
+    //    of the ribbon actually in front of the cover (vertical settle + drape). The crest and
+    //    corner wrap cast no cover shadow: they are over the rim, not on the cloth.
     var shCount = 0
     for (i in scratch.foldStartIdx until n) {
-      val cy = scratch.stY[i] + halfH
-      if (cy < 0f) continue
-      if (shCount == 0 && i > scratch.foldStartIdx) {
-        val cyPrev = scratch.stY[i - 1] + halfH
-        if (cyPrev < 0f) {
-          val frac = (-cyPrev / (cy - cyPrev).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
-          val ix = scratch.stX[i - 1] + (scratch.stX[i] - scratch.stX[i - 1]) * frac
-          val iwx = scratch.stWx[i - 1] + (scratch.stWx[i] - scratch.stWx[i - 1]) * frac
-          val ihw = scratch.stHalfW[i - 1] + (scratch.stHalfW[i] - scratch.stHalfW[i - 1]) * frac
-          val lx = ix + iwx * ihw + halfW
-          val rx = ix - iwx * ihw + halfW
-          val isSwapped = lx > rx
-          scratch.shadowLeftX[0] = if (isSwapped) rx else lx
-          scratch.shadowLeftY[0] = 0f
-          scratch.shadowRightX[0] = if (isSwapped) lx else rx
-          scratch.shadowRightY[0] = 0f
-          scratch.shadowLift[0] = scratch.stLift[i - 1] + (scratch.stLift[i] - scratch.stLift[i - 1]) * frac
-          shCount = 1
-        }
-      }
+      if (scratch.stY[i] < boardTopRimAtDrop + 0.8f * safeDensity) continue
       val hw = scratch.stHalfW[i]
       val lx = scratch.stX[i] + scratch.stWx[i] * hw + halfW
       val ly = scratch.stY[i] + scratch.stWy[i] * hw + halfH
@@ -1223,10 +1219,10 @@ internal object BookStage3dRibbonGeometry {
         )
       } else {
         val isFold = i < scratch.drapeStartIdx
-        // Smooth matte-satin sheen rolling over the open fold crest + subtle S-crown luster
+        // Smooth matte-satin sheen rolling over the rim crest + subtle S-crown luster
         val crestSheen =
           if (isFold) {
-            sin(((sMid - 0.42f) / 0.18f).coerceIn(0f, 1f) * PI.toFloat()) * 0.085f
+            sin(((sMid - 0.52f) / 0.08f).coerceIn(0f, 1f) * PI.toFloat()) * 0.085f
           } else {
             sin(((sMid - 0.60f) / 0.40f).coerceIn(0f, 1f) * PI.toFloat()) * 0.025f
           }
@@ -1375,6 +1371,19 @@ internal object BookStage3dRibbonGeometry {
     }
   }
 
+
+  /**
+   * Painter's-order partition for the exterior (crest + wrap + drape): after the outer shell
+   * when the front cover faces the camera, and also in the narrow fore-edge grazing band
+   * (yaw ~90°) where the drape is seen in profile at the silhouette edge and must not be
+   * painted over by the page fore-edge. Spine-side grazing (yaw ~270°) stays behind.
+   */
+  internal fun exteriorDrawsAfterOuterShell(projection: BookStage3dProjection): Boolean {
+    if (projection.frontFace.isVisible) return true
+    val n = projection.frontFace.normal3d
+    return n.x < -0.90f && n.z <= 0.06f
+  }
+
   fun inspectMetrics(
     projection: BookStage3dProjection,
     densityScale: Float,
@@ -1472,7 +1481,7 @@ internal object BookStage3dRibbonGeometry {
       ribLineCount = scratch.leadRibCount + scratch.extRibCount,
       pageShadowQuadCount = scratch.pageShadowCount,
       hasNonFiniteCoordinate = nonFinite,
-      exteriorDrawsAfterOuterShell = projection.frontFace.isVisible,
+      exteriorDrawsAfterOuterShell = exteriorDrawsAfterOuterShell(projection),
     )
   }
 
@@ -1493,13 +1502,15 @@ internal object BookStage3dRibbonGeometry {
         BookStageThemeTone.INK -> 0.38f
       }
     val shadowRgb = Color(0xFF0A0705)
-    val baseShiftX = 0.42.dp.toPx()
-    val baseShiftY = 0.40.dp.toPx()
+    // Small base shift: the drape rests ~0.1dp off the cloth, so the shadow must hug the
+    // ribbon silhouette and only drift with real lift, symmetrically on both edges.
+    val baseShiftX = 0.16.dp.toPx()
+    val baseShiftY = 0.15.dp.toPx()
 
     drawIntoCanvas { canvas ->
       val native = canvas.nativeCanvas
-      val expandDps = floatArrayOf(2.15f, 1.30f, 0.65f, 0.24f)
-      val shiftMuls = floatArrayOf(1.85f, 1.35f, 0.94f, 0.56f)
+      val expandDps = floatArrayOf(1.50f, 0.95f, 0.50f, 0.20f)
+      val shiftMuls = floatArrayOf(1.45f, 1.20f, 0.95f, 0.70f)
       val alphaWeights = floatArrayOf(0.20f, 0.28f, 0.38f, 0.54f)
       for (pass in expandDps.indices) {
         val expand = expandDps[pass].dp.toPx()
@@ -1510,7 +1521,7 @@ internal object BookStage3dRibbonGeometry {
           val lift = scratch.shadowLift[i]
           val sx = (baseShiftX + lift * SHADOW_SHIFT_X_PER_LIFT) * shiftMul
           val sy = (baseShiftY + lift * SHADOW_SHIFT_Y_PER_LIFT) * shiftMul
-          val px = scratch.shadowLeftX[i] + sx - expand * 0.30f
+          val px = scratch.shadowLeftX[i] + sx - expand * 0.55f
           val py = scratch.shadowLeftY[i] + sy
           if (i == 0) scratch.shadowPath.moveTo(px, py) else scratch.shadowPath.lineTo(px, py)
         }
@@ -1518,7 +1529,7 @@ internal object BookStage3dRibbonGeometry {
           val lift = scratch.shadowLift[i]
           val sx = (baseShiftX + lift * SHADOW_SHIFT_X_PER_LIFT) * shiftMul
           val sy = (baseShiftY + lift * SHADOW_SHIFT_Y_PER_LIFT) * shiftMul
-          val px = scratch.shadowRightX[i] + sx + expand
+          val px = scratch.shadowRightX[i] + sx + expand * 0.55f
           val py = scratch.shadowRightY[i] + sy + if (i == count - 1) expand * 0.42f else 0f
           scratch.shadowPath.lineTo(px, py)
         }
@@ -1555,8 +1566,8 @@ internal object BookStage3dRibbonGeometry {
   }
 
   private fun undersidePocketDepth(sMid: Float): Float {
-    // Smooth bell deepening gently inside the sculptural fold cavity (zero cliffs at fold/drape junctions!)
-    val u = ((sMid - 0.36f) / 0.32f).coerceIn(0f, 1f)
+    // Smooth bell deepening gently under the approach/rim wrap (zero cliffs at junctions)
+    val u = ((sMid - 0.44f) / 0.24f).coerceIn(0f, 1f)
     val bell = sin(u * PI.toFloat())
     return bell * bell
   }
@@ -1780,7 +1791,7 @@ internal object BookStage3dRibbonGeometry {
   }
 
   /**
-   * Draws the open sculptural diagonal rim fold, lush full-width front S-drape, woven shadowed
+   * Draws the rim crest and corner wrap, lush full-width front S-drape, woven shadowed
    * underside cavity, UV-locked transverse grosgrain ribs, woven selvages, and diagonal tip cut.
    */
   fun DrawScope.renderExterior(

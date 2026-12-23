@@ -141,6 +141,10 @@ class BookStage3dRibbonGeometryTest {
             m.maxExitArchHeightPx >= 0.90f * density,
           )
           assertTrue(
+            "Exit arch must stay below the board rim silhouette, never spike over it at $ctx (arch=${m.maxExitArchHeightPx / density}dp)",
+            m.maxExitArchHeightPx <= 1.35f * density,
+          )
+          assertTrue(
             "Top diagonal flow must detach visibly from front inner wall at $ctx (wallGap=${m.minWallClearancePx / density}dp)",
             m.minWallClearancePx >= 0.15f * density,
           )
@@ -153,8 +157,12 @@ class BookStage3dRibbonGeometryTest {
             m.pageShadowQuadCount >= 8,
           )
           assertTrue(
-            "Open diagonal fold crest must stay bounded without extreme spike at $ctx (protrusion=${m.maxCornerCrestProtrusionPx / density}dp)",
-            m.maxCornerCrestProtrusionPx <= 4.5f * density,
+            "Rim crest must actually pass over the board top edge at $ctx (protrusion=${m.maxCornerCrestProtrusionPx / density}dp)",
+            m.maxCornerCrestProtrusionPx >= 0.30f * density,
+          )
+          assertTrue(
+            "Rim crest must stay bounded without extreme spike at $ctx (protrusion=${m.maxCornerCrestProtrusionPx / density}dp)",
+            m.maxCornerCrestProtrusionPx <= 1.20f * density,
           )
           assertTrue(
             "Drape must settle softly near front cover at $ctx (maxLift=${m.maxDrapeLiftPx / density}dp)",
@@ -961,14 +969,14 @@ class BookStage3dRibbonGeometryTest {
       val hbV30 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart >= 0.30f }
       val hbV00 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart < 0.30f }
       val topAct = proj.spineTopEndCap.isVisible && hbVis > 0
-      val extInFront = proj.frontFace.isVisible
+      val extInFront = BookStage3dRibbonGeometry.exteriorDrawsAfterOuterShell(proj)
       val m = BookStage3dRibbonGeometry.inspectMetrics(proj, density, scratch)
       assertEquals(
-        "exteriorDrawsAfterOuterShell must match frontFace.isVisible at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
+        "exteriorDrawsAfterOuterShell must match the partition helper at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
         extInFront,
         m.exteriorDrawsAfterOuterShell,
       )
-      if (!proj.frontFace.isVisible) {
+      if (!proj.frontFace.isVisible && pose.yawDeg !in 88f..94f) {
         assertFalse(
           "Ribbon exterior must draw behind pages/headband when front cover is hidden at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
           m.exteriorDrawsAfterOuterShell,
@@ -979,7 +987,7 @@ class BookStage3dRibbonGeometryTest {
         assertFalse("Front drape must stay behind spine/pages at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
       }
       if (pose.yawDeg in 90f..91f && pose.pitchDeg <= 2f) {
-        assertFalse("Fore-edge grazing view must not paint ribbon exterior over page face at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
+        assertTrue("Fore-edge grazing view must reveal the drape in profile at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
       }
       println(
         "REPRO 157p yaw=${pose.yawDeg} pitch=${pose.pitchDeg}: " +
@@ -1046,6 +1054,8 @@ class BookStage3dRibbonGeometryTest {
         "278,26" to BookStage3dPose(278f, 26f),
         "270,0" to BookStage3dPose(270f, 0f),
         "270,4" to BookStage3dPose(270f, 4f),
+        "354,-16" to BookStage3dPose(354f, -16f),
+        "0,-16" to BookStage3dPose(0f, -16f),
       )
     val tW = 360
     val tH = 390
@@ -1367,6 +1377,108 @@ class BookStage3dRibbonGeometryTest {
               "inSlope=${"%.3f".format(dzIn / dyIn)} " +
               "hbIdx=$boundaryIdx xErr=${"%.4f".format(abs(scratch.stX[boundaryIdx] - scratch.headbandInnerFootXLocal))} " +
               "pSh=[${"%.2f".format(scratch.pShAlphaMul[0])}..${"%.2f".format(scratch.pShAlphaMul[scratch.pageShadowCount - 1])}]"
+          )
+        }
+      }
+    }
+  }
+
+
+  @Test
+  fun ribbonCrossesRimOverBoardAndNeverTunnelsThroughFrontBoard() {
+    // Regression for the 2026-12-22 screenshots (yaw 354 pitch -16 and yaw 262 pitch +26):
+    // the old diagonal fold traveled ~24dp behind the front cover and was painted over it,
+    // reading as a floating horizontal tail. The centerline must cross over the rim instead.
+    val density = 3.0f
+    val coverW = 156f * density
+    val coverH = 234f * density
+    val scratch = StageRibbonQuadScratch()
+    for (pages in listOf(60, 157, 420, 950)) {
+      val thickness = calculateStageBookThicknessPx(coverW, pages, density)
+      for (pose in listOf(BookStage3dPose(354f, -16f), BookStage3dPose(262f, 26f))) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = thickness,
+            pose = pose,
+            centerX = coverW * 0.85f,
+            centerY = coverH * 0.65f,
+            boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * density,
+            frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * density,
+            backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * density,
+            shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * density,
+            spineRadiusPx = 8f * density,
+            foreRadiusPx = 16f * density,
+          )
+        BookStage3dRibbonGeometry.populate(proj, density, scratch)
+        val ctx = "pages=$pages yaw=${pose.yawDeg} pitch=${pose.pitchDeg}"
+        val halfH = proj.heightPx * 0.5f
+        val halfD = proj.thicknessPx * 0.5f
+        val rimY = -halfH
+        val zFrontOuter = -halfD
+        val zFrontInner = -halfD + proj.frontBoardThicknessPx
+        val eps = 0.01f * density
+
+        for (i in 0 until scratch.stationCount) {
+          val y = scratch.stY[i]
+          val z = scratch.stZ[i]
+          assertFalse(
+            "Station $i tunnels through the front board volume at $ctx (y=$y z=$z rim=$rimY boardZ=[$zFrontOuter,$zFrontInner])",
+            y > rimY + eps && z > zFrontOuter + eps && z < zFrontInner - eps,
+          )
+        }
+
+        val crest = scratch.foldStartIdx
+        assertTrue(
+          "Crest station must sit above the rim at $ctx (y=${scratch.stY[crest]} rim=$rimY)",
+          scratch.stY[crest] < rimY - 0.30f * density,
+        )
+        assertTrue(
+          "Crest station must be over the board top edge at $ctx (z=${scratch.stZ[crest]})",
+          scratch.stZ[crest] in zFrontOuter..zFrontInner,
+        )
+        for (i in crest until scratch.stationCount) {
+          assertTrue(
+            "Exterior station $i must be above the rim or in front of the cover at $ctx (y=${scratch.stY[i]} z=${scratch.stZ[i]})",
+            scratch.stY[i] <= rimY + eps || scratch.stZ[i] <= zFrontOuter + eps,
+          )
+        }
+
+        // Glide + flat turn stay seated on the page cut (no hovering ribbon over the pages).
+        for (i in 0 until scratch.stationCount) {
+          if (scratch.stS[i] in 0.14f..0.44f) {
+            assertTrue(
+              "Seated lead station $i floats over the pages at $ctx (h=${scratch.stPageHeight[i] / density}dp)",
+              scratch.stPageHeight[i] <= 0.35f * density,
+            )
+          }
+        }
+
+        // Contact shadow traces only ribbon in front of the cover, never the crest/wrap.
+        assertTrue("Contact shadow must exist at $ctx", scratch.shadowPointCount > 10)
+        for (i in 0 until scratch.shadowPointCount) {
+          assertTrue(
+            "Contact shadow point $i starts above the drape at $ctx (y=${scratch.shadowLeftY[i] / density}dp)",
+            scratch.shadowLeftY[i] >= 0.70f * density && scratch.shadowRightY[i] >= 0.70f * density,
+          )
+        }
+
+        if (pose.yawDeg == 354f) {
+          // No horizontal tail: visible exterior quads stay within the drape column
+          // (ribbon width + sway), instead of stretching ~24dp left across the cover.
+          var minX = Float.MAX_VALUE
+          var maxX = -Float.MAX_VALUE
+          for (i in 0 until scratch.extCount) {
+            if (!scratch.extIsVisible[i]) continue
+            for (px in floatArrayOf(scratch.extP0x[i], scratch.extP1x[i], scratch.extP2x[i], scratch.extP3x[i])) {
+              if (px < minX) minX = px
+              if (px > maxX) maxX = px
+            }
+          }
+          assertTrue(
+            "Exterior bbox too wide at $ctx (${(maxX - minX) / density}dp): horizontal tail over the cover is back",
+            maxX - minX <= 15.0f * density,
           )
         }
       }
