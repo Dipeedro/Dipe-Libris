@@ -1085,6 +1085,294 @@ class BookStage3dRibbonGeometryTest {
     }
   }
 
+  @Test
+  @Config(sdk = [36], qualifiers = "xxhdpi")
+  fun rendersAbcFixComparativeSheets() {
+    val phase = System.getenv("ABC_PHASE") ?: System.getProperty("abcPhase") ?: "after"
+    val outDir = File("build/reports/abc_fix").apply { mkdirs() }
+    val terracottaBook = findTitleForClothIndex(3)
+    val book157 = "Se Deus Me Chamar Não Vou"
+
+    var activeTitle by mutableStateOf(terracottaBook)
+    var activeAuthor by mutableStateOf("Machado de Assis")
+    var activeTheme by mutableStateOf(AppThemeMode.PAPER)
+    var activePose by mutableStateOf(BookStage3dPose(0f, 26f))
+    var activePages by mutableStateOf(420)
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      val bg =
+        when (activeTheme) {
+          AppThemeMode.PAPER, AppThemeMode.SYSTEM -> PaperColorScheme.background
+          AppThemeMode.SEPIA -> SepiaColorScheme.background
+          AppThemeMode.INK -> InkColorScheme.background
+        }
+      DipeLibrisTheme(themeMode = activeTheme, userReduceMotion = true) {
+        Box(
+          modifier =
+            Modifier.size(300.dp)
+              .background(bg)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = activeTitle,
+            author = activeAuthor,
+            coverUri = null,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = 156.dp,
+            totalPages = activePages,
+            modifier = Modifier.size(300.dp),
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun captureCrop(
+      title: String,
+      author: String,
+      theme: AppThemeMode,
+      pose: BookStage3dPose,
+      pages: Int,
+      cropW: Float = 0.56f,
+      cropH: Float = 0.52f,
+    ): Bitmap {
+      composeTestRule.runOnUiThread {
+        activeTitle = title
+        activeAuthor = author
+        activeTheme = theme
+        activePose = pose
+        activePages = pages
+      }
+      composeTestRule.mainClock.advanceTimeBy(300L)
+      composeTestRule.waitForIdle()
+      val full = hostView.drawToBitmap(Bitmap.Config.ARGB_8888)
+      val x = boxBounds.left.roundToInt().coerceIn(0, full.width - 1)
+      val y = boxBounds.top.roundToInt().coerceIn(0, full.height - 1)
+      val w = boxBounds.width.roundToInt().coerceIn(1, full.width - x)
+      val h = boxBounds.height.roundToInt().coerceIn(1, full.height - y)
+      val stage = Bitmap.createBitmap(full, x, y, w, h)
+      full.recycle()
+      val cw = (stage.width * cropW).roundToInt().coerceIn(1, stage.width)
+      val ch = (stage.height * cropH).roundToInt().coerceIn(1, stage.height)
+      val sx = ((stage.width - cw) * 0.5f).roundToInt().coerceIn(0, stage.width - cw)
+      val sy = (stage.height * 0.01f).roundToInt().coerceIn(0, stage.height - ch)
+      return Bitmap.createBitmap(stage, sx, sy, cw, ch).also { stage.recycle() }
+    }
+
+    val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(35, 30, 26); textSize = 16f }
+    val tW = 360
+    val tH = 340
+
+    // Sheet 1: Artifacts A, B, C macro views across thicknesses (60p, 157p, 420p, 950p)
+    val thicks =
+      listOf(
+        Triple("60p", terracottaBook, "Machado de Assis" to 60),
+        Triple("157p", book157, "Mariana Salomão Carrara" to 157),
+        Triple("420p", terracottaBook, "Machado de Assis" to 420),
+        Triple("950p", terracottaBook, "Machado de Assis" to 950),
+      )
+    val macroViews =
+      listOf(
+        "A · Frente (12,26)" to BookStage3dPose(12f, 26f),
+        "A/C · Oblíqua (67,26)" to BookStage3dPose(67f, 26f),
+        "B/C · Superior (0,26)" to BookStage3dPose(0f, 26f),
+        "B · Traseira (165,24)" to BookStage3dPose(165f, 24f),
+      )
+    val sheet1 = Bitmap.createBitmap(thicks.size * tW, macroViews.size * tH, Bitmap.Config.ARGB_8888)
+    val c1 = AndroidCanvas(sheet1)
+    c1.drawColor(AndroidColor.rgb(245, 241, 234))
+    try {
+      for (r in macroViews.indices) {
+        val (vLbl, pose) = macroViews[r]
+        for (c in thicks.indices) {
+          val (tLbl, title, pair) = thicks[c]
+          val bmp = captureCrop(title, pair.first, AppThemeMode.PAPER, pose, pair.second)
+          try {
+            c1.drawBitmap(bmp, null, android.graphics.Rect(c * tW, r * tH + 24, (c + 1) * tW, (r + 1) * tH), null)
+            c1.drawText("$phase · $tLbl · $vLbl", c * tW + 8f, r * tH + 17f, lp)
+          } finally {
+            bmp.recycle()
+          }
+        }
+      }
+    } finally {
+      FileOutputStream(File(outDir, "${phase}_abc_thickness_macros.png")).use {
+        sheet1.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheet1.recycle()
+    }
+
+    // Sheet 2: Continuous yaw transitions near 90°, 180°, 270° + Themes (PAPER, SEPIA, INK)
+    val transViews =
+      listOf(
+        "86,20" to BookStage3dPose(86f, 20f),
+        "90,0" to BookStage3dPose(90f, 0f),
+        "94,20" to BookStage3dPose(94f, 20f),
+        "172,24" to BookStage3dPose(172f, 24f),
+        "180,24" to BookStage3dPose(180f, 24f),
+        "188,24" to BookStage3dPose(188f, 24f),
+        "262,26" to BookStage3dPose(262f, 26f),
+        "270,26" to BookStage3dPose(270f, 26f),
+        "278,26" to BookStage3dPose(278f, 26f),
+      )
+    val themes = listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK)
+    val sW = 240
+    val sH = 260
+    val sheet2 = Bitmap.createBitmap(transViews.size * sW, themes.size * sH, Bitmap.Config.ARGB_8888)
+    val c2 = AndroidCanvas(sheet2)
+    c2.drawColor(AndroidColor.rgb(245, 241, 234))
+    val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(35, 30, 26); textSize = 13f }
+    try {
+      for (r in themes.indices) {
+        for (c in transViews.indices) {
+          val (vLbl, pose) = transViews[c]
+          val bmp = captureCrop(terracottaBook, "Machado de Assis", themes[r], pose, 420, cropW = 0.58f, cropH = 0.56f)
+          try {
+            c2.drawBitmap(bmp, null, android.graphics.Rect(c * sW, r * sH + 20, (c + 1) * sW, (r + 1) * sH), null)
+            c2.drawText("$phase · ${themes[r]} · $vLbl", c * sW + 5f, r * sH + 15f, sp)
+          } finally {
+            bmp.recycle()
+          }
+        }
+      }
+    } finally {
+      FileOutputStream(File(outDir, "${phase}_abc_transitions_themes.png")).use {
+        sheet2.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheet2.recycle()
+    }
+  }
+
+  @Test
+  fun verifiesAbcArtifactsEliminatedAcrossThicknessesAndPoses() {
+    val density = 3.0f
+    val coverW = 156f * density
+    val coverH = 234f * density
+    val pageCounts = listOf(60, 157, 420, 950)
+    val poses =
+      listOf(
+        BookStage3dPose(0f, 26f),
+        BookStage3dPose(12f, 26f),
+        BookStage3dPose(67f, 26f),
+        BookStage3dPose(90f, 0f),
+        BookStage3dPose(165f, 24f),
+        BookStage3dPose(180f, 24f),
+        BookStage3dPose(262f, 26f),
+        BookStage3dPose(270f, 26f),
+        BookStage3dPose(278f, 26f),
+      )
+    val scratch = StageRibbonQuadScratch()
+
+    for (pages in pageCounts) {
+      val thickness = calculateStageBookThicknessPx(coverW, pages, density)
+      for (pose in poses) {
+        val proj =
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = thickness,
+            pose = pose,
+            centerX = coverW * 0.85f,
+            centerY = coverH * 0.65f,
+            boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * density,
+            frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * density,
+            backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * density,
+            shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * density,
+            spineRadiusPx = 8f * density,
+            foreRadiusPx = 16f * density,
+          )
+        BookStage3dRibbonGeometry.populate(proj, density, scratch)
+        val ctx = "pages=$pages yaw=${pose.yawDeg} pitch=${pose.pitchDeg}"
+        val halfD = proj.thicknessPx * 0.5f
+        val zBackInner = halfD - proj.backBoardThicknessPx
+        val halfT = scratch.ribbonThicknessPx * 0.5f
+        val drapeStart = scratch.drapeStartIdx
+
+        // Fix A: Smooth W transition into Stage 3 (no concentrated twist at cover lip) + gentle incoming Z slope
+        for (i in maxOf(1, drapeStart - 3) until drapeStart) {
+          val dw =
+            (scratch.stWx[i - 1] * scratch.stWx[i] +
+              scratch.stWy[i - 1] * scratch.stWy[i] +
+              scratch.stWz[i - 1] * scratch.stWz[i])
+              .coerceIn(-1f, 1f)
+          val wTurn = kotlin.math.acos(dw)
+          assertTrue("Fix A: Rim width twist too abrupt at $ctx i=$i (wTurn=$wTurn)", wTurn <= 0.14f)
+        }
+        val dzIn = kotlin.math.abs(scratch.stZ[drapeStart] - scratch.stZ[drapeStart - 1])
+        val dyIn = kotlin.math.abs(scratch.stY[drapeStart] - scratch.stY[drapeStart - 1]).coerceAtLeast(1e-4f)
+        assertTrue("Fix A: Incoming Z/Y slope too steep at $ctx (ratio=${dzIn / dyIn})", dzIn / dyIn <= 0.25f)
+
+        // Fix A (independent contact shadow): strictly non-negative & no multiple stations piled at y==0
+        var zeroYCount = 0
+        for (i in 0 until scratch.shadowPointCount) {
+          assertTrue("Fix A: shadowLeftY negative at $ctx", scratch.shadowLeftY[i] >= 0f)
+          assertTrue("Fix A: shadowRightY negative at $ctx", scratch.shadowRightY[i] >= 0f)
+          if (scratch.shadowLeftY[i] == 0f && scratch.shadowRightY[i] == 0f) zeroYCount++
+        }
+        assertTrue("Fix A: contact shadow piled multiple stations onto y=0 at $ctx ($zeroYCount)", zeroYCount <= 1)
+
+        // Fix B: Full cross-section (center + |Wz|*hw + |Nz|*halfT) strictly inside rear page cut zBackInner
+        var worstRearMarginPx = Float.MAX_VALUE
+        for (i in 0 until drapeStart) {
+          val hw = scratch.stHalfW[i]
+          val zRear =
+            scratch.stZ[i] +
+              abs(scratch.stWz[i]) * hw +
+              abs(scratch.stNz[i]) * halfT
+          val margin = zBackInner - zRear
+          if (margin < worstRearMarginPx) worstRearMarginPx = margin
+          assertTrue(
+            "Fix B: Ribbon cross-section exceeds zBackInner at $ctx i=$i (zRear=$zRear > zBackInner=$zBackInner)",
+            zRear <= zBackInner + 0.01f,
+          )
+        }
+
+        // Fix C: Exact station at headbandInnerFootX with monotonic under->over flag & feathered pShAlphaMul
+        var boundaryIdx = -1
+        for (i in 1 until scratch.stationCount) {
+          if (scratch.stIsUnderHeadband[i - 1] && !scratch.stIsUnderHeadband[i]) {
+            assertEquals("Fix C: Expected single under->over transition at $ctx", -1, boundaryIdx)
+            boundaryIdx = i
+          } else if (boundaryIdx >= 0) {
+            assertFalse("Fix C: Station reverted under headband after boundary at $ctx i=$i", scratch.stIsUnderHeadband[i])
+          }
+        }
+        assertTrue("Fix C: Missing headband boundary station at $ctx", boundaryIdx > 0)
+        assertTrue(
+          "Fix C: Boundary station must sit on headbandInnerFootX at $ctx (x=${scratch.stX[boundaryIdx]}, foot=${scratch.headbandInnerFootXLocal})",
+          abs(scratch.stX[boundaryIdx] - scratch.headbandInnerFootXLocal) <= 0.02f,
+        )
+        assertTrue("Fix C: Expected >=8 page shadow quads at $ctx (${scratch.pageShadowCount})", scratch.pageShadowCount >= 8)
+        for (k in 0 until scratch.pageShadowCount) {
+          val m = scratch.pShAlphaMul[k]
+          assertTrue("Fix C: Invalid pShAlphaMul=$m at $ctx k=$k", m.isFinite() && m in 0f..1.35f)
+        }
+        assertTrue(
+          "Fix C: Page shadow must fade in softly from headband foot at $ctx (m0=${scratch.pShAlphaMul[0]}, m3=${scratch.pShAlphaMul[3]})",
+          scratch.pShAlphaMul[0] < scratch.pShAlphaMul[3],
+        )
+        assertTrue(
+          "Fix C: Page shadow must fade out softly before corner at $ctx (last=${scratch.pShAlphaMul[scratch.pageShadowCount - 1]})",
+          scratch.pShAlphaMul[scratch.pageShadowCount - 1] < 0.75f,
+        )
+
+        if (pose.yawDeg == 0f && pose.pitchDeg == 26f) {
+          println(
+            "ABC OK ${pages}p: rearMinMargin=${"%.2f".format(worstRearMarginPx / density)}dp " +
+              "inSlope=${"%.3f".format(dzIn / dyIn)} " +
+              "hbIdx=$boundaryIdx xErr=${"%.4f".format(abs(scratch.stX[boundaryIdx] - scratch.headbandInnerFootXLocal))} " +
+              "pSh=[${"%.2f".format(scratch.pShAlphaMul[0])}..${"%.2f".format(scratch.pShAlphaMul[scratch.pageShadowCount - 1])}]"
+          )
+        }
+      }
+    }
+  }
+
   private fun findTitleForClothIndex(targetIndex: Int): String {
     val author = "Machado de Assis"
     var i = 0
