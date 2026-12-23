@@ -1355,7 +1355,7 @@ internal object BookStage3dRibbonGeometry {
       ribLineCount = scratch.leadRibCount + scratch.extRibCount,
       pageShadowQuadCount = scratch.pageShadowCount,
       hasNonFiniteCoordinate = nonFinite,
-      exteriorDrawsAfterOuterShell = projection.frontFace.normal3d.z < 0f,
+      exteriorDrawsAfterOuterShell = projection.frontFace.isVisible,
     )
   }
 

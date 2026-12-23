@@ -623,24 +623,20 @@ internal fun DrawScope.renderCinematicBookStage(
   // on bottom), so whenever a page end face is open toward the camera (`isVisible`), its headband
   // is physically in front of the page plane and behind the nearer board rims & outer spine shell.
   val topHeadbandActive =
-    projection.pageTopCenterFace.isVisible ||
-      (projection.pageTopCenterFace.facingRatio > -0.01f &&
-        projection.spineTopEndCap.quads.any {
-          it.isVisible &&
-            it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND &&
-            it.vStart >= 0.30f
-        })
+    projection.spineTopEndCap.isVisible &&
+      projection.spineTopEndCap.quads.any {
+        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
+      }
   val botHeadbandActive =
-    projection.pageBottomCenterFace.isVisible ||
-      (projection.pageBottomCenterFace.facingRatio > -0.01f &&
-        projection.spineBottomEndCap.quads.any {
-          it.isVisible &&
-            it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND &&
-            it.vStart >= 0.30f
-        })
+    projection.spineBottomEndCap.isVisible &&
+      projection.spineBottomEndCap.quads.any {
+        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
+      }
 
-  val ribbonExteriorInFront = projection.frontFace.normal3d.z < 0f
-  val ribbonExteriorDeepRear = projection.frontFace.normal3d.z > 0.14f
+  // Eliminate the dead-band (normal3d.z in 0..0.14) where front-cover drape painted across
+  // the top page block and headband at yaw ~82-90° and ~262-270° before CurvedSpine.
+  val ribbonExteriorInFront = projection.frontFace.isVisible
+  val ribbonExteriorBehind = !ribbonExteriorInFront
 
   drawBoardRimLayer(BookStageDepthLayer.FAR_BOARD_DETAIL)
   renderEndCapInteriorClosures(
@@ -648,7 +644,7 @@ internal fun DrawScope.renderCinematicBookStage(
     material = material,
     scratch = scratch,
   )
-  if (isFavorite && ribbonExteriorDeepRear) {
+  if (isFavorite && ribbonExteriorBehind) {
     with(BookStage3dRibbonGeometry) {
       renderExterior(
         ribbonColor = favoriteRibbonColor,
@@ -678,6 +674,7 @@ internal fun DrawScope.renderCinematicBookStage(
   if (topHeadbandActive) {
     renderEndCapWovenHeadband(
       endCap = projection.spineTopEndCap,
+      projection = projection,
       material = material,
       scratch = scratch,
     )
@@ -685,6 +682,7 @@ internal fun DrawScope.renderCinematicBookStage(
   if (botHeadbandActive) {
     renderEndCapWovenHeadband(
       endCap = projection.spineBottomEndCap,
+      projection = projection,
       material = material,
       scratch = scratch,
     )
@@ -700,15 +698,6 @@ internal fun DrawScope.renderCinematicBookStage(
   }
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)
-  if (isFavorite && !ribbonExteriorInFront && !ribbonExteriorDeepRear) {
-    with(BookStage3dRibbonGeometry) {
-      renderExterior(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
-  }
 
   // 3. Decoupled outer shell ordering across front/back covers, 3D French Grooves, and curved spine.
   // Part IDs: 0 = BackCover, 1 = FrontCover, 2 = BackGroove, 3 = FrontGroove, 4 = CurvedSpine
@@ -2207,18 +2196,70 @@ private fun ensureWovenHeadbandBitmap(
   return bmp
 }
 
+private fun computePageEndHorizonY(
+  isTop: Boolean,
+  projection: BookStage3dProjection,
+): Float? {
+  var boundY = if (isTop) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
+  var found = false
+  fun considerQuad(q: BookStageQuad2D) {
+    found = true
+    if (isTop) {
+      val m = minOf(q.topLeft.y, q.topRight.y, q.bottomLeft.y, q.bottomRight.y)
+      if (m < boundY) boundY = m
+    } else {
+      val m = maxOf(q.topLeft.y, q.topRight.y, q.bottomLeft.y, q.bottomRight.y)
+      if (m > boundY) boundY = m
+    }
+  }
+  if (projection.pageForeCenterFace.isVisible) {
+    considerQuad(projection.pageForeCenterFace.quad)
+  }
+  val foreCorners = if (isTop) projection.pageTopForeCornerQuads else projection.pageBottomForeCornerQuads
+  for (i in foreCorners.indices) {
+    val c = foreCorners[i]
+    if (c.isVisible) considerQuad(c.quad)
+  }
+  val spineCorners = if (isTop) projection.pageTopSpineCornerQuads else projection.pageBottomSpineCornerQuads
+  for (i in spineCorners.indices) {
+    val c = spineCorners[i]
+    if (c.isVisible) considerQuad(c.quad)
+  }
+  if (!found) {
+    val endFace = if (isTop) projection.pageTopCenterFace else projection.pageBottomCenterFace
+    considerQuad(endFace.quad)
+  }
+  return if (found) boundY else null
+}
+
 private fun DrawScope.renderEndCapWovenHeadband(
   endCap: BookStageSpineEndCap,
+  projection: BookStage3dProjection,
   material: BookStageMaterialPalette,
   scratch: StageDrawScratch,
 ) {
   if (!endCap.isVisible) return
+  val endFaceVisible =
+    if (endCap.isTop) projection.pageTopCenterFace.isVisible
+    else projection.pageBottomCenterFace.isVisible
+  val horizonY = if (endFaceVisible) null else computePageEndHorizonY(endCap.isTop, projection)
+
   val list = scratch.endCapScratchList
   list.clear()
   for (q in endCap.quads) {
-    if (q.isVisible && q.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND) {
-      list.add(q)
+    if (!q.isVisible || q.partKind != BookStageSpineEndCapPartKind.WOVEN_HEADBAND) continue
+    if (horizonY != null) {
+      // When the flat page end face is tilted away (e.g., pitch <= 0°), only keep headband quads
+      // whose geometry genuinely extends beyond the opaque page-block horizon (never through pages).
+      val quadBeyondHorizon =
+        if (endCap.isTop) {
+          minOf(q.quad.topLeft.y, q.quad.topRight.y, q.quad.bottomLeft.y, q.quad.bottomRight.y) < horizonY - 0.15f
+        } else {
+          maxOf(q.quad.topLeft.y, q.quad.topRight.y, q.quad.bottomLeft.y, q.quad.bottomRight.y) > horizonY + 0.15f
+        }
+      if (!quadBeyondHorizon) continue
     }
+    list.add(q)
   }
   if (list.isEmpty()) return
 
@@ -2260,13 +2301,27 @@ private fun DrawScope.renderEndCapWovenHeadband(
   drawIntoCanvas { canvas ->
     val native = canvas.nativeCanvas
     native.save()
-    native.clipPath(scratch.endCapContourPath)
-
-    configureGrooveOverlaySolidPaint(scratch.fillPaint, wovenUndercoat.toArgb())
-    scratch.fillPaint.isAntiAlias = true
-    native.drawPath(scratch.endCapContourPath, scratch.fillPaint)
-
-    scratch.fillPaint.isAntiAlias = false
+    if (horizonY != null) {
+      // Clip strictly to the exposed side of the page-block horizon so zero headband pixels bleed
+      // through the opaque front/side pages at pitch = 0° or grazing negative tilt.
+      if (endCap.isTop) {
+        native.clipRect(-1e6f, -1e6f, 1e6f, horizonY)
+      } else {
+        native.clipRect(-1e6f, horizonY, 1e6f, 1e6f)
+      }
+    }
+    // Use the unified contour clip only when the flat page end is open; after per-quad horizon
+    // culling in grazing views, individual clipped cells prevent broken contour loops from hiding strips.
+    val useContourClip = endFaceVisible
+    if (useContourClip) {
+      native.clipPath(scratch.endCapContourPath)
+      configureGrooveOverlaySolidPaint(scratch.fillPaint, wovenUndercoat.toArgb())
+      scratch.fillPaint.isAntiAlias = true
+      native.drawPath(scratch.endCapContourPath, scratch.fillPaint)
+      scratch.fillPaint.isAntiAlias = false
+    } else {
+      scratch.fillPaint.isAntiAlias = true
+    }
     for (oIdx in 0 until count) {
       val origIdx = order[oIdx]
       val qItem = list[origIdx]

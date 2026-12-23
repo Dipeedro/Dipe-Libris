@@ -918,6 +918,173 @@ class BookStage3dRibbonGeometryTest {
     println("R2.7-B3.3 RENDERING INTEGRITY GUARDS PASSED: $checked pose x thickness combinations")
   }
 
+  @Test
+  @Config(sdk = [36], qualifiers = "xxhdpi")
+  fun reproducesHeadbandAndRibbonBugsFromUserScreenshots() {
+    val density = 3.0f
+    val coverW = 156f * density
+    val coverH = 234f * density
+    val thickness157 = calculateStageBookThicknessPx(coverW, 157, density)
+    val scratch = StageRibbonQuadScratch()
+
+    val reportPoses =
+      listOf(
+        BookStage3dPose(39f, 23f),
+        BookStage3dPose(91f, 0f),
+        BookStage3dPose(237f, 26f),
+        BookStage3dPose(262f, 26f),
+        BookStage3dPose(266f, 26f),
+        BookStage3dPose(270f, 26f),
+        BookStage3dPose(274f, 26f),
+        BookStage3dPose(278f, 26f),
+        BookStage3dPose(270f, 0f),
+        BookStage3dPose(90f, 2f),
+        BookStage3dPose(90f, -2f),
+      )
+    for (pose in reportPoses) {
+      val proj =
+        calculateBookStage3dProjection(
+          widthPx = coverW,
+          heightPx = coverH,
+          thicknessPx = thickness157,
+          pose = pose,
+          centerX = coverW * 0.85f,
+          centerY = coverH * 0.65f,
+          boardOverhangPx = BookStage3dDefaults.BOARD_OVERHANG_DP.value * density,
+          frontBoardTargetPx = BookStage3dDefaults.FRONT_BOARD_BASE_DP.value * density,
+          backBoardTargetPx = BookStage3dDefaults.BACK_BOARD_BASE_DP.value * density,
+          shadowGapPx = BookStage3dDefaults.SHADOW_GAP_DP.value * density,
+          spineRadiusPx = 8f * density,
+          foreRadiusPx = 16f * density,
+        )
+      val hbVis = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      val hbV30 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart >= 0.30f }
+      val hbV00 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart < 0.30f }
+      val topAct = proj.spineTopEndCap.isVisible && hbVis > 0
+      val extInFront = proj.frontFace.isVisible
+      val m = BookStage3dRibbonGeometry.inspectMetrics(proj, density, scratch)
+      assertEquals(
+        "exteriorDrawsAfterOuterShell must match frontFace.isVisible at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
+        extInFront,
+        m.exteriorDrawsAfterOuterShell,
+      )
+      if (!proj.frontFace.isVisible) {
+        assertFalse(
+          "Ribbon exterior must draw behind pages/headband when front cover is hidden at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
+          m.exteriorDrawsAfterOuterShell,
+        )
+      }
+      if (pose.yawDeg in 262f..270f && pose.pitchDeg > 0f) {
+        assertTrue("Headband must remain active when spine top cut is open at yaw=${pose.yawDeg}", topAct)
+        assertFalse("Front drape must stay behind spine/pages at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
+      }
+      if (pose.yawDeg in 90f..91f && pose.pitchDeg <= 2f) {
+        assertFalse("Fore-edge grazing view must not paint ribbon exterior over page face at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
+      }
+      println(
+        "REPRO 157p yaw=${pose.yawDeg} pitch=${pose.pitchDeg}: " +
+          "fnz=${"%.4f".format(proj.frontFace.normal3d.z)} fVis=${proj.frontFace.isVisible} " +
+          "topVis=${proj.pageTopCenterFace.isVisible} topFacing=${"%.4f".format(proj.pageTopCenterFace.facingRatio)} " +
+          "hbVis=$hbVis(v0=$hbV00,v30=$hbV30) topAct=$topAct " +
+          "extInFront=$extInFront " +
+          "leadSelf=${m.leadSelfIntersectionCount} extSelf=${m.extSelfIntersectionCount}"
+      )
+    }
+
+    var activePose by mutableStateOf(BookStage3dPose(270f, 26f))
+    var hostViewRef: View? = null
+    var boxBounds = Rect.Zero
+    composeTestRule.setContent {
+      hostViewRef = LocalView.current
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(
+          modifier =
+            Modifier.size(320.dp)
+              .background(PaperColorScheme.background)
+              .onGloballyPositioned { boxBounds = it.boundsInRoot() },
+        ) {
+          CinematicBook3dStage(
+            title = "Se Deus Me Chamar Não Vou",
+            author = "Mariana Salomão Carrara",
+            coverUri = null,
+            isFavorite = true,
+            pose = activePose,
+            coverWidthDp = 156.dp,
+            totalPages = 157,
+            modifier = Modifier.size(320.dp),
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+    val hostView = requireNotNull(hostViewRef)
+
+    fun cap(pose: BookStage3dPose): Bitmap {
+      composeTestRule.runOnUiThread { activePose = pose }
+      composeTestRule.mainClock.advanceTimeBy(300L)
+      composeTestRule.waitForIdle()
+      val full = hostView.drawToBitmap(Bitmap.Config.ARGB_8888)
+      val x = boxBounds.left.roundToInt().coerceIn(0, full.width - 1)
+      val y = boxBounds.top.roundToInt().coerceIn(0, full.height - 1)
+      val w = boxBounds.width.roundToInt().coerceIn(1, full.width - x)
+      val h = boxBounds.height.roundToInt().coerceIn(1, full.height - y)
+      return Bitmap.createBitmap(full, x, y, w, h).also { full.recycle() }
+    }
+
+    val dir = File("build/reports/hb_fix").apply { mkdirs() }
+    val poses =
+      listOf(
+        "111820 (39,23)" to BookStage3dPose(39f, 23f),
+        "111828 (91,0)" to BookStage3dPose(91f, 0f),
+        "90,2" to BookStage3dPose(90f, 2f),
+        "90,-2" to BookStage3dPose(90f, -2f),
+        "111757 (237,26)" to BookStage3dPose(237f, 26f),
+        "262,26" to BookStage3dPose(262f, 26f),
+        "266,26" to BookStage3dPose(266f, 26f),
+        "111743 (270,26)" to BookStage3dPose(270f, 26f),
+        "274,26" to BookStage3dPose(274f, 26f),
+        "278,26" to BookStage3dPose(278f, 26f),
+        "270,0" to BookStage3dPose(270f, 0f),
+        "270,4" to BookStage3dPose(270f, 4f),
+      )
+    val tW = 360
+    val tH = 390
+    val cols = 4
+    val rows = (poses.size + cols - 1) / cols
+    val sheet = Bitmap.createBitmap(cols * tW, rows * tH, Bitmap.Config.ARGB_8888)
+    val cv = AndroidCanvas(sheet)
+    cv.drawColor(AndroidColor.rgb(245, 241, 234))
+    val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(35, 30, 26); textSize = 18f }
+    try {
+      for (i in poses.indices) {
+        val (lbl, p) = poses[i]
+        val bmp = cap(p)
+        try {
+          val cw = (bmp.width * 0.56f).roundToInt()
+          val ch = (bmp.height * 0.56f).roundToInt()
+          val sx = ((bmp.width - cw) * 0.5f).roundToInt()
+          val sy = (bmp.height * 0.02f).roundToInt()
+          val col = i % cols
+          val row = i / cols
+          cv.drawBitmap(
+            bmp,
+            android.graphics.Rect(sx, sy, (sx + cw).coerceAtMost(bmp.width), (sy + ch).coerceAtMost(bmp.height)),
+            android.graphics.Rect(col * tW, row * tH + 26, (col + 1) * tW, (row + 1) * tH),
+            null,
+          )
+          cv.drawText(lbl, col * tW + 10f, row * tH + 19f, lp)
+        } finally {
+          bmp.recycle()
+        }
+      }
+    } finally {
+      FileOutputStream(File(dir, "hb_ribbon_repro_sheet.png")).use {
+        sheet.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+      sheet.recycle()
+    }
+  }
+
   private fun findTitleForClothIndex(targetIndex: Int): String {
     val author = "Machado de Assis"
     var i = 0
