@@ -222,11 +222,6 @@ internal class StageDrawScratch {
   var cachedSpineOnArgb: Int = 0
   var cachedSpineRuleArgb: Int = 0
 
-  var headbandWeaveBitmap: Bitmap? = null
-  var cachedHeadbandTerraArgb: Int = 0
-  var cachedHeadbandCreamArgb: Int = 0
-  val headbandHomographyMatrix = Matrix()
-
   val patinaMatrix = Matrix()
   val spinePatinaVerts = FloatArray(MAX_SPINE_GRID_CELLS * 12)
   val spinePatinaTexs = FloatArray(MAX_SPINE_GRID_CELLS * 12)
@@ -617,21 +612,8 @@ internal fun DrawScope.renderCinematicBookStage(
   }
 
   // 2. Render structural depth layers in strict back-to-front painter's order.
-  // Inner overhang undersides & spine end-cap interior surfaces (cavity bridge, headband step wall,
-  // and inner overhang cheeks) sit behind the recessed page block and draw before it.
-  // Woven headbands rest strictly atop the open page-block seam (`y <= yPageEnd` on top, `y >= yPageEnd`
-  // on bottom), so whenever a page end face is open toward the camera (`isVisible`), its headband
-  // is physically in front of the page plane and behind the nearer board rims & outer spine shell.
-  val topHeadbandActive =
-    projection.spineTopEndCap.isVisible &&
-      projection.spineTopEndCap.quads.any {
-        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
-      }
-  val botHeadbandActive =
-    projection.spineBottomEndCap.isVisible &&
-      projection.spineBottomEndCap.quads.any {
-        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
-      }
+  // Inner overhang undersides & spine end-cap interior surfaces (cavity bridge, spine trough step wall,
+  // spine inner liner, and inner overhang cheeks) sit behind the recessed page block and draw before it.
 
   // Exterior partition boundary is the rim crest (see BookStage3dRibbonGeometry): before the
   // crest the lead is occluded by the shell, from the crest on the exterior paints after it
@@ -662,32 +644,6 @@ internal fun DrawScope.renderCinematicBookStage(
     scratch = scratch,
   )
 
-  if (isFavorite && projection.pageTopCenterFace.isVisible) {
-    with(BookStage3dRibbonGeometry) {
-      renderLeadUnderHeadband(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
-  }
-
-  if (topHeadbandActive) {
-    renderEndCapWovenHeadband(
-      endCap = projection.spineTopEndCap,
-      projection = projection,
-      material = material,
-      scratch = scratch,
-    )
-  }
-  if (botHeadbandActive) {
-    renderEndCapWovenHeadband(
-      endCap = projection.spineBottomEndCap,
-      projection = projection,
-      material = material,
-      scratch = scratch,
-    )
-  }
   if (isFavorite && projection.pageTopCenterFace.isVisible) {
     with(BookStage3dRibbonGeometry) {
       renderLeadOverPages(
@@ -2120,353 +2076,13 @@ private fun DrawScope.renderSpineBoardCornerRims(
   }
 }
 
-private fun ensureWovenHeadbandBitmap(
-  terraColor: Color,
-  creamColor: Color,
-  scratch: StageDrawScratch,
-): Bitmap {
-  val terraArgb = terraColor.toArgb()
-  val creamArgb = creamColor.toArgb()
-  val existing = scratch.headbandWeaveBitmap
-  if (existing != null &&
-    !existing.isRecycled &&
-    scratch.cachedHeadbandTerraArgb == terraArgb &&
-    scratch.cachedHeadbandCreamArgb == creamArgb
-  ) {
-    return existing
-  }
-
-  val w = 256
-  val h = 32
-  val bmp =
-    if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
-      existing
-    } else {
-      existing?.recycle()
-      Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    }
-
-  val pixels = IntArray(w * h)
-  // 18 woven stripe cycles (36 alternating terracotta/off-white threads) with smooth cosine feathering
-  // so edges stay natural and free of staircase aliasing across zooms & oblique angles. Finer
-  // cycles keep the headband reading as woven cloth instead of checker teeth at macro zoom.
-  val cycleCount = 18f
-  for (y in 0 until h) {
-    val v = (y + 0.5f) / h.toFloat()
-    // Subtle cylindrical cord shading across v (outer throat -> crest -> inner foot)
-    val cordProfile = sin(v * PI).toFloat().coerceIn(0f, 1f)
-    val cordShade = 0.80f + 0.24f * cordProfile
-    for (x in 0 until w) {
-      val u = (x + 0.5f) / w.toFloat()
-      val phase = (u * cycleCount) % 1f
-      // Smooth woven thread blend between terracotta [0..0.5) and off-white [0.5..1.0)
-      val edgeSoft = 0.20f
-      val creamWeight =
-        when {
-          phase < edgeSoft -> {
-            val t = (phase + edgeSoft) / (2f * edgeSoft)
-            1f - t * t * (3f - 2f * t)
-          }
-          phase < 0.5f - edgeSoft -> 0f
-          phase < 0.5f + edgeSoft -> {
-            val t = (phase - (0.5f - edgeSoft)) / (2f * edgeSoft)
-            t * t * (3f - 2f * t)
-          }
-          phase < 1f - edgeSoft -> 1f
-          else -> {
-            val t = (phase - (1f - edgeSoft)) / (2f * edgeSoft)
-            1f - t * t * (3f - 2f * t)
-          }
-        }
-      // Fine braided diagonal thread micro-texture inside each stripe
-      val twill = 0.94f + 0.06f * cos(((u * cycleCount * 2f + v * 1.35f) * 2.0 * PI)).toFloat()
-      val baseCol = lerp(terraColor, creamColor, creamWeight)
-      val lightMul = (cordShade * twill).coerceIn(0.68f, 1.06f)
-      val lit =
-        if (lightMul >= 1f) {
-          lerp(baseCol, Color(0xFFFFFAF0), (lightMul - 1f) * 1.8f)
-        } else {
-          lerp(Color(0xFF201812), baseCol, lightMul)
-        }
-      pixels[y * w + x] = lit.toArgb()
-    }
-  }
-  bmp.setPixels(pixels, 0, w, 0, 0, w, h)
-  scratch.headbandWeaveBitmap = bmp
-  scratch.cachedHeadbandTerraArgb = terraArgb
-  scratch.cachedHeadbandCreamArgb = creamArgb
-  return bmp
-}
-
-private fun computePageEndHorizonY(
-  isTop: Boolean,
-  projection: BookStage3dProjection,
-): Float? {
-  var boundY = if (isTop) Float.POSITIVE_INFINITY else Float.NEGATIVE_INFINITY
-  var found = false
-  fun considerQuad(q: BookStageQuad2D) {
-    found = true
-    if (isTop) {
-      val m = minOf(q.topLeft.y, q.topRight.y, q.bottomLeft.y, q.bottomRight.y)
-      if (m < boundY) boundY = m
-    } else {
-      val m = maxOf(q.topLeft.y, q.topRight.y, q.bottomLeft.y, q.bottomRight.y)
-      if (m > boundY) boundY = m
-    }
-  }
-  if (projection.pageForeCenterFace.isVisible) {
-    considerQuad(projection.pageForeCenterFace.quad)
-  }
-  val foreCorners = if (isTop) projection.pageTopForeCornerQuads else projection.pageBottomForeCornerQuads
-  for (i in foreCorners.indices) {
-    val c = foreCorners[i]
-    if (c.isVisible) considerQuad(c.quad)
-  }
-  val spineCorners = if (isTop) projection.pageTopSpineCornerQuads else projection.pageBottomSpineCornerQuads
-  for (i in spineCorners.indices) {
-    val c = spineCorners[i]
-    if (c.isVisible) considerQuad(c.quad)
-  }
-  if (!found) {
-    val endFace = if (isTop) projection.pageTopCenterFace else projection.pageBottomCenterFace
-    considerQuad(endFace.quad)
-  }
-  return if (found) boundY else null
-}
-
-private fun DrawScope.renderEndCapWovenHeadband(
-  endCap: BookStageSpineEndCap,
-  projection: BookStage3dProjection,
-  material: BookStageMaterialPalette,
-  scratch: StageDrawScratch,
-) {
-  if (!endCap.isVisible) return
-  val endFaceVisible =
-    if (endCap.isTop) projection.pageTopCenterFace.isVisible
-    else projection.pageBottomCenterFace.isVisible
-  val horizonY = if (endFaceVisible) null else computePageEndHorizonY(endCap.isTop, projection)
-
-  val list = scratch.endCapScratchList
-  list.clear()
-  for (q in endCap.quads) {
-    if (!q.isVisible || q.partKind != BookStageSpineEndCapPartKind.WOVEN_HEADBAND) continue
-    if (horizonY != null) {
-      // When the flat page end face is tilted away (e.g., pitch <= 0°), only keep headband quads
-      // whose geometry genuinely extends beyond the opaque page-block horizon (never through pages).
-      val quadBeyondHorizon =
-        if (endCap.isTop) {
-          minOf(q.quad.topLeft.y, q.quad.topRight.y, q.quad.bottomLeft.y, q.quad.bottomRight.y) < horizonY - 0.15f
-        } else {
-          maxOf(q.quad.topLeft.y, q.quad.topRight.y, q.quad.bottomLeft.y, q.quad.bottomRight.y) > horizonY + 0.15f
-        }
-      if (!quadBeyondHorizon) continue
-    }
-    list.add(q)
-  }
-  if (list.isEmpty()) return
-
-  val count = prepareEndCapBoundaryPathAndFlags(quads = list, scratch = scratch)
-  if (count == 0) return
-
-  val order = scratch.capQuadOrder
-  for (i in 0 until count) order[i] = i
-  for (i in 1 until count) {
-    val keyIdx = order[i]
-    val keyZ = list[keyIdx].depthZ
-    var j = i - 1
-    while (j >= 0 && list[order[j]].depthZ < keyZ) {
-      order[j + 1] = order[j]
-      j--
-    }
-    order[j + 1] = keyIdx
-  }
-
-  val weaveBmp =
-    ensureWovenHeadbandBitmap(
-      terraColor = material.headbandTerracottaColor,
-      creamColor = material.headbandOffWhiteColor,
-      scratch = scratch,
-    )
-  val bmpW = weaveBmp.width.toFloat()
-  val bmpH = weaveBmp.height.toFloat()
-
-  val wovenUndercoat =
-    BookStage3dLighting.shadeSurfaceColor(
-      baseColor = lerp(material.headbandTerracottaColor, material.headbandOffWhiteColor, 0.45f),
-      normal3d = list[order[count / 2]].normal3d,
-      specularColor = material.satinSpecularColor,
-      lightStrength = 0.08f,
-      shadowStrength = 0.40f,
-      ambientDepthBias = 0.10f,
-    )
-
-  drawIntoCanvas { canvas ->
-    val native = canvas.nativeCanvas
-    native.save()
-    if (horizonY != null) {
-      // Clip strictly to the exposed side of the page-block horizon so zero headband pixels bleed
-      // through the opaque front/side pages at pitch = 0° or grazing negative tilt.
-      if (endCap.isTop) {
-        native.clipRect(-1e6f, -1e6f, 1e6f, horizonY)
-      } else {
-        native.clipRect(-1e6f, horizonY, 1e6f, 1e6f)
-      }
-    }
-    // Use the unified contour clip only when the flat page end is open; after per-quad horizon
-    // culling in grazing views, individual clipped cells prevent broken contour loops from hiding strips.
-    val useContourClip = endFaceVisible
-    if (useContourClip) {
-      native.clipPath(scratch.endCapContourPath)
-      configureGrooveOverlaySolidPaint(scratch.fillPaint, wovenUndercoat.toArgb())
-      scratch.fillPaint.isAntiAlias = true
-      native.drawPath(scratch.endCapContourPath, scratch.fillPaint)
-      scratch.fillPaint.isAntiAlias = false
-    } else {
-      scratch.fillPaint.isAntiAlias = true
-    }
-    for (oIdx in 0 until count) {
-      val origIdx = order[oIdx]
-      val qItem = list[origIdx]
-      val q = qItem.quad
-      val base = origIdx * 4
-
-      var p0x = q.topLeft.x
-      var p0y = q.topLeft.y
-      var p1x = q.topRight.x
-      var p1y = q.topRight.y
-      var p2x = q.bottomRight.x
-      var p2y = q.bottomRight.y
-      var p3x = q.bottomLeft.x
-      var p3y = q.bottomLeft.y
-      if (scratch.capEdgeCancelled[base]) {
-        val dx = p1x - p0x
-        val dy = p1y - p0y
-        val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
-        val ox = (dy / len) * 0.22f
-        val oy = (-dx / len) * 0.22f
-        p0x += ox
-        p0y += oy
-        p1x += ox
-        p1y += oy
-      }
-      if (scratch.capEdgeCancelled[base + 1]) {
-        val dx = p2x - p1x
-        val dy = p2y - p1y
-        val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
-        val ox = (dy / len) * 0.22f
-        val oy = (-dx / len) * 0.22f
-        p1x += ox
-        p1y += oy
-        p2x += ox
-        p2y += oy
-      }
-      if (scratch.capEdgeCancelled[base + 2]) {
-        val dx = p3x - p2x
-        val dy = p3y - p2y
-        val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
-        val ox = (dy / len) * 0.22f
-        val oy = (-dx / len) * 0.22f
-        p2x += ox
-        p2y += oy
-        p3x += ox
-        p3y += oy
-      }
-      if (scratch.capEdgeCancelled[base + 3]) {
-        val dx = p0x - p3x
-        val dy = p0y - p3y
-        val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
-        val ox = (dy / len) * 0.22f
-        val oy = (-dx / len) * 0.22f
-        p3x += ox
-        p3y += oy
-        p0x += ox
-        p0y += oy
-      }
-
-      scratch.endCapCellPath.reset()
-      scratch.endCapCellPath.moveTo(p0x, p0y)
-      scratch.endCapCellPath.lineTo(p1x, p1y)
-      scratch.endCapCellPath.lineTo(p2x, p2y)
-      scratch.endCapCellPath.lineTo(p3x, p3y)
-      scratch.endCapCellPath.close()
-
-      // Map exact continuous UV coordinates of this D-profile cord strip to the filtered textile bitmap.
-      val uSpan = (qItem.uEnd - qItem.uStart).coerceAtLeast(1e-4f)
-      val vSpan = (qItem.vEnd - qItem.vStart).coerceAtLeast(1e-4f)
-      val srcLeft = (qItem.uStart * bmpW).roundToInt().coerceIn(0, weaveBmp.width - 1)
-      val srcRight = (qItem.uEnd * bmpW).roundToInt().coerceIn(srcLeft + 1, weaveBmp.width)
-      val srcTop = (qItem.vStart * bmpH).roundToInt().coerceIn(0, weaveBmp.height - 1)
-      val srcBot = (qItem.vEnd * bmpH).roundToInt().coerceIn(srcTop + 1, weaveBmp.height)
-      val mapped =
-        computeStageFaceHomography(
-          sourceWidth = uSpan * bmpW,
-          sourceHeight = vSpan * bmpH,
-          quad = q,
-          outMatrix = scratch.headbandHomographyMatrix,
-          srcScratch = scratch.srcPoints,
-          dstScratch = scratch.dstPoints,
-          matrixValuesScratch = scratch.matrixValues,
-          minAreaPx2 = 0.04f,
-          minSourceDimPx = 0.05f,
-        )
-      if (mapped) {
-        scratch.srcCropRect.set(srcLeft, srcTop, srcRight, srcBot)
-        scratch.dstDrawRect.set(0f, 0f, uSpan * bmpW, vSpan * bmpH)
-        native.save()
-        native.clipPath(scratch.endCapCellPath)
-        native.concat(scratch.headbandHomographyMatrix)
-        scratch.bitmapPaint.alpha = 255
-        native.drawBitmap(weaveBmp, scratch.srcCropRect, scratch.dstDrawRect, scratch.bitmapPaint)
-        native.restore()
-      } else {
-        val midShade =
-          BookStage3dLighting.shadeSurfaceColor(
-            baseColor = lerp(material.headbandTerracottaColor, material.headbandOffWhiteColor, if ((qItem.stripeIndex and 1) == 0) 0.15f else 0.85f),
-            normal3d = qItem.normal3d,
-            specularColor = material.satinSpecularColor,
-            lightStrength = 0.12f,
-            shadowStrength = 0.28f,
-            ambientDepthBias = 0.04f,
-          )
-        configureGrooveOverlaySolidPaint(scratch.fillPaint, midShade.toArgb())
-        native.drawPath(scratch.endCapCellPath, scratch.fillPaint)
-      }
-
-      // Apply coherent directional 3D lighting tint over the mapped textile weave
-      val shadeMix =
-        BookStage3dLighting.signedSurfaceShadingMix(
-          normal3d = qItem.normal3d,
-          lightStrength = 0.10f,
-          shadowStrength = 0.28f,
-          ambientDepthBias = 0.05f,
-        )
-      if (shadeMix < -0.005f) {
-        configureGrooveOverlaySolidPaint(
-          scratch.fillPaint,
-          Color(0xFF1A140F).copy(alpha = (-shadeMix).coerceIn(0f, 0.32f)).toArgb(),
-        )
-        native.drawPath(scratch.endCapCellPath, scratch.fillPaint)
-      } else if (shadeMix > 0.005f) {
-        configureGrooveOverlaySolidPaint(
-          scratch.fillPaint,
-          material.satinSpecularColor.copy(alpha = (shadeMix * 0.55f).coerceIn(0f, 0.06f)).toArgb(),
-        )
-        native.drawPath(scratch.endCapCellPath, scratch.fillPaint)
-      }
-    }
-    resetGrooveOverlayPaintDefaults(scratch.fillPaint)
-
-    native.restore()
-  }
-}
-
 private fun DrawScope.renderEndCapInteriorClosures(
   projection: BookStage3dProjection,
   material: BookStageMaterialPalette,
   scratch: StageDrawScratch,
 ) {
   val cavityBaseColor = lerp(material.spineShadowColor, material.overhangLipShadeColor, 0.35f)
-  val headbandBaseColor = lerp(material.overhangLipShadeColor, material.spineShadowColor, 0.48f)
+  val troughStepBaseColor = lerp(material.overhangLipShadeColor, material.spineShadowColor, 0.48f)
 
   fun renderCapInterior(endCap: BookStageSpineEndCap) {
     if (!endCap.isVisible) return
@@ -2501,15 +2117,15 @@ private fun DrawScope.renderEndCapInteriorClosures(
     }
 
     // 2. Recessed hollow spine trough step wall between outer board rim and page spine
-    val headbandQuads = collectKind(BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL)
-    if (headbandQuads.isNotEmpty()) {
+    val troughStepQuads = collectKind(BookStageSpineEndCapPartKind.SPINE_TROUGH_STEP_WALL)
+    if (troughStepQuads.isNotEmpty()) {
       drawUnifiedEndCapQuads(
-        quads = headbandQuads,
+        quads = troughStepQuads,
         scratch = scratch,
         isUniformPlanarColor = true,
       ) { q ->
         BookStage3dLighting.shadeSurfaceColor(
-          baseColor = headbandBaseColor,
+          baseColor = troughStepBaseColor,
           normal3d = q.normal3d,
           specularColor = material.satinSpecularColor,
           lightStrength = 0.06f,
@@ -2519,7 +2135,7 @@ private fun DrawScope.renderEndCapInteriorClosures(
       }
     }
 
-    // 2b. Curved internal rear liner behind headband/tailband connecting posterior shoulder to spine inner rim
+    // 2b. Curved internal rear liner connecting spine inner rim directly down to page-block spine edge
     val linerQuads = collectKind(BookStageSpineEndCapPartKind.SPINE_INNER_LINER)
     if (linerQuads.isNotEmpty()) {
       drawUnifiedEndCapQuads(

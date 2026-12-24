@@ -267,71 +267,21 @@ fun CinematicBook3dStage(
     }
   }
 
-  val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
-  val headbandAnchorPalette =
-    remember(baseTypographicAnalysis, baseCoverPaletteEntry, themeTone, enableAdaptiveHeadband, hueShiftActive) {
-      if (hueShiftActive) {
-        BookStage3dHeadbandPalette.resolve(
-          groundColor = baseTypographicAnalysis.groundColor,
-          groundConfidence = baseTypographicAnalysis.groundConfidence,
-          themeTone = themeTone,
-          enableAdaptive = enableAdaptiveHeadband,
-        )
-      } else {
-        null
-      }
-    }
   val materialPalette =
     remember(
       resolvedAnalysis,
       coverPaletteEntry,
       themeTone,
       loadedDrawable,
-      enableAdaptiveHeadband,
-      headbandAnchorPalette,
     ) {
-      val resolved =
-        resolveBookStageMaterialPalette(
-          analysis = resolvedAnalysis,
-          coverPaletteEntry = coverPaletteEntry,
-          themeTone = themeTone,
-          hasPhotoFrontCover = loadedDrawable != null,
-          enableAdaptiveHeadband = enableAdaptiveHeadband,
-        )
-      if (headbandAnchorPalette != null) {
-        // Keep headband pinned to the book's original stored cover palette while previewing cloth hue.
-        resolved.copy(
-          headbandTerracottaColor = headbandAnchorPalette.accentColor,
-          headbandOffWhiteColor = headbandAnchorPalette.companionColor,
-        )
-      } else {
-        resolved
-      }
+      resolveBookStageMaterialPalette(
+        analysis = resolvedAnalysis,
+        coverPaletteEntry = coverPaletteEntry,
+        themeTone = themeTone,
+        hasPhotoFrontCover = loadedDrawable != null,
+      )
     }
-  val animatedHeadbandAccent by animateColorAsState(
-    targetValue = materialPalette.headbandTerracottaColor,
-    animationSpec = tween(durationMillis = 220),
-    label = "headband_accent",
-  )
-  val animatedHeadbandCompanion by animateColorAsState(
-    targetValue = materialPalette.headbandOffWhiteColor,
-    animationSpec = tween(durationMillis = 220),
-    label = "headband_companion",
-  )
-  val renderMaterialPalette =
-    remember(materialPalette, animatedHeadbandAccent, animatedHeadbandCompanion) {
-      if (
-        animatedHeadbandAccent == materialPalette.headbandTerracottaColor &&
-          animatedHeadbandCompanion == materialPalette.headbandOffWhiteColor
-      ) {
-        materialPalette
-      } else {
-        materialPalette.copy(
-          headbandTerracottaColor = animatedHeadbandAccent,
-          headbandOffWhiteColor = animatedHeadbandCompanion,
-        )
-      }
-    }
+  val renderMaterialPalette = materialPalette
 
   val isTypographicSurface = showTypographicFront && loadedDrawable == null && !isPhotoLoading
   val ribbonResolution =

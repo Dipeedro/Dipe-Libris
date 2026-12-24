@@ -88,8 +88,8 @@ class BookStage3dRibbonPaletteTest {
             groundConfidence = 0.88f,
             themeTone = theme,
           )
-        val headbandRes =
-          BookStage3dHeadbandPalette.resolve(
+        val complementHueDeg =
+          BookStage3dColorMath.resolveComplementaryHueAnchor(
             groundColor = cloth,
             groundConfidence = 0.88f,
             themeTone = theme,
@@ -98,8 +98,7 @@ class BookStage3dRibbonPaletteTest {
           "  [$theme] $label ${cloth.hex()} -> ribbon=${ribbonRes.ribbonColor.hex()} " +
             "(L=${"%.3f".format(ribbonRes.targetOklch.l)}, C=${"%.3f".format(ribbonRes.targetOklch.c)}, " +
             "H=${"%.1f".format(ribbonRes.targetOklch.hDeg)}°, CR=${"%.2f".format(ribbonRes.contrastRatio)}:1, " +
-            "fallback=${ribbonRes.usedFullFallback}) | headband=${headbandRes.accentColor.hex()} " +
-            "(H=${"%.1f".format(headbandRes.targetOklch.hDeg)}°)"
+            "fallback=${ribbonRes.usedFullFallback}) | complementH=${"%.1f".format(complementHueDeg)}°"
         )
 
         if (isNeutral) {
@@ -119,19 +118,50 @@ class BookStage3dRibbonPaletteTest {
             "Ribbon contrast against cloth must be legible for $label/$theme (${ribbonRes.contrastRatio})",
             ribbonRes.contrastRatio >= 2.0f,
           )
-          assertNotEquals(
-            "Ribbon must not simply copy the headband color for $label/$theme",
-            headbandRes.accentColor,
-            ribbonRes.ribbonColor,
-          )
-          val hbDist = BookStage3dHeadbandPalette.hueDistanceDeg(ribbonRes.targetOklch.hDeg, headbandRes.targetOklch.hDeg)
+          val compDist = BookStage3dColorMath.hueDistanceDeg(ribbonRes.targetOklch.hDeg, complementHueDeg)
           assertTrue(
-            "Ribbon hue should differentiate from headband hue for $label/$theme (dist=$hbDist)",
-            hbDist >= 10f,
+            "Ribbon hue should differentiate from complementary anchor hue for $label/$theme (dist=$compDist)",
+            compDist >= 10f,
           )
         }
       }
     }
+  }
+
+  @Test
+  fun oklchRoundTripAndGamutMappingPreserveLightnessAndHue() {
+    val samples = listOf(
+      Color(0xFF1E4D7A),
+      Color(0xFFA63A2E),
+      Color(0xFF2D6A4F),
+      Color(0xFFD8B23C),
+      Color(0xFF5C3D7A),
+      Color(0xFFEDE6D6),
+      Color(0xFF1E1B18),
+      Color(0xFF2A9D8F),
+    )
+    for (orig in samples) {
+      val oklch = BookStage3dColorMath.srgbToOklch(orig)
+      val back = BookStage3dColorMath.oklchToSrgb(oklch)
+      assertTrue("Red round-trip mismatch for $orig -> $back", abs(orig.red - back.red) < 0.015f)
+      assertTrue("Green round-trip mismatch for $orig -> $back", abs(orig.green - back.green) < 0.015f)
+      assertTrue("Blue round-trip mismatch for $orig -> $back", abs(orig.blue - back.blue) < 0.015f)
+    }
+
+    val extreme = OklchColor(l = 0.50f, c = 0.35f, hDeg = 215f)
+    val mapped = BookStage3dColorMath.oklchToSrgb(extreme)
+    val mappedOklch = BookStage3dColorMath.srgbToOklch(mapped)
+    assertTrue("Mapped sRGB channels must stay in [0,1]", mapped.red in 0f..1f && mapped.green in 0f..1f && mapped.blue in 0f..1f)
+    assertTrue("Lightness preserved (${mappedOklch.l})", abs(mappedOklch.l - extreme.l) < 0.025f)
+    assertTrue("Hue preserved (${mappedOklch.hDeg})", BookStage3dColorMath.hueDistanceDeg(mappedOklch.hDeg, extreme.hDeg) < 6f)
+
+    // Softened complement hue checks preserved identically after helper extraction
+    val purpleComp = BookStage3dColorMath.softenComplementaryHue(305f)
+    assertTrue("Purple complement should steer smoothly toward olive/sage ($purpleComp)", purpleComp in 94f..146f)
+    val redComp = BookStage3dColorMath.softenComplementaryHue(28f)
+    assertTrue("Red complement should shift toward slate petrol ($redComp)", redComp in 212f..238f)
+    val greenComp = BookStage3dColorMath.softenComplementaryHue(155f)
+    assertTrue("Green complement should shift toward dusty burgundy/oxblood ($greenComp)", greenComp >= 352f || greenComp <= 25f)
   }
 
   @Test
@@ -382,17 +412,11 @@ class BookStage3dRibbonPaletteTest {
               } else {
                 BookStage3dRibbonPalette.resolve(clothColor, 0.88f, tone).ribbonColor
               }
-            val hbColor =
-              BookStage3dHeadbandPalette.resolve(clothColor, 0.88f, tone).accentColor
-
-            // Header label + two micro swatches: left=ribbon, right=headband
+            // Header label + micro swatch: ribbon
             canvas.drawText("$theme · $label", x0 + 6f, y0 + 15f, labelPaint)
             swatchPaint.color = ribbonColor.toArgb()
-            canvas.drawRect(x0 + tileW - 38f, y0 + 4f, x0 + tileW - 22f, y0 + 18f, swatchPaint)
-            canvas.drawRect(x0 + tileW - 38f, y0 + 4f, x0 + tileW - 22f, y0 + 18f, borderPaint)
-            swatchPaint.color = hbColor.toArgb()
-            canvas.drawRect(x0 + tileW - 19f, y0 + 4f, x0 + tileW - 5f, y0 + 18f, swatchPaint)
-            canvas.drawRect(x0 + tileW - 19f, y0 + 4f, x0 + tileW - 5f, y0 + 18f, borderPaint)
+            canvas.drawRect(x0 + tileW - 22f, y0 + 4f, x0 + tileW - 6f, y0 + 18f, swatchPaint)
+            canvas.drawRect(x0 + tileW - 22f, y0 + 4f, x0 + tileW - 6f, y0 + 18f, borderPaint)
           } finally {
             bmp.recycle()
           }

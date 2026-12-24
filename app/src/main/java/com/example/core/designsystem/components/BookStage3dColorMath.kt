@@ -2,7 +2,6 @@ package com.example.core.designsystem.components
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -29,128 +28,36 @@ internal data class OklchColor(
 )
 
 /**
- * Output of adaptive headband/tailband color resolution for caching and deterministic testing.
+ * Shared pure OKLCH/Oklab color conversion and editorial hue utilities used by the 3D ribbon
+ * bookmark palette resolver.
  */
-@Immutable
-internal data class HeadbandPaletteResolution(
-  val accentColor: Color,
-  val companionColor: Color,
-  val adaptiveWeight: Float,
-  val usedFullFallback: Boolean,
-  val groundOklch: OklchColor,
-  val targetOklch: OklchColor,
-)
+internal object BookStage3dColorMath {
 
-/**
- * Pure, testable OKLCH conversion and editorial complementary headband palette resolver.
- *
- * Converts the estimated cover [groundColor] into a restrained, bookcloth-harmonized complementary
- * accent hue while smoothly blending with each theme's classic terracotta/cream fallback whenever
- * [groundConfidence] is low/intermediate or the cover ground is achromatic/neutral.
- */
-internal object BookStage3dHeadbandPalette {
-
-  // Classic Libris fallback threads preserved identically for ambiguous, neutral, or loading states.
-  fun fallbackThreads(themeTone: BookStageThemeTone): Pair<Color, Color> =
+  private fun fallbackComplementAnchor(themeTone: BookStageThemeTone): Color =
     when (themeTone) {
-      BookStageThemeTone.PAPER -> Color(0xFFA9533E) to Color(0xFFEDE4D4)
-      BookStageThemeTone.SEPIA -> Color(0xFF9F4D37) to Color(0xFFE4D5BA)
-      BookStageThemeTone.INK -> Color(0xFF944836) to Color(0xFFD0C5B2)
+      BookStageThemeTone.PAPER -> Color(0xFFA9533E)
+      BookStageThemeTone.SEPIA -> Color(0xFF9F4D37)
+      BookStageThemeTone.INK -> Color(0xFF944836)
     }
 
-  private fun themeLightnessRange(themeTone: BookStageThemeTone): ClosedFloatingPointRange<Float> =
-    when (themeTone) {
-      BookStageThemeTone.PAPER -> 0.40f..0.52f
-      BookStageThemeTone.SEPIA -> 0.38f..0.49f
-      BookStageThemeTone.INK -> 0.44f..0.56f
-    }
-
-  fun resolve(
+  /**
+   * Resolves the softened complementary hue anchor for a cover ground color, falling back to the
+   * theme's classic editorial warm anchor when confidence or chroma is too low.
+   */
+  internal fun resolveComplementaryHueAnchor(
     groundColor: Color,
     groundConfidence: Float,
     themeTone: BookStageThemeTone,
-    enableAdaptive: Boolean = true,
-  ): HeadbandPaletteResolution {
-    val (fallbackAccent, fallbackCream) = fallbackThreads(themeTone)
+  ): Float {
     val groundOklch = srgbToOklch(groundColor)
-
-    if (!enableAdaptive) {
-      return HeadbandPaletteResolution(
-        accentColor = fallbackAccent,
-        companionColor = fallbackCream,
-        adaptiveWeight = 0f,
-        usedFullFallback = true,
-        groundOklch = groundOklch,
-        targetOklch = srgbToOklch(fallbackAccent),
-      )
-    }
-
     val safeConfidence = groundConfidence.coerceIn(0f, 1f)
-    // Smooth neutral gate: achromatic white/cream/gray/black covers stay on editorial fallback.
     val chromaPresence = smoothstep01(0.025f, 0.060f, groundOklch.c)
     val confidenceWeight = smoothstep01(0.32f, 0.78f, safeConfidence)
     val adaptiveWeight = (confidenceWeight * chromaPresence).coerceIn(0f, 1f)
-
     if (adaptiveWeight <= 0.001f) {
-      return HeadbandPaletteResolution(
-        accentColor = fallbackAccent,
-        companionColor = fallbackCream,
-        adaptiveWeight = 0f,
-        usedFullFallback = true,
-        groundOklch = groundOklch,
-        targetOklch = srgbToOklch(fallbackAccent),
-      )
+      return srgbToOklch(fallbackComplementAnchor(themeTone)).hDeg
     }
-
-    val compHue = softenComplementaryHue(groundOklch.hDeg)
-    val lRange = themeLightnessRange(themeTone)
-    // Subtle counter-balance: darker covers lift accent slightly, bright covers ground it softly.
-    val baseL = (lRange.start + lRange.endInclusive) * 0.5f
-    val lShift = ((0.55f - groundOklch.l) * 0.14f).coerceIn(-0.045f, 0.045f)
-    val targetL = (baseL + lShift).coerceIn(lRange.start, lRange.endInclusive)
-
-    // Controlled editorial chroma in [0.06, 0.13] with hue-sensitive textile restraint.
-    val hueChromaCap = editorialChromaCapForHue(compHue)
-    val groundScale = ((groundOklch.c - 0.03f) / 0.16f).coerceIn(0f, 1f)
-    val rawC = 0.064f + groundScale * 0.056f
-    val themeChromaScale =
-      when (themeTone) {
-        BookStageThemeTone.PAPER -> 1.00f
-        BookStageThemeTone.SEPIA -> 0.90f
-        BookStageThemeTone.INK -> 0.94f
-      }
-    val targetC = (rawC * themeChromaScale).coerceIn(0.06f, min(0.13f, hueChromaCap))
-    val targetOklch = OklchColor(l = targetL, c = targetC, hDeg = compHue)
-    val pureComplement = oklchToSrgb(targetOklch)
-
-    // Gently warm SEPIA accents toward aged cloth for cohesive theme harmony without muddying hue.
-    val themeHarmonized =
-      when (themeTone) {
-        BookStageThemeTone.PAPER -> pureComplement
-        BookStageThemeTone.SEPIA -> lerp(pureComplement, Color(0xFF7E5F41), 0.10f)
-        BookStageThemeTone.INK -> lerp(pureComplement, Color(0xFFD6CEC0), 0.06f)
-      }
-
-    // Blend smoothly between theme fallback and harmonized complement in Oklab space (no gray dips).
-    val blendedAccent =
-      if (adaptiveWeight >= 0.999f) {
-        themeHarmonized
-      } else {
-        lerpOklab(fallbackAccent, themeHarmonized, adaptiveWeight)
-      }
-
-    // Whisper-tinted companion warp thread so cream stripes look woven with the same dyed linen family.
-    val companionTarget = lerp(fallbackCream, blendedAccent, 0.10f)
-    val companion = lerp(fallbackCream, companionTarget, adaptiveWeight)
-
-    return HeadbandPaletteResolution(
-      accentColor = blendedAccent,
-      companionColor = companion,
-      adaptiveWeight = adaptiveWeight,
-      usedFullFallback = false,
-      groundOklch = groundOklch,
-      targetOklch = targetOklch,
-    )
+    return softenComplementaryHue(groundOklch.hDeg)
   }
 
   /**
@@ -179,16 +86,6 @@ internal object BookStage3dHeadbandPalette {
         normalizeHue(rawComp + shift)
       }
       else -> rawComp
-    }
-  }
-
-  private fun editorialChromaCapForHue(hueDeg: Float): Float {
-    val h = normalizeHue(hueDeg)
-    return when {
-      h in 85f..145f -> 0.095f // olive / ochre / moss stays rich & muted
-      h in 185f..235f -> 0.082f // slate teal / petrol stays velvety and well inside sRGB gamut
-      h in 315f..358f || h in 0f..18f -> 0.102f // oxblood / dusty wine stays classic
-      else -> 0.125f
     }
   }
 

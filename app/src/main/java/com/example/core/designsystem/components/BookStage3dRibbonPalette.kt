@@ -24,9 +24,8 @@ internal data class RibbonPaletteResolution(
 /**
  * Pure, testable OKLCH editorial palette resolver for the typographic cover's silk ribbon bookmark.
  *
- * Reuses [BookStage3dHeadbandPalette]'s Oklab/OKLCH conversion utilities while resolving an
- * independent split-complementary silk hue so the ribbon belongs to the same chromatic family as
- * the woven headband without duplicating its exact color.
+ * Reuses [BookStage3dColorMath]'s Oklab/OKLCH conversion utilities while resolving an
+ * independent split-complementary silk hue harmonized with the book cover palette.
  */
 internal object BookStage3dRibbonPalette {
 
@@ -69,7 +68,7 @@ internal object BookStage3dRibbonPalette {
     enableAdaptive: Boolean = true,
   ): RibbonPaletteResolution {
     val fallback = fallbackRibbon(themeTone)
-    val refOklch = BookStage3dHeadbandPalette.srgbToOklch(referenceColor)
+    val refOklch = BookStage3dColorMath.srgbToOklch(referenceColor)
 
     if (!enableAdaptive) {
       return RibbonPaletteResolution(
@@ -77,7 +76,7 @@ internal object BookStage3dRibbonPalette {
         adaptiveWeight = 0f,
         usedFullFallback = true,
         referenceOklch = refOklch,
-        targetOklch = BookStage3dHeadbandPalette.srgbToOklch(fallback),
+        targetOklch = BookStage3dColorMath.srgbToOklch(fallback),
         contrastRatio = wcagContrastRatio(fallback, referenceColor),
       )
     }
@@ -99,18 +98,18 @@ internal object BookStage3dRibbonPalette {
         adaptiveWeight = 0f,
         usedFullFallback = true,
         referenceOklch = refOklch,
-        targetOklch = BookStage3dHeadbandPalette.srgbToOklch(fallback),
+        targetOklch = BookStage3dColorMath.srgbToOklch(fallback),
         contrastRatio = wcagContrastRatio(fallback, referenceColor),
       )
     }
 
-    val headbandHue =
-      BookStage3dHeadbandPalette.resolve(
+    val complementHue =
+      BookStage3dColorMath.resolveComplementaryHueAnchor(
         groundColor = referenceColor,
         groundConfidence = safeConfidence,
         themeTone = themeTone,
-      ).targetOklch.hDeg
-    val silkHue = deriveSilkRibbonHue(referenceHueDeg = refOklch.hDeg, headbandHueDeg = headbandHue)
+      )
+    val silkHue = deriveSilkRibbonHue(referenceHueDeg = refOklch.hDeg, complementHueDeg = complementHue)
     val targetL = resolveTargetLightness(refOklch.l, themeTone)
 
     val hueChromaCap = editorialChromaCapForSilkHue(silkHue)
@@ -124,14 +123,14 @@ internal object BookStage3dRibbonPalette {
       }
     val targetC = (rawC * themeChromaScale).coerceIn(MIN_RIBBON_CHROMA, min(MAX_RIBBON_CHROMA, hueChromaCap))
     val targetOklch = OklchColor(l = targetL, c = targetC, hDeg = silkHue)
-    val pureSilk = BookStage3dHeadbandPalette.oklchToSrgb(targetOklch)
+    val pureSilk = BookStage3dColorMath.oklchToSrgb(targetOklch)
 
     val themeHarmonized = harmonizeForTheme(pureSilk, themeTone)
     val blended =
       if (adaptiveWeight >= 0.999f) {
         themeHarmonized
       } else {
-        BookStage3dHeadbandPalette.lerpOklab(fallback, themeHarmonized, adaptiveWeight)
+        BookStage3dColorMath.lerpOklab(fallback, themeHarmonized, adaptiveWeight)
       }
 
     val ensured =
@@ -143,7 +142,7 @@ internal object BookStage3dRibbonPalette {
         chroma = targetC,
         themeTone = themeTone,
       )
-    val finalOklch = BookStage3dHeadbandPalette.srgbToOklch(ensured)
+    val finalOklch = BookStage3dColorMath.srgbToOklch(ensured)
 
     return RibbonPaletteResolution(
       ribbonColor = ensured,
@@ -156,21 +155,21 @@ internal object BookStage3dRibbonPalette {
   }
 
   /**
-   * Derives a split-complementary silk hue offset from the headband's softened complement so both
-   * elements share an editorial family while remaining visibly distinct.
+   * Derives a split-complementary silk hue offset from the softened complement anchor so the
+   * ribbon harmonizes with the cover palette while staying visually distinct.
    */
   internal fun deriveSilkRibbonHue(
     referenceHueDeg: Float,
-    headbandHueDeg: Float,
+    complementHueDeg: Float,
   ): Float {
-    val normRef = BookStage3dHeadbandPalette.normalizeHue(referenceHueDeg)
-    val normHeadband = BookStage3dHeadbandPalette.normalizeHue(headbandHueDeg)
-    val candPlus = softenSilkHue(BookStage3dHeadbandPalette.normalizeHue(normHeadband + 26f))
-    val candMinus = softenSilkHue(BookStage3dHeadbandPalette.normalizeHue(normHeadband - 26f))
+    val normRef = BookStage3dColorMath.normalizeHue(referenceHueDeg)
+    val normComp = BookStage3dColorMath.normalizeHue(complementHueDeg)
+    val candPlus = softenSilkHue(BookStage3dColorMath.normalizeHue(normComp + 26f))
+    val candMinus = softenSilkHue(BookStage3dColorMath.normalizeHue(normComp - 26f))
 
     fun score(hue: Float): Float {
-      val distRef = BookStage3dHeadbandPalette.hueDistanceDeg(hue, normRef)
-      val distHeadband = BookStage3dHeadbandPalette.hueDistanceDeg(hue, normHeadband)
+      val distRef = BookStage3dColorMath.hueDistanceDeg(hue, normRef)
+      val distComp = BookStage3dColorMath.hueDistanceDeg(hue, normComp)
       val acidPenalty =
         when {
           hue in 104f..136f -> 35f
@@ -178,36 +177,36 @@ internal object BookStage3dRibbonPalette {
           hue in 190f..212f -> 18f
           else -> 0f
         }
-      return distRef * 0.45f + distHeadband * 0.90f - acidPenalty
+      return distRef * 0.45f + distComp * 0.90f - acidPenalty
     }
 
     return if (score(candPlus) >= score(candMinus)) candPlus else candMinus
   }
 
   private fun softenSilkHue(hueDeg: Float): Float {
-    val h = BookStage3dHeadbandPalette.normalizeHue(hueDeg)
+    val h = BookStage3dColorMath.normalizeHue(hueDeg)
     return when {
       // Shift acid yellow-green toward antique brass / old gold silk.
       h in 104f..136f -> {
         val t = (h - 104f) / 32f
-        BookStage3dHeadbandPalette.normalizeHue(92f + t * 14f)
+        BookStage3dColorMath.normalizeHue(92f + t * 14f)
       }
       // Shift hot magenta-pink toward classic garnet / deep burgundy silk.
       h in 318f..348f -> {
         val t = (h - 318f) / 30f
-        BookStage3dHeadbandPalette.normalizeHue(348f + t * 18f)
+        BookStage3dColorMath.normalizeHue(348f + t * 18f)
       }
       // Soften electric cyan slightly toward deep slate-teal / peacock blue.
       h in 188f..216f -> {
         val t = (h - 188f) / 28f
-        BookStage3dHeadbandPalette.normalizeHue(214f + t * 14f)
+        BookStage3dColorMath.normalizeHue(214f + t * 14f)
       }
       else -> h
     }
   }
 
   private fun editorialChromaCapForSilkHue(hueDeg: Float): Float {
-    val h = BookStage3dHeadbandPalette.normalizeHue(hueDeg)
+    val h = BookStage3dColorMath.normalizeHue(hueDeg)
     return when {
       h in 80f..145f -> 0.105f // antique brass / moss silk
       h in 180f..235f -> 0.092f // deep peacock / slate-teal silk
@@ -273,7 +272,7 @@ internal object BookStage3dRibbonPalette {
     val initialContrast = wcagContrastRatio(candidate, referenceColor)
     if (initialContrast >= MIN_CONTRAST_RATIO) return candidate
 
-    val candL = BookStage3dHeadbandPalette.srgbToOklch(candidate).l
+    val candL = BookStage3dColorMath.srgbToOklch(candidate).l
     val direction = if (referenceLightness < 0.56f) 1f else -1f
     val altDirection = -direction
 
@@ -285,7 +284,7 @@ internal object BookStage3dRibbonPalette {
         val nextL = (candL + dir * step * 0.038f).coerceIn(MIN_RIBBON_LIGHTNESS, MAX_RIBBON_LIGHTNESS)
         val probe =
           harmonizeForTheme(
-            BookStage3dHeadbandPalette.oklchToSrgb(
+            BookStage3dColorMath.oklchToSrgb(
               OklchColor(l = nextL, c = min(chroma, editorialChromaCapForSilkHue(hueDeg)), hDeg = hueDeg),
             ),
             themeTone,
