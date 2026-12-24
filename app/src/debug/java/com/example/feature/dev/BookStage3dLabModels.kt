@@ -34,7 +34,6 @@ data class BookLabActiveBook(
   val publisherText: String? = null,
   val publicationYear: Int? = null,
   val totalPages: Int? = 320,
-  val isFavorite: Boolean = false,
   val backArtworkKey: String? = null,
   val editionLabel: String? = null,
   val hasMissingLibraryCover: Boolean = false,

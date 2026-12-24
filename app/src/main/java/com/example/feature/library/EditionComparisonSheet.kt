@@ -104,7 +104,6 @@ fun EditionComparisonSheet(
               BookCoverArtwork(
                 title = workTitle,
                 author = workAuthor,
-                isFavorite = edition.isPrimary,
                 coverUri = edition.coverUri,
                 elevated = true,
                 modifier = Modifier.width(96.dp),

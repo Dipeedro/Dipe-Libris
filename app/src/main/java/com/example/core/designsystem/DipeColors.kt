@@ -70,7 +70,6 @@ data class DipeCoverPaletteEntry(
 
 @Immutable
 data class DipeCoverTokens(
-  val favoriteRibbon: Color = Color(0xFFB34436),
   val pageEdgeLight: Color = Color(0xFFEBE4D4),
   val pageEdgeShadow: Color = Color(0xFFCFC6B4),
   val darkInkOnLightCloth: Color = Color(0xFF1C1A17),

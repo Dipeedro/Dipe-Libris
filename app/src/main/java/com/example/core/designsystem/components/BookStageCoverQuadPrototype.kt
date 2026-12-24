@@ -255,7 +255,6 @@ fun BookStageCoverQuadPrototype(
   modifier: Modifier = Modifier,
   coverUri: String? = null,
   fallbackCoverUris: List<String> = emptyList(),
-  isFavorite: Boolean = false,
   totalPages: Int? = 320,
   pose: BookStage3dPose = BookStage3dPose(),
   targetFaceRole: BookStageFaceRole = BookStageFaceRole.FRONT_COVER,
@@ -609,8 +608,6 @@ fun BookStageCoverQuadPrototype(
                 coverW = coverW,
                 coverH = coverH,
                 palette = palette,
-                isFavorite = isFavorite,
-                favoriteRibbonColor = coverTokens.favoriteRibbon,
                 pageEdgeLight = coverTokens.pageEdgeLight,
                 pageEdgeShadow = coverTokens.pageEdgeShadow,
                 titleLayout = typographicLayouts.first,
@@ -619,12 +616,6 @@ fun BookStageCoverQuadPrototype(
             }
           }
 
-          if (isFavorite && loadedDrawable != null) {
-            drawFavoriteRibbon(
-              coverW = coverW,
-              ribbonColor = coverTokens.favoriteRibbon,
-            )
-          }
 
           if (showTypographicFallback || loadedDrawable == null) {
             native.drawPath(localRoundedPath, borderPaint)
@@ -659,36 +650,11 @@ fun BookStageCoverQuadPrototype(
   }
 }
 
-private fun DrawScope.drawFavoriteRibbon(
-  coverW: Float,
-  ribbonColor: Color,
-  endInsetPx: Float = 13.dp.toPx(),
-) {
-  val isTiny = coverW < 92.dp.toPx()
-  val rWidth = (if (isTiny) 5.dp else 8.dp).toPx()
-  val rHeight = (if (isTiny) 14.dp else 23.dp).toPx()
-  val rEnd = if (isTiny) 6.dp.toPx() else endInsetPx
-  val rRight = coverW - rEnd
-  val rLeft = rRight - rWidth
-  val rMid = (rLeft + rRight) * 0.5f
-  val notch = (if (isTiny) 2.5.dp else 3.5.dp).toPx()
-  val ribbon = Path().apply {
-    moveTo(rLeft, 0f)
-    lineTo(rRight, 0f)
-    lineTo(rRight, rHeight)
-    lineTo(rMid, rHeight - notch)
-    lineTo(rLeft, rHeight)
-    close()
-  }
-  drawPath(path = ribbon, color = ribbonColor)
-}
 
 private fun DrawScope.drawTypographicCoverSurface(
   coverW: Float,
   coverH: Float,
   palette: com.example.core.designsystem.DipeCoverPaletteEntry,
-  isFavorite: Boolean,
-  favoriteRibbonColor: Color,
   pageEdgeLight: Color,
   pageEdgeShadow: Color,
   titleLayout: androidx.compose.ui.text.TextLayoutResult,
@@ -739,13 +705,6 @@ private fun DrawScope.drawTypographicCoverSurface(
     }
   }
 
-  if (isFavorite) {
-    drawFavoriteRibbon(
-      coverW = coverW,
-      ribbonColor = favoriteRibbonColor,
-      endInsetPx = 13.dp.toPx(),
-    )
-  }
 
   val padStart = coverW * 0.14f
   val padTop = coverH * 0.095f
@@ -819,7 +778,6 @@ fun BookStageCoverQuadPrototypeHarness(
           title = title,
           author = author,
           coverUri = coverUri,
-          isFavorite = true,
           pose = activePose,
           showQuadDebugOverlay = showDebugOverlay,
           coverWidthDp = 152.dp,
@@ -872,7 +830,6 @@ private fun BookStageCoverQuadPrototype3QuarterPreview() {
       BookStageCoverQuadPrototype(
         title = "Dom Casmurro",
         author = "Machado de Assis",
-        isFavorite = true,
         pose = BookStage3dPose(-28f, 15f),
         showQuadDebugOverlay = true,
         modifier = Modifier.fillMaxSize(),

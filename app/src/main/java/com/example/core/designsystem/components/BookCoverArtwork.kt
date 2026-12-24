@@ -39,7 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -317,7 +316,6 @@ private fun BoxScope.BookCoverShadowLayer(
 fun BookCoverArtwork(
   title: String,
   author: String,
-  isFavorite: Boolean,
   modifier: Modifier = Modifier,
   coverUri: String? = null,
   fallbackCoverUris: List<String> = emptyList(),
@@ -624,50 +622,20 @@ fun BookCoverArtwork(
               alpha = if (reduceMotion) 1f else photoAlpha.value
             },
         )
-        if (hasLoadedPhoto && (showPhotoSpineShade || isFavorite)) {
+        if (hasLoadedPhoto && showPhotoSpineShade) {
           Spacer(
             modifier =
               Modifier.fillMaxSize().drawWithCache {
                 val spineGradient =
-                  if (showPhotoSpineShade) {
-                    Brush.horizontalGradient(
-                      0.0f to Color(0x42000000),
-                      0.05f to Color(0x1EFFFFFF),
-                      0.09f to Color.Transparent,
-                      startX = 0f,
-                      endX = size.width,
-                    )
-                  } else {
-                    null
-                  }
-                val ribbonPath =
-                  if (isFavorite) {
-                    val isTiny = compact || size.width < 92.dp.toPx()
-                    val rWidth = (if (isTiny) 5.dp else 8.dp).toPx()
-                    val rHeight = (if (isTiny) 14.dp else 23.dp).toPx()
-                    val rEnd = (if (isTiny) 6.dp else 13.dp).toPx()
-                    val rRight = size.width - rEnd
-                    val rLeft = rRight - rWidth
-                    val rMid = (rLeft + rRight) * 0.5f
-                    val notch = (if (isTiny) 2.5.dp else 3.5.dp).toPx()
-                    Path().apply {
-                      moveTo(rLeft, 0f)
-                      lineTo(rRight, 0f)
-                      lineTo(rRight, rHeight)
-                      lineTo(rMid, rHeight - notch)
-                      lineTo(rLeft, rHeight)
-                      close()
-                    }
-                  } else {
-                    null
-                  }
+                  Brush.horizontalGradient(
+                    0.0f to Color(0x42000000),
+                    0.05f to Color(0x1EFFFFFF),
+                    0.09f to Color.Transparent,
+                    startX = 0f,
+                    endX = size.width,
+                  )
                 onDrawBehind {
-                  if (spineGradient != null) {
-                    drawRect(brush = spineGradient)
-                  }
-                  if (ribbonPath != null) {
-                    drawPath(path = ribbonPath, color = coverTokens.favoriteRibbon)
-                  }
+                  drawRect(brush = spineGradient)
                 }
               },
           )
@@ -693,27 +661,6 @@ fun BookCoverArtwork(
             val secondaryStroke = 0.75.dp.toPx()
             val secondaryOffset = 2.5.dp.toPx()
             val frameInset = if (isTiny) 0f else 7.dp.toPx()
-            val ribbonPath =
-              if (isFavorite) {
-                val rWidth = (if (isTiny) 5.dp else 8.dp).toPx()
-                val rHeight = (if (isTiny) 14.dp else 23.dp).toPx()
-                val rEnd = (if (isTiny) 6.dp else 13.dp).toPx()
-                val rRight = size.width - rEnd
-                val rLeft = rRight - rWidth
-                val rMid = (rLeft + rRight) * 0.5f
-                val notch = (if (isTiny) 2.5.dp else 3.5.dp).toPx()
-                Path().apply {
-                  moveTo(rLeft, 0f)
-                  lineTo(rRight, 0f)
-                  lineTo(rRight, rHeight)
-                  lineTo(rMid, rHeight - notch)
-                  lineTo(rLeft, rHeight)
-                  close()
-                }
-              } else {
-                null
-              }
-
             onDrawBehind {
               drawRect(brush = spineGradient)
 
@@ -745,9 +692,6 @@ fun BookCoverArtwork(
                 }
               }
 
-              if (ribbonPath != null) {
-                drawPath(path = ribbonPath, color = coverTokens.favoriteRibbon)
-              }
             }
           }
       ) {
@@ -855,7 +799,6 @@ fun BookCoverArtwork(
 fun BookSpineTile(
   title: String,
   author: String,
-  isFavorite: Boolean,
   height: Dp,
   modifier: Modifier = Modifier,
   width: Dp = 56.dp,
@@ -969,9 +912,7 @@ fun BookSpineTile(
         verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        if (isFavorite) {
-          Box(modifier = Modifier.width(16.dp).height(3.dp).background(coverTokens.favoriteRibbon))
-        } else if (hasActiveReading) {
+        if (hasActiveReading) {
           Box(
             modifier =
               Modifier.width(6.dp)
@@ -983,12 +924,7 @@ fun BookSpineTile(
           Box(modifier = Modifier.width(14.dp).height(1.dp).background(palette.ruleColor))
         }
 
-        val topIndicatorHeight =
-          when {
-            isFavorite -> 3.dp
-            hasActiveReading -> 6.dp
-            else -> 1.dp
-          }
+        val topIndicatorHeight = if (hasActiveReading) 6.dp else 1.dp
         val bottomIndicatorHeight = if (hasMultipleCopies) 4.dp else 1.dp
         val innerSpineWidth = (width - 12.dp).coerceAtLeast(0.dp)
         val innerSpineHeight =

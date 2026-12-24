@@ -759,7 +759,6 @@ fun InteractiveBook3dCover(
         BookCoverArtwork(
           title = title,
           author = author ?: "",
-          isFavorite = false,
           coverUri = coverUrls.firstOrNull(),
           fallbackCoverUris = coverUrls.drop(1),
           compact = true,

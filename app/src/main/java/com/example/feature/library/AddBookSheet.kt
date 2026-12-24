@@ -237,7 +237,6 @@ fun AddBookSheet(
             BookCoverArtwork(
               title = title.ifBlank { stringResource(R.string.app_name) },
               author = author.ifBlank { stringResource(R.string.profile_default_name) },
-              isFavorite = false,
               coverUri = pickedCoverUri?.toString(),
               compact = title.isBlank() && pickedCoverUri == null,
               elevated = true,

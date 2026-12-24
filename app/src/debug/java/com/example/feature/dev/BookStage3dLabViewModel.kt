@@ -50,7 +50,6 @@ class BookStage3dLabViewModel(
       publisherText = "Companhia das Letras",
       publicationYear = 1956,
       totalPages = 600,
-      isFavorite = true,
       backArtworkKey = "dev_lab_typographic_sample",
     )
 
@@ -63,7 +62,6 @@ class BookStage3dLabViewModel(
       publisherText = "Editora Horizonte",
       publicationYear = 2021,
       totalPages = 384,
-      isFavorite = false,
       backArtworkKey = "dev_lab_photo_sample",
     )
 
@@ -155,7 +153,6 @@ class BookStage3dLabViewModel(
       publisherText = resolvedEdition?.publisherOrNote,
       publicationYear = resolvedEdition?.publicationYear,
       totalPages = resolvedEdition?.totalPages ?: catalogMatch?.totalPages,
-      isFavorite = work.isFavorite,
       backArtworkKey = "work_${work.id}_edition_${resolvedEdition?.id ?: 0L}",
       editionLabel = editionLabel,
       hasMissingLibraryCover = coverUri == null,

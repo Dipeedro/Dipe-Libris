@@ -266,7 +266,6 @@ internal fun SearchLocalMatchCard(
       BookCoverArtwork(
         title = book.title,
         author = book.author,
-        isFavorite = book.isFavorite,
         coverUri = book.coverUri,
         compact = true,
         widthHintDp = 40.dp,
@@ -443,7 +442,6 @@ internal fun SearchWorkHeaderItem(
           BookCoverArtwork(
             title = group.canonicalTitle,
             author = closedAuthorText,
-            isFavorite = false,
             coverUri = cardCovers.firstOrNull(),
             fallbackCoverUris = cardCovers.drop(1),
             compact = false,

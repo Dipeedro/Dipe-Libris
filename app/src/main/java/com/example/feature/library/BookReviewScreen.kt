@@ -315,7 +315,6 @@ fun BookReviewScreen(
               BookCoverArtwork(
                 title = uiState.title.ifBlank { "Dipe Libris" },
                 author = uiState.contributors.firstOrNull()?.name.orEmpty(),
-                isFavorite = false,
                 coverUri = previewCoverUri,
                 fallbackCoverUris = selectedFallbackUrls,
                 compact = previewCoverUri == null,
@@ -398,7 +397,6 @@ fun BookReviewScreen(
                       BookCoverArtwork(
                         title = uiState.title.ifBlank { "Cover" },
                         author = "",
-                        isFavorite = false,
                         coverUri = candidate.imageUrl,
                         fallbackCoverUris = candidate.fallbackImageUrls,
                         compact = true,

@@ -224,7 +224,6 @@ class SharedComponentsTypographyAndScopeTest {
             BookCoverArtwork(
               title = "O Cortiço",
               author = "Aluísio Azevedo",
-              isFavorite = false,
               widthHintDp = 160.dp,
               modifier = Modifier.size(width = 160.dp, height = 240.dp),
             )

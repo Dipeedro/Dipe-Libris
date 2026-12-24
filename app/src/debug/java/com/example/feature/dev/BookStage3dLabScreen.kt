@@ -295,7 +295,6 @@ fun BookStage3dLabScreen(
             publisherText = active.publisherText,
             publicationYear = active.publicationYear,
             totalPages = active.totalPages,
-            isFavorite = active.isFavorite,
             pose = cameraState.pose,
             coverWidthDp = coverWidthDp,
             backArtworkKey = active.backArtworkKey,
@@ -1256,7 +1255,6 @@ private fun LibraryBookPickerSheetContent(
             BookCoverArtwork(
               title = book.title,
               author = book.author,
-              isFavorite = book.isFavorite,
               coverUri = book.coverUri,
               widthHintDp = 44.dp,
               modifier = Modifier.width(44.dp),

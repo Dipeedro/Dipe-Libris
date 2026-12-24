@@ -170,7 +170,6 @@ internal fun BookDetailHeroSection(
             BookCoverArtwork(
               title = work.title,
               author = work.author,
-              isFavorite = work.isFavorite,
               coverUri = pageEdition.coverUri,
               elevated = true,
               widthHintDp = coverWidth,
@@ -182,7 +181,6 @@ internal fun BookDetailHeroSection(
         BookCoverArtwork(
           title = work.title,
           author = work.author,
-          isFavorite = work.isFavorite,
           coverUri = focusedEdition?.coverUri,
           elevated = true,
           widthHintDp = coverWidth,

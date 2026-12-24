@@ -119,7 +119,6 @@ fun CinematicBook3dStageHarness(
             publisherText = "Companhia das Letras",
             publicationYear = 1956,
             totalPages = activePages,
-            isFavorite = true,
             pose = activePose,
             coverWidthDp = 152.dp,
             backArtworkKey = activeSeed,
@@ -238,7 +237,6 @@ private fun CinematicBook3dStagePaperFrontSpinePreview() {
         publisherText = "Principis",
         publicationYear = 1899,
         totalPages = 380,
-        isFavorite = true,
         pose = BookStage3dPose(-28f, 15f),
         modifier = Modifier.fillMaxSize(),
       )
@@ -257,7 +255,6 @@ private fun CinematicBook3dStageSepiaForeEdgePreview() {
         publisherText = "Antofágica",
         publicationYear = 1881,
         totalPages = 620,
-        isFavorite = false,
         pose = BookStage3dPose(35f, -15f),
         modifier = Modifier.fillMaxSize(),
       )
@@ -276,7 +273,6 @@ private fun CinematicBook3dStageInkBackPreview() {
         publisherText = "Rocco",
         publicationYear = 1977,
         totalPages = 96,
-        isFavorite = true,
         pose = BookStage3dPose(180f, 0f),
         modifier = Modifier.fillMaxSize(),
       )

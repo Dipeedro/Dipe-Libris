@@ -154,7 +154,6 @@ internal class StageDrawScratch {
 
   val quadPath = Path()
   val accentPath = Path()
-  val ribbonPath = Path()
 
   val spinePartsPool: ArrayList<StageSortableSpinePart> = ArrayList(MAX_SPINE_GRID_CELLS)
   val pagePartsPool: ArrayList<StageSortablePagePart> = ArrayList(MAX_PAGE_QUADS)
@@ -230,7 +229,6 @@ internal class StageDrawScratch {
   val patinaMatrix = Matrix()
   val spinePatinaVerts = FloatArray(MAX_SPINE_GRID_CELLS * 12)
   val spinePatinaTexs = FloatArray(MAX_SPINE_GRID_CELLS * 12)
-  val ribbonScratch = StageRibbonQuadScratch()
 }
 
 internal data class StageTypographicFrontLayouts(
@@ -408,8 +406,6 @@ internal fun DrawScope.renderCinematicBookStage(
   loadingBackdropColor: Color,
   contentScale: ContentScale,
   coverPaletteEntry: com.example.core.designsystem.DipeCoverPaletteEntry,
-  favoriteRibbonColor: Color,
-  isFavorite: Boolean,
   pageEdgeLight: Color,
   pageEdgeShadow: Color,
   frontLayouts: StageTypographicFrontLayouts?,
@@ -560,13 +556,6 @@ internal fun DrawScope.renderCinematicBookStage(
   val activeClothPatina =
     if (isTypographicBook && safePatinaIntensity > 0.001f) clothPatina else null
   val sharedSpineArcW = projection.spineArcLengthPx.coerceAtLeast(projection.thicknessPx).coerceAtLeast(1f)
-  if (isFavorite) {
-    BookStage3dRibbonGeometry.populate(
-      projection = projection,
-      densityScale = density,
-      scratch = scratch.ribbonScratch,
-    )
-  }
 
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
@@ -602,8 +591,6 @@ internal fun DrawScope.renderCinematicBookStage(
           contentScale = contentScale,
           coverPaletteEntry = coverPaletteEntry,
           material = material,
-          favoriteRibbonColor = favoriteRibbonColor,
-          isFavorite = isFavorite,
           pageEdgeLight = pageEdgeLight,
           pageEdgeShadow = pageEdgeShadow,
           frontLayouts = frontLayouts,
@@ -633,11 +620,6 @@ internal fun DrawScope.renderCinematicBookStage(
         it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND
       }
 
-  // Exterior partition boundary is the rim crest (see BookStage3dRibbonGeometry): before the
-  // crest the lead is occluded by the shell, from the crest on the exterior paints after it
-  // whenever the front cover faces the camera or the drape is in fore-edge profile.
-  val ribbonExteriorInFront = BookStage3dRibbonGeometry.exteriorDrawsAfterOuterShell(projection)
-  val ribbonExteriorBehind = !ribbonExteriorInFront
 
   drawBoardRimLayer(BookStageDepthLayer.FAR_BOARD_DETAIL)
   renderEndCapInteriorClosures(
@@ -645,15 +627,6 @@ internal fun DrawScope.renderCinematicBookStage(
     material = material,
     scratch = scratch,
   )
-  if (isFavorite && ribbonExteriorBehind) {
-    with(BookStage3dRibbonGeometry) {
-      renderExterior(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
-  }
   drawVisibleOverhangUndersides()
 
   renderCurvedRecessedPageBlock(
@@ -662,15 +635,6 @@ internal fun DrawScope.renderCinematicBookStage(
     scratch = scratch,
   )
 
-  if (isFavorite && projection.pageTopCenterFace.isVisible) {
-    with(BookStage3dRibbonGeometry) {
-      renderLeadUnderHeadband(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
-  }
 
   if (topHeadbandActive) {
     renderEndCapWovenHeadband(
@@ -687,15 +651,6 @@ internal fun DrawScope.renderCinematicBookStage(
       material = material,
       scratch = scratch,
     )
-  }
-  if (isFavorite && projection.pageTopCenterFace.isVisible) {
-    with(BookStage3dRibbonGeometry) {
-      renderLeadOverPages(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
   }
 
   drawBoardRimLayer(BookStageDepthLayer.NEAR_BOARD_DETAIL)
@@ -832,15 +787,6 @@ internal fun DrawScope.renderCinematicBookStage(
     }
   }
 
-  if (isFavorite && ribbonExteriorInFront) {
-    with(BookStage3dRibbonGeometry) {
-      renderExterior(
-        ribbonColor = favoriteRibbonColor,
-        material = material,
-        scratch = scratch.ribbonScratch,
-      )
-    }
-  }
 }
 
 private fun BookStage3dProjection.faceByRole(role: BookStageFaceRole): BookStage3dFace? {
@@ -4386,8 +4332,6 @@ private fun DrawScope.renderFrontCoverFace(
   contentScale: ContentScale,
   coverPaletteEntry: com.example.core.designsystem.DipeCoverPaletteEntry,
   material: BookStageMaterialPalette,
-  favoriteRibbonColor: Color,
-  isFavorite: Boolean,
   pageEdgeLight: Color,
   pageEdgeShadow: Color,
   frontLayouts: StageTypographicFrontLayouts?,
@@ -4579,14 +4523,6 @@ private fun DrawScope.renderFrontCoverFace(
     // Subtle hinge crease shadow only on steep edges/lighting without dimming photo center
     if (grazingShadeAlpha > 0.005f) {
       drawRect(color = Color(0xFF161310).copy(alpha = grazingShadeAlpha), size = Size(coverW, coverH))
-    }
-    if (isFavorite) {
-      with(BookStage3dRibbonGeometry) {
-        renderContactShadow(
-          material = material,
-          scratch = scratch.ribbonScratch,
-        )
-      }
     }
     if (loadedDrawable != null) {
       val matteSheen = (sheenAlpha * material.photoMatteFinish.sheenScale).coerceIn(0f, 0.026f)

@@ -167,7 +167,6 @@ fun EditionEditorSheet(
         BookCoverArtwork(
           title = workTitle,
           author = workAuthor,
-          isFavorite = false,
           coverUri = previewCoverUri,
           compact = previewCoverUri == null,
           elevated = true,

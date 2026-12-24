@@ -396,7 +396,6 @@ class CoverPipelineForensicTest {
         BookCoverArtwork(
           title = "Dom Casmurro",
           author = "Machado de Assis",
-          isFavorite = false,
           coverUri = null,
           compact = true,
         )

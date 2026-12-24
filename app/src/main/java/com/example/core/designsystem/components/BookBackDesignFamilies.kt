@@ -193,7 +193,7 @@ internal object BookBackDesignRenderer {
       }
 
       1 -> {
-        // Flowing asymmetrical ribbon curve from side edge to bottom
+        // Flowing asymmetrical curve from side edge to bottom
         val startX = if (mirror) w else 0f
         val dir = if (mirror) -1f else 1f
         g.primaryPath.apply {

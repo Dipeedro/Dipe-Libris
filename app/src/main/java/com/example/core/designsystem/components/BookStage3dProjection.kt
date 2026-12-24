@@ -1663,7 +1663,7 @@ fun calculateBookStage3dProjection(
   val backBoardLayer =
     if (!frontIsNearer) BookStageDepthLayer.NEAR_BOARD_DETAIL else BookStageDepthLayer.FAR_BOARD_DETAIL
 
-  // Curved 3D board-edge corner ribbons (both 16dp fore-edge corners AND 8dp spine-edge corners)
+  // Curved 3D board-edge corner strips (both 16dp fore-edge corners AND 8dp spine-edge corners)
   val boardRimCornerQuads = buildList {
     fun appendBoardCorner(isFrontBoard: Boolean, isSpineSide: Boolean, isTop: Boolean) {
       val r = if (isSpineSide) safeSpineR else safeForeR
@@ -1966,7 +1966,7 @@ fun calculateBookStage3dProjection(
       )
     }
 
-    // 1. 8.dp spine-side board corner thickness ribbons (front + back boards) following French Groove outer contour
+    // 1. 8.dp spine-side board corner thickness strips (front + back boards) following French Groove outer contour
     if (safeSpineR > 0.25f) {
       for (k in 0 until cornerSteps) {
         val c0 = spineCornerArc8dpSamples[k]
@@ -2288,7 +2288,7 @@ fun calculateBookStage3dProjection(
       }
     }
 
-    // 4. Corner cavity bridge closing the spine-corner inner ribbon across zFrontInner..zBackInner and floor at yBodyEnd
+    // 4. Corner cavity bridge closing the spine-corner inner strip across zFrontInner..zBackInner and floor at yBodyEnd
     if (safeSpineR > 0.25f) {
       for (k in 0 until cornerSteps) {
         val c0 = spineCornerArc8dpSamples[k]

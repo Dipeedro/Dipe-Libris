@@ -2028,7 +2028,6 @@ private fun LibraryGridCard(
     BookCoverArtwork(
       title = book.title,
       author = book.author,
-      isFavorite = book.isFavorite,
       coverUri = book.coverUri,
       elevated = true,
       shadowElevation = 8.dp,
@@ -2076,7 +2075,6 @@ private fun LibraryListRow(
         BookCoverArtwork(
           title = book.title,
           author = book.author,
-          isFavorite = book.isFavorite,
           coverUri = book.coverUri,
           compact = true,
           elevated = true,
@@ -2285,7 +2283,6 @@ private fun LibraryShelfRow(
           BookSpineTile(
             title = book.title,
             author = book.author,
-            isFavorite = book.isFavorite,
             height = spineHeight,
             width = 56.dp,
             hasActiveReading = book.status == ReadingStatus.READING,
@@ -2347,7 +2344,6 @@ private fun LibraryGalleryItem(
       BookCoverArtwork(
         title = book.title,
         author = book.author,
-        isFavorite = book.isFavorite,
         coverUri = book.coverUri,
         elevated = true,
         shadowElevation = 8.dp,

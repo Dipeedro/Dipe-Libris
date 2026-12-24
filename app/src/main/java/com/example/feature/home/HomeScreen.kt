@@ -402,7 +402,6 @@ private fun FeaturedReadingShowcase(
         BookCoverArtwork(
           title = book.title,
           author = book.author,
-          isFavorite = book.isFavorite,
           coverUri = book.coverUri,
           elevated = true,
           shadowElevation = 12.dp,
@@ -475,7 +474,6 @@ private fun FeaturedReadingShowcase(
           BookCoverArtwork(
             title = book.title,
             author = book.author,
-            isFavorite = book.isFavorite,
             coverUri = book.coverUri,
             elevated = true,
             shadowElevation = 12.dp,
