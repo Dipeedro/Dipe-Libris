@@ -26,4 +26,22 @@
     <string name="dev_lab_telemetry_zoom">Zoom %1$d%%</string>
     <string name="dev_lab_back_cd">Voltar</string>
     <string name="dev_lab_edition_default">Edição %1$d</string>
+    <string name="dev_lab_diagnostics">Diagnóstico de movimento</string>
+    <string name="dev_lab_diagnostics_title">Diagnóstico de movimento</string>
+    <string name="dev_lab_diagnostics_desc">Gravação temporária de tempos de toque, fila e passos angulares por frame. Só diagnóstico: não muda a rotação. Inicia a sessão, gira o livro, para e exporta.</string>
+    <string name="dev_lab_diagnostics_start">Iniciar sessão</string>
+    <string name="dev_lab_diagnostics_stop">Parar sessão</string>
+    <string name="dev_lab_diagnostics_clear">Limpar</string>
+    <string name="dev_lab_diagnostics_summary">Resumo</string>
+    <string name="dev_lab_diagnostics_copy_summary">Copiar resumo</string>
+    <string name="dev_lab_diagnostics_export">Exportar bruto + resumo</string>
+    <string name="dev_lab_diagnostics_export_subject">Diagnóstico de movimento do 3D Lab Dipe Libris</string>
+    <string name="dev_lab_diagnostics_recording">● REC diagnóstico</string>
+    <string name="dev_lab_diagnostics_started">Gravando. Gira o livro e reabre o diagnóstico pra parar.</string>
+    <string name="dev_lab_diagnostics_stopped">Parado: %1$d eventos, %2$d frames de flush.</string>
+    <string name="dev_lab_diagnostics_cleared">Dados de diagnóstico limpos.</string>
+    <string name="dev_lab_diagnostics_copied">Resumo copiado.</string>
+    <string name="dev_lab_diagnostics_exported">Exportado para %1$s</string>
+    <string name="dev_lab_diagnostics_export_failed">Exportação falhou: %1$s</string>
+    <string name="dev_lab_diagnostics_overflow">Buffer cheio: gravação parou antes. Exporta ou limpa antes de nova sessão.</string>
 </resources>

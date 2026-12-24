@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -71,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -81,12 +84,16 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -94,6 +101,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.os.SystemClock
+import androidx.core.content.FileProvider
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
@@ -104,12 +114,13 @@ import com.example.core.designsystem.components.CinematicBook3dStage
 import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
+import java.io.File
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun BookStage3dLabScreen(
   uiState: BookStage3dLabUiState,
@@ -132,6 +143,14 @@ fun BookStage3dLabScreen(
   var clothHueShiftDeg by rememberSaveable { mutableFloatStateOf(0f) }
   var clothPatinaIntensity by rememberSaveable { mutableFloatStateOf(1f) }
   var showLibraryPicker by remember { mutableStateOf(false) }
+  // Temporary temporal diagnostics (debug only, off unless a session is started
+  // explicitly). The recorder is a plain object: recording checks are boolean
+  // reads outside composition, so the gesture path never recomposes for it.
+  val diagnostics = remember { LabMotionDiagnostics() }
+  var showDiagnosticsSheet by remember { mutableStateOf(false) }
+  var diagnosticsRecordingUi by remember { mutableStateOf(false) }
+  var diagnosticsSummaryText by remember { mutableStateOf<String?>(null) }
+  var diagnosticsStatusText by remember { mutableStateOf<String?>(null) }
   var viewportSize by remember { mutableStateOf(IntSize.Zero) }
   var resetJob by remember { mutableStateOf<Job?>(null) }
 
@@ -147,7 +166,28 @@ fun BookStage3dLabScreen(
   // duplicate; pending deltas stay buffered in the camera state for re-entry.
   LaunchedEffect(cameraState) {
     for (ignored in cameraState.frameWakeups) {
-      withFrameNanos { cameraState.flushPendingCameraUpdates() }
+      withFrameNanos { frameTimeNanos ->
+        if (diagnostics.isRecording) {
+          val opsBefore = cameraState.pendingCameraUpdateCount
+          val yawBefore = cameraState.yawDeg
+          val pitchBefore = cameraState.pitchDeg
+          val flushStartNanos = System.nanoTime()
+          cameraState.flushPendingCameraUpdates()
+          val flushDurationNanos = System.nanoTime() - flushStartNanos
+          diagnostics.recordFrame(
+            frameTimeNanos = frameTimeNanos,
+            flushStartNanos = flushStartNanos,
+            flushDurationNanos = flushDurationNanos,
+            opsProcessed = opsBefore,
+            deltaYawDeg = angularDeltaDeg(yawBefore, cameraState.yawDeg),
+            deltaPitchDeg = cameraState.pitchDeg - pitchBefore,
+            interacting = cameraState.isInteracting,
+          )
+          if (!diagnostics.isRecording) diagnosticsRecordingUi = false
+        } else {
+          cameraState.flushPendingCameraUpdates()
+        }
+      }
     }
   }
 
@@ -157,6 +197,7 @@ fun BookStage3dLabScreen(
     // Land any not-yet-flushed touch delta before animating, so reset starts
     // from the pose the finger actually reached.
     cameraState.flushPendingCameraUpdates()
+    diagnostics.noteExternalFlush()
     resetJob?.cancel()
     resetJob =
       scope.launch {
@@ -203,15 +244,39 @@ fun BookStage3dLabScreen(
             } else {
               base.pointerInput(cameraState, density.density) {
             awaitEachGesture {
-              awaitFirstDown(requireUnconsumed = false)
+              val firstDown = awaitFirstDown(requireUnconsumed = false)
               resetJob?.cancel()
               cameraState.isInteracting = true
+              if (diagnostics.isRecording) {
+                val receiveNanos = System.nanoTime()
+                diagnostics.onGestureStart(receiveNanos)
+                for (h in firstDown.historical) {
+                  diagnostics.recordHistoricalSample(h.uptimeMillis)
+                }
+                diagnostics.recordPointerEvent(
+                  receiveNanos = receiveNanos,
+                  eventUptimeMsValue = firstDown.uptimeMillis,
+                  previousUptimeMs = firstDown.previousUptimeMillis,
+                  pressedCount = 1,
+                  changeCount = 1,
+                  historicalCountValue = firstDown.historical.size,
+                  historicalFirstUptimeMs =
+                    firstDown.historical.firstOrNull()?.uptimeMillis
+                      ?: LabMotionDiagnostics.NO_TIME,
+                  historicalLastUptimeMs =
+                    firstDown.historical.lastOrNull()?.uptimeMillis
+                      ?: LabMotionDiagnostics.NO_TIME,
+                  deltaXPx = 0f,
+                  deltaYPx = 0f,
+                )
+              }
               var prevPointerCount = 1
               var prevCentroid = Offset.Zero
               var prevSpan = 0f
               try {
                 while (true) {
                   val event = awaitPointerEvent()
+                  val eventReceiveNanos = if (diagnostics.isRecording) System.nanoTime() else 0L
                   val changes = event.changes
                   var pressedCount = 0
                   var firstPressedIdx = -1
@@ -227,6 +292,52 @@ fun BookStage3dLabScreen(
                       sumY += ch.position.y
                     }
                   }
+                  if (diagnostics.isRecording) {
+                    var historicalTotal = 0
+                    var historicalFirst = LabMotionDiagnostics.NO_TIME
+                    var historicalLast = LabMotionDiagnostics.NO_TIME
+                    var eventUptime = LabMotionDiagnostics.NO_TIME
+                    var previousUptime = LabMotionDiagnostics.NO_TIME
+                    var orbitDeltaX = 0f
+                    var orbitDeltaY = 0f
+                    for (i in changes.indices) {
+                      val ch = changes[i]
+                      if (ch.historical.isNotEmpty()) {
+                        historicalTotal += ch.historical.size
+                        for (h in ch.historical) {
+                          diagnostics.recordHistoricalSample(h.uptimeMillis)
+                          if (historicalFirst == LabMotionDiagnostics.NO_TIME || h.uptimeMillis < historicalFirst) {
+                            historicalFirst = h.uptimeMillis
+                          }
+                          if (historicalLast == LabMotionDiagnostics.NO_TIME || h.uptimeMillis > historicalLast) {
+                            historicalLast = h.uptimeMillis
+                          }
+                        }
+                      }
+                      if (eventUptime == LabMotionDiagnostics.NO_TIME) {
+                        eventUptime = ch.uptimeMillis
+                        previousUptime = ch.previousUptimeMillis
+                        if (ch.pressed) {
+                          val d = ch.position - ch.previousPosition
+                          orbitDeltaX = d.x
+                          orbitDeltaY = d.y
+                        }
+                      }
+                    }
+                    diagnostics.recordPointerEvent(
+                      receiveNanos = eventReceiveNanos,
+                      eventUptimeMsValue = eventUptime,
+                      previousUptimeMs = previousUptime,
+                      pressedCount = pressedCount,
+                      changeCount = changes.size,
+                      historicalCountValue = historicalTotal,
+                      historicalFirstUptimeMs = historicalFirst,
+                      historicalLastUptimeMs = historicalLast,
+                      deltaXPx = if (pressedCount == 1) orbitDeltaX else 0f,
+                      deltaYPx = if (pressedCount == 1) orbitDeltaY else 0f,
+                    )
+                    if (!diagnostics.isRecording) diagnosticsRecordingUi = false
+                  }
                   if (pressedCount == 0) break
 
                   if (pressedCount == 1 && firstPressedIdx >= 0) {
@@ -235,6 +346,18 @@ fun BookStage3dLabScreen(
                       val delta = change.position - change.previousPosition
                       if (delta != Offset.Zero) {
                         cameraState.enqueueOrbitDrag(deltaPx = delta, density = density.density)
+                        if (diagnostics.isRecording) {
+                          diagnostics.recordEnqueue(
+                            enqueueNanos = System.nanoTime(),
+                            type = LabMotionDiagnostics.OP_ORBIT,
+                            deltaXPx = delta.x,
+                            deltaYPx = delta.y,
+                            newestSampleUptimeMs = change.uptimeMillis,
+                            oldestSampleUptimeMs =
+                              change.historical.firstOrNull()?.uptimeMillis
+                                ?: change.previousUptimeMillis,
+                          )
+                        }
                       }
                     }
                     // When transitioning from 2->1 finger, skip one frame so lifting a finger
@@ -267,6 +390,31 @@ fun BookStage3dLabScreen(
                         centroid = Offset(cx, cy),
                         viewportSize = viewportSize,
                       )
+                      if (diagnostics.isRecording) {
+                        var newestSample = LabMotionDiagnostics.NO_TIME
+                        var oldestSample = LabMotionDiagnostics.NO_TIME
+                        for (i in changes.indices) {
+                          val ch = changes[i]
+                          if (ch.pressed) {
+                            if (newestSample == LabMotionDiagnostics.NO_TIME || ch.uptimeMillis > newestSample) {
+                              newestSample = ch.uptimeMillis
+                            }
+                            val oldest =
+                              ch.historical.firstOrNull()?.uptimeMillis ?: ch.previousUptimeMillis
+                            if (oldestSample == LabMotionDiagnostics.NO_TIME || oldest < oldestSample) {
+                              oldestSample = oldest
+                            }
+                          }
+                        }
+                        diagnostics.recordEnqueue(
+                          enqueueNanos = System.nanoTime(),
+                          type = LabMotionDiagnostics.OP_PINCH,
+                          deltaXPx = panDelta.x,
+                          deltaYPx = panDelta.y,
+                          newestSampleUptimeMs = newestSample,
+                          oldestSampleUptimeMs = oldestSample,
+                        )
+                      }
                     }
                     prevPointerCount = pressedCount
                     prevCentroid = Offset(cx, cy)
@@ -279,6 +427,9 @@ fun BookStage3dLabScreen(
                 }
               } finally {
                 cameraState.isInteracting = false
+                if (diagnostics.isRecording) {
+                  diagnostics.onGestureEnd(System.nanoTime())
+                }
               }
             }
               }
@@ -428,6 +579,80 @@ fun BookStage3dLabScreen(
           }
         },
         onOpenLibraryPicker = { showLibraryPicker = true },
+      )
+    }
+
+    // Temporary diagnostics entry: floating at the right edge so the top bar
+    // and bottom HUD keep their baseline layout in every configuration.
+    AnimatedVisibility(
+      visible = !controlsHidden,
+      enter = enterAnim,
+      exit = exitAnim,
+      modifier =
+        Modifier.align(Alignment.CenterEnd).padding(end = horizontalPadding),
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+      ) {
+        IconButton(
+          onClick = { showDiagnosticsSheet = true },
+          modifier =
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+              .minimumInteractiveComponentSize()
+              .testTag("lab_diagnostics_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Speed,
+            contentDescription = stringResource(R.string.dev_lab_diagnostics),
+            tint =
+              if (diagnosticsRecordingUi) MaterialTheme.colorScheme.error
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+  }
+
+  if (diagnosticsRecordingUi) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
+      modifier =
+        Modifier.padding(top = topInsetPadding + 76.dp)
+          .clickable { showDiagnosticsSheet = true }
+          .testTag("lab_diagnostics_recording_indicator"),
+    ) {
+      Text(
+        text = stringResource(R.string.dev_lab_diagnostics_recording),
+        style = DipeTheme.typography.uiLabel,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.padding(horizontal = DipeSpacing.sm, vertical = 4.dp),
+      )
+    }
+    }
+  }
+
+  if (showDiagnosticsSheet) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = { showDiagnosticsSheet = false },
+      sheetState = sheetState,
+      containerColor = MaterialTheme.colorScheme.surface,
+      modifier = Modifier.testTag("lab_diagnostics_sheet"),
+    ) {
+      LabDiagnosticsSheetContent(
+        diagnostics = diagnostics,
+        recordingUi = diagnosticsRecordingUi,
+        summaryText = diagnosticsSummaryText,
+        statusText = diagnosticsStatusText,
+        cameraState = cameraState,
+        onRecordingUiChange = { diagnosticsRecordingUi = it },
+        onSummaryTextChange = { diagnosticsSummaryText = it },
+        onStatusTextChange = { diagnosticsStatusText = it },
+        onClose = { showDiagnosticsSheet = false },
       )
     }
   }
@@ -1311,6 +1536,241 @@ private fun LibraryBookPickerSheetContent(
               )
             }
           }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Temporary temporal-diagnostics sheet (debug only). Starting a session only
+ * enables recording in [LabMotionDiagnostics]; it does not change gesture,
+ * camera or rendering behavior. Export writes one text file (summary plus raw
+ * CSV sections) to the app-specific external files directory and shares it via
+ * the debug-only FileProvider, so it can be attached straight from the phone.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LabDiagnosticsSheetContent(
+  diagnostics: LabMotionDiagnostics,
+  recordingUi: Boolean,
+  summaryText: String?,
+  statusText: String?,
+  cameraState: BookStage3dLabCameraState,
+  onRecordingUiChange: (Boolean) -> Unit,
+  onSummaryTextChange: (String?) -> Unit,
+  onStatusTextChange: (String?) -> Unit,
+  onClose: () -> Unit,
+) {
+  val context = LocalContext.current
+  val clipboard = LocalClipboardManager.current
+  val scrollState = rememberScrollState()
+
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .padding(horizontal = DipeSpacing.lg)
+        .padding(bottom = DipeSpacing.xl),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.dev_lab_diagnostics_title),
+        style = DipeTheme.typography.uiTitle,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      IconButton(
+        onClick = onClose,
+        modifier =
+          Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .minimumInteractiveComponentSize()
+            .testTag("lab_diagnostics_close_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Close,
+          contentDescription = stringResource(R.string.cd_close),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    Text(
+      text = stringResource(R.string.dev_lab_diagnostics_desc),
+      style = DipeTheme.typography.uiBodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+    ) {
+      OutlinedButton(
+        onClick = {
+          if (diagnostics.isRecording) {
+            diagnostics.stop(System.nanoTime())
+            onRecordingUiChange(false)
+            onSummaryTextChange(diagnostics.summary(System.nanoTime()).toText())
+            onStatusTextChange(
+              context.getString(
+                R.string.dev_lab_diagnostics_stopped,
+                diagnostics.recordedEventCount,
+                diagnostics.recordedFrameCount,
+              )
+            )
+          } else {
+            diagnostics.start(
+              nowNanos = System.nanoTime(),
+              nowUptimeMs = SystemClock.uptimeMillis(),
+              gestureAlreadyActive = cameraState.isInteracting,
+            )
+            onRecordingUiChange(true)
+            onSummaryTextChange(null)
+            onStatusTextChange(context.getString(R.string.dev_lab_diagnostics_started))
+            onClose()
+          }
+        },
+        modifier =
+          Modifier.minimumInteractiveComponentSize().testTag("lab_diagnostics_toggle_button"),
+      ) {
+        Text(
+          text =
+            stringResource(
+              if (recordingUi) R.string.dev_lab_diagnostics_stop
+              else R.string.dev_lab_diagnostics_start
+            )
+        )
+      }
+      OutlinedButton(
+        onClick = {
+          diagnostics.clear()
+          onRecordingUiChange(false)
+          onSummaryTextChange(null)
+          onStatusTextChange(context.getString(R.string.dev_lab_diagnostics_cleared))
+        },
+        enabled = !recordingUi,
+        modifier =
+          Modifier.minimumInteractiveComponentSize().testTag("lab_diagnostics_clear_button"),
+      ) {
+        Text(text = stringResource(R.string.dev_lab_diagnostics_clear))
+      }
+      OutlinedButton(
+        onClick = {
+          onSummaryTextChange(diagnostics.summary(System.nanoTime()).toText())
+        },
+        enabled = diagnostics.hasData,
+        modifier =
+          Modifier.minimumInteractiveComponentSize().testTag("lab_diagnostics_summary_button"),
+      ) {
+        Text(text = stringResource(R.string.dev_lab_diagnostics_summary))
+      }
+      OutlinedButton(
+        onClick = {
+          val text = diagnostics.summary(System.nanoTime()).toText()
+          onSummaryTextChange(text)
+          clipboard.setText(AnnotatedString(text))
+          onStatusTextChange(context.getString(R.string.dev_lab_diagnostics_copied))
+        },
+        enabled = diagnostics.hasData,
+        modifier =
+          Modifier.minimumInteractiveComponentSize().testTag("lab_diagnostics_copy_button"),
+      ) {
+        Text(text = stringResource(R.string.dev_lab_diagnostics_copy_summary))
+      }
+      OutlinedButton(
+        onClick = {
+          runCatching {
+            val dir = File(context.getExternalFilesDir(null), "lab-diagnostics")
+            dir.mkdirs()
+            val file = File(dir, "lab-motion-diagnostics-${System.currentTimeMillis()}.txt")
+            file.writeText(diagnostics.exportText(System.nanoTime()))
+            val uri =
+              FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.labdiagnostics.fileprovider",
+                file,
+              )
+            val send =
+              Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(
+                  Intent.EXTRA_SUBJECT,
+                  context.getString(R.string.dev_lab_diagnostics_export_subject),
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              }
+            context.startActivity(
+              Intent.createChooser(
+                send,
+                context.getString(R.string.dev_lab_diagnostics_export),
+              )
+            )
+            file.absolutePath
+          }
+            .onSuccess { path ->
+              onStatusTextChange(context.getString(R.string.dev_lab_diagnostics_exported, path))
+            }
+            .onFailure { error ->
+              onStatusTextChange(
+                context.getString(
+                  R.string.dev_lab_diagnostics_export_failed,
+                  error.message ?: error.javaClass.simpleName,
+                )
+              )
+            }
+        },
+        enabled = diagnostics.hasData && !recordingUi,
+        modifier =
+          Modifier.minimumInteractiveComponentSize().testTag("lab_diagnostics_export_button"),
+      ) {
+        Text(text = stringResource(R.string.dev_lab_diagnostics_export))
+      }
+    }
+
+    if (statusText != null) {
+      Text(
+        text = statusText,
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.secondary,
+        modifier = Modifier.testTag("lab_diagnostics_status"),
+      )
+    }
+    if (diagnostics.overflowed) {
+      Text(
+        text = stringResource(R.string.dev_lab_diagnostics_overflow),
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.error,
+      )
+    }
+
+    if (summaryText != null) {
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().height(300.dp),
+      ) {
+        Column(
+          modifier =
+            Modifier.fillMaxSize()
+              .verticalScroll(scrollState)
+              .padding(DipeSpacing.sm)
+        ) {
+          Text(
+            text = summaryText,
+            style =
+              DipeTheme.typography.uiBodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+              ),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("lab_diagnostics_summary_text"),
+          )
         }
       }
     }

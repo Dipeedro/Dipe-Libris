@@ -122,6 +122,10 @@ class BookStage3dLabCameraState(
   val hasPendingCameraUpdates: Boolean
     get() = pendingOpCount > 0
 
+  /** Diagnostic read-only view of the queue depth; does not affect flushing. */
+  internal val pendingCameraUpdateCount: Int
+    get() = pendingOpCount
+
   /**
    * Conflated wake-up for the frame loop: enqueueing signals it, and the loop suspends
    * here while the book is idle, so no frame work runs without interaction. A signal

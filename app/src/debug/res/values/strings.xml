@@ -31,4 +31,22 @@
     <string name="dev_lab_cloth_patina_label">Patina</string>
     <string name="dev_lab_cloth_patina_value">%1$d%%</string>
     <string name="dev_lab_material_reset">Reset material</string>
+    <string name="dev_lab_diagnostics">Motion diagnostics</string>
+    <string name="dev_lab_diagnostics_title">Motion diagnostics</string>
+    <string name="dev_lab_diagnostics_desc">Temporary recording of touch timing, queue and per-frame angular steps. Diagnostic only: it does not change rotation. Start a session, drag the book, stop, then export.</string>
+    <string name="dev_lab_diagnostics_start">Start session</string>
+    <string name="dev_lab_diagnostics_stop">Stop session</string>
+    <string name="dev_lab_diagnostics_clear">Clear</string>
+    <string name="dev_lab_diagnostics_summary">Summary</string>
+    <string name="dev_lab_diagnostics_copy_summary">Copy summary</string>
+    <string name="dev_lab_diagnostics_export">Export raw + summary</string>
+    <string name="dev_lab_diagnostics_export_subject">Dipe Libris 3D Lab motion diagnostics</string>
+    <string name="dev_lab_diagnostics_recording">● REC diagnostics</string>
+    <string name="dev_lab_diagnostics_started">Recording. Drag the book, then reopen diagnostics to stop.</string>
+    <string name="dev_lab_diagnostics_stopped">Stopped: %1$d events, %2$d flush frames.</string>
+    <string name="dev_lab_diagnostics_cleared">Diagnostics data cleared.</string>
+    <string name="dev_lab_diagnostics_copied">Summary copied to clipboard.</string>
+    <string name="dev_lab_diagnostics_exported">Exported to %1$s</string>
+    <string name="dev_lab_diagnostics_export_failed">Export failed: %1$s</string>
+    <string name="dev_lab_diagnostics_overflow">Buffer full: recording stopped early. Export or clear before a new session.</string>
 </resources>
