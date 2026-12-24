@@ -754,4 +754,144 @@ class BookStage3dLabTest {
     baseBitmap.recycle()
     modifiedBitmap.recycle()
   }
+  // --- Rotation refinement stages 1-2: frame-synchronized accumulation ---
+
+  @Test
+  fun accumulatedOrbitDeltasInOneFrameMatchImmediateApplication() {
+    val deltas =
+      listOf(
+        Offset(-30f, 5f),
+        Offset(-45f, -8f),
+        Offset(12f, 20f),
+        Offset(-60f, 0f),
+        Offset(3f, -14f),
+        Offset(-22f, 9f),
+      )
+    val immediate = BookStage3dLabCameraState()
+    deltas.forEach { immediate.applyOrbitDrag(deltaPx = it, density = 2.625f) }
+
+    val accumulated = BookStage3dLabCameraState()
+    deltas.forEach { accumulated.enqueueOrbitDrag(deltaPx = it, density = 2.625f) }
+    // Nothing moves until the frame flush runs.
+    assertEquals(BookStage3dLabCameraState.DEFAULT_YAW_DEG, accumulated.yawDeg, 0.0001f)
+    assertEquals(BookStage3dLabCameraState.DEFAULT_PITCH_DEG, accumulated.pitchDeg, 0.0001f)
+    assertTrue(accumulated.hasPendingCameraUpdates)
+    assertTrue(accumulated.flushPendingCameraUpdates())
+    assertFalse(accumulated.hasPendingCameraUpdates)
+    // A second flush with nothing pending is a no-op (idle frame costs nothing).
+    assertFalse(accumulated.flushPendingCameraUpdates())
+
+    assertEquals(immediate.yawDeg, accumulated.yawDeg, 0.001f)
+    assertEquals(immediate.pitchDeg, accumulated.pitchDeg, 0.001f)
+    assertEquals(immediate.zoom, accumulated.zoom, 0.0001f)
+  }
+
+  @Test
+  fun accumulatedPinchAndOrbitKeepExactOrderAndResult() {
+    val viewport = IntSize(1080, 2400)
+    fun drive(state: BookStage3dLabCameraState, enqueue: Boolean) {
+      fun orbit(d: Offset) =
+        if (enqueue) state.enqueueOrbitDrag(d, 2.625f) else state.applyOrbitDrag(d, 2.625f)
+      fun pinch(z: Float, pan: Offset, c: Offset) =
+        if (enqueue) state.enqueuePinchPan(z, pan, c, viewport)
+        else state.applyPinchPan(z, pan, c, viewport)
+      orbit(Offset(-40f, 10f))
+      pinch(1.20f, Offset(15f, -20f), Offset(600f, 1100f))
+      // Orbit after pinch must see the new zoom damping, exactly like immediate use.
+      orbit(Offset(-40f, 10f))
+      pinch(0.85f, Offset(-30f, 25f), Offset(500f, 1200f))
+      orbit(Offset(25f, -35f))
+    }
+    val immediate = BookStage3dLabCameraState().also { drive(it, enqueue = false) }
+    val accumulated = BookStage3dLabCameraState().also { drive(it, enqueue = true) }
+    assertTrue(accumulated.flushPendingCameraUpdates())
+
+    assertEquals(immediate.yawDeg, accumulated.yawDeg, 0.001f)
+    assertEquals(immediate.pitchDeg, accumulated.pitchDeg, 0.001f)
+    assertEquals(immediate.zoom, accumulated.zoom, 0.0001f)
+    assertEquals(immediate.panX, accumulated.panX, 0.01f)
+    assertEquals(immediate.panY, accumulated.panY, 0.01f)
+  }
+
+  @Test
+  fun accumulatedRotationCrosses359ToZeroContinuously() {
+    val state = BookStage3dLabCameraState(initialYawDeg = 359f, initialPitchDeg = 15f)
+    // At density 1, -2.78px of drag is about +2 degrees of yaw: 359 -> ~1.
+    state.enqueueOrbitDrag(deltaPx = Offset(-1.39f, 0f), density = 1f)
+    state.enqueueOrbitDrag(deltaPx = Offset(-1.39f, 0f), density = 1f)
+    assertTrue(state.flushPendingCameraUpdates())
+    assertEquals(1f, state.yawDeg, 0.05f)
+    assertTrue(state.yawDeg in 0f..<360f)
+
+    // And backwards across zero without a discontinuity or clamp.
+    val backwards = BookStage3dLabCameraState(initialYawDeg = 1f, initialPitchDeg = 15f)
+    backwards.enqueueOrbitDrag(deltaPx = Offset(1.39f, 0f), density = 1f)
+    backwards.enqueueOrbitDrag(deltaPx = Offset(1.39f, 0f), density = 1f)
+    assertTrue(backwards.flushPendingCameraUpdates())
+    assertEquals(359f, backwards.yawDeg, 0.05f)
+  }
+
+  @Test
+  fun sameDragSlicedAtDifferentFrameRatesLosesNoDelta() {
+    // Same total drag (one second of movement) delivered as 60, 90, 120 or an
+    // irregular burst of events, each batch flushed once per simulated frame.
+    val totalDelta = Offset(-420f, 90f)
+    fun runSliced(eventCount: Int, flushEvery: Int): BookStage3dLabCameraState {
+      val state = BookStage3dLabCameraState()
+      val step = Offset(totalDelta.x / eventCount, totalDelta.y / eventCount)
+      repeat(eventCount) { i ->
+        state.enqueueOrbitDrag(deltaPx = step, density = 2.625f)
+        if ((i + 1) % flushEvery == 0) state.flushPendingCameraUpdates()
+      }
+      state.flushPendingCameraUpdates()
+      return state
+    }
+    val reference = BookStage3dLabCameraState().also {
+      it.applyOrbitDrag(deltaPx = totalDelta, density = 2.625f)
+    }
+    // 60Hz: 60 events flushed per frame-batch of 1; 120Hz input into 60Hz frames:
+    // 120 events flushed every 2; irregular bursts flushed every 7.
+    listOf(60 to 1, 90 to 1, 120 to 2, 240 to 4, 97 to 7).forEach { (events, flushEvery) ->
+      val sliced = runSliced(events, flushEvery)
+      assertEquals(
+        "yaw must not depend on event slicing ($events events)",
+        reference.yawDeg,
+        sliced.yawDeg,
+        0.01f,
+      )
+      assertEquals(
+        "pitch must not depend on event slicing ($events events)",
+        reference.pitchDeg,
+        sliced.pitchDeg,
+        0.01f,
+      )
+    }
+  }
+
+  @Test
+  fun poseReadsReuseCachedInstanceUntilCameraMoves() {
+    val state = BookStage3dLabCameraState()
+    val first = state.pose
+    assertTrue(first === state.pose)
+    state.enqueueOrbitDrag(deltaPx = Offset(-10f, 0f), density = 1f)
+    // Still the same pose until the frame flush applies the delta.
+    assertTrue(first === state.pose)
+    assertTrue(state.flushPendingCameraUpdates())
+    val moved = state.pose
+    assertFalse(first === moved)
+    assertTrue(moved === state.pose)
+    assertEquals(state.yawDeg, moved.yawDeg, 0.0001f)
+    assertEquals(state.pitchDeg, moved.pitchDeg, 0.0001f)
+  }
+
+  @Test
+  fun resetDiscardsPendingDeltasInsteadOfLandingThemAfter() {
+    val state = BookStage3dLabCameraState()
+    state.enqueueOrbitDrag(deltaPx = Offset(-200f, 50f), density = 1f)
+    state.snapReset()
+    assertFalse(state.hasPendingCameraUpdates)
+    assertFalse(state.flushPendingCameraUpdates())
+    assertEquals(BookStage3dLabCameraState.DEFAULT_YAW_DEG, state.yawDeg, 0.0001f)
+    assertEquals(BookStage3dLabCameraState.DEFAULT_PITCH_DEG, state.pitchDeg, 0.0001f)
+  }
 }

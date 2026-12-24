@@ -61,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,7 +139,24 @@ fun BookStage3dLabScreen(
   val backdropBase = MaterialTheme.colorScheme.background
   val backdropCenter = MaterialTheme.colorScheme.surfaceContainerLow
 
+  // Frame-synchronized camera updates (rotation refinement stages 1-2): touch
+  // events only accumulate deltas in the camera state; this loop wakes on the
+  // conflated signal, waits for the next frame, and applies everything at once.
+  // While the book is idle the loop is suspended on the channel and no frame
+  // work runs. Leaving the screen cancels the effect, so no loop can leak or
+  // duplicate; pending deltas stay buffered in the camera state for re-entry.
+  LaunchedEffect(cameraState) {
+    for (ignored in cameraState.frameWakeups) {
+      withFrameNanos { cameraState.flushPendingCameraUpdates() }
+    }
+  }
+
+  val poseProvider = remember(cameraState) { { cameraState.pose } }
+
   val onTriggerReset: () -> Unit = {
+    // Land any not-yet-flushed touch delta before animating, so reset starts
+    // from the pose the finger actually reached.
+    cameraState.flushPendingCameraUpdates()
     resetJob?.cancel()
     resetJob =
       scope.launch {
@@ -215,7 +234,7 @@ fun BookStage3dLabScreen(
                     if (prevPointerCount == 1) {
                       val delta = change.position - change.previousPosition
                       if (delta != Offset.Zero) {
-                        cameraState.applyOrbitDrag(deltaPx = delta, density = density.density)
+                        cameraState.enqueueOrbitDrag(deltaPx = delta, density = density.density)
                       }
                     }
                     // When transitioning from 2->1 finger, skip one frame so lifting a finger
@@ -242,7 +261,7 @@ fun BookStage3dLabScreen(
                     if (prevPointerCount >= 2 && prevSpan > 4f && span > 4f) {
                       val zoomFactor = span / prevSpan
                       val panDelta = Offset(cx - prevCentroid.x, cy - prevCentroid.y)
-                      cameraState.applyPinchPan(
+                      cameraState.enqueuePinchPan(
                         zoomFactor = zoomFactor,
                         panDelta = panDelta,
                         centroid = Offset(cx, cy),
@@ -295,7 +314,7 @@ fun BookStage3dLabScreen(
             publisherText = active.publisherText,
             publicationYear = active.publicationYear,
             totalPages = active.totalPages,
-            pose = cameraState.pose,
+            poseProvider = poseProvider,
             coverWidthDp = coverWidthDp,
             backArtworkKey = active.backArtworkKey,
             testTag = "lab_cinematic_book_3d_stage",

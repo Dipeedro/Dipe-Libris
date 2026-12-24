@@ -76,6 +76,93 @@ data class BookStage3dMetrics(
 )
 
 /**
+ * Reusable projection holder for the draw phase (rotation refinement stages 1-2).
+ *
+ * The pose is read inside the Canvas draw block, so camera state changes invalidate
+ * only drawing, never composition. This holder recomputes the projection at most
+ * once per draw and only when an input actually changed; identical inputs (idle
+ * redraws, unrelated recompositions) reuse the previous projection instance.
+ */
+private class StageProjectionCache {
+  private var cached: BookStage3dProjection? = null
+  private var coverW: Float = Float.NaN
+  private var coverH: Float = Float.NaN
+  private var thicknessPx: Float = Float.NaN
+  private var pose: BookStage3dPose? = null
+  private var stageW: Float = Float.NaN
+  private var stageH: Float = Float.NaN
+  private var boardOverhangPx: Float = Float.NaN
+  private var frontBoardTargetPx: Float = Float.NaN
+  private var backBoardTargetPx: Float = Float.NaN
+  private var shadowGapPx: Float = Float.NaN
+  private var spineRadiusPx: Float = Float.NaN
+  private var foreRadiusPx: Float = Float.NaN
+
+  fun projection(
+    coverW: Float,
+    coverH: Float,
+    thicknessPx: Float,
+    pose: BookStage3dPose,
+    stageW: Float,
+    stageH: Float,
+    boardOverhangPx: Float,
+    frontBoardTargetPx: Float,
+    backBoardTargetPx: Float,
+    shadowGapPx: Float,
+    spineRadiusPx: Float,
+    foreRadiusPx: Float,
+  ): BookStage3dProjection {
+    val current = cached
+    if (
+      current != null &&
+        this.coverW == coverW &&
+        this.coverH == coverH &&
+        this.thicknessPx == thicknessPx &&
+        this.pose == pose &&
+        this.stageW == stageW &&
+        this.stageH == stageH &&
+        this.boardOverhangPx == boardOverhangPx &&
+        this.frontBoardTargetPx == frontBoardTargetPx &&
+        this.backBoardTargetPx == backBoardTargetPx &&
+        this.shadowGapPx == shadowGapPx &&
+        this.spineRadiusPx == spineRadiusPx &&
+        this.foreRadiusPx == foreRadiusPx
+    ) {
+      return current
+    }
+    val computed =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thicknessPx,
+        pose = pose,
+        centerX = stageW * 0.5f,
+        centerY = stageH * 0.47f,
+        boardOverhangPx = boardOverhangPx,
+        frontBoardTargetPx = frontBoardTargetPx,
+        backBoardTargetPx = backBoardTargetPx,
+        shadowGapPx = shadowGapPx,
+        spineRadiusPx = spineRadiusPx,
+        foreRadiusPx = foreRadiusPx,
+      )
+    cached = computed
+    this.coverW = coverW
+    this.coverH = coverH
+    this.thicknessPx = thicknessPx
+    this.pose = pose
+    this.stageW = stageW
+    this.stageH = stageH
+    this.boardOverhangPx = boardOverhangPx
+    this.frontBoardTargetPx = frontBoardTargetPx
+    this.backBoardTargetPx = backBoardTargetPx
+    this.shadowGapPx = shadowGapPx
+    this.spineRadiusPx = spineRadiusPx
+    this.foreRadiusPx = foreRadiusPx
+    return computed
+  }
+}
+
+/**
  * Isolated Stage 1B.2 cinematic closed-hardcover 3D book renderer.
  *
  * Reuses Stage 1A rigid-body projection ([BookStage3dProjection]), Stage 1B.1 homography mapping,
@@ -95,6 +182,10 @@ fun CinematicBook3dStage(
   publicationYear: Int? = null,
   totalPages: Int? = 320,
   pose: BookStage3dPose = BookStage3dPose(),
+  // When provided, the pose is read inside the Canvas draw block instead of during
+  // composition, so interactive camera updates invalidate only drawing. The lambda
+  // must be stable across recompositions (remember it at the call site).
+  poseProvider: (() -> BookStage3dPose)? = null,
   coverWidthDp: Dp = 156.dp,
   contentScale: ContentScale = ContentScale.Crop,
   backArtworkKey: String? = null,
@@ -411,35 +502,45 @@ fun CinematicBook3dStage(
     val backBoardTargetPx = remember(density) { with(density) { BookStage3dDefaults.BACK_BOARD_BASE_DP.toPx() } }
     val shadowGapPx = remember(density) { with(density) { BookStage3dDefaults.SHADOW_GAP_DP.toPx() } }
 
-    val projection =
-      remember(
-        coverW,
-        coverH,
-        thicknessPx,
-        pose,
-        stageW,
-        stageH,
-        boardOverhangPx,
-        frontBoardTargetPx,
-        backBoardTargetPx,
-        shadowGapPx,
-        spineRadiusPx,
-        foreRadiusPx,
-      ) {
-        calculateBookStage3dProjection(
-          widthPx = coverW,
-          heightPx = coverH,
-          thicknessPx = thicknessPx,
-          pose = pose,
-          centerX = stageW * 0.5f,
-          centerY = stageH * 0.47f,
-          boardOverhangPx = boardOverhangPx,
-          frontBoardTargetPx = frontBoardTargetPx,
-          backBoardTargetPx = backBoardTargetPx,
-          shadowGapPx = shadowGapPx,
-          spineRadiusPx = spineRadiusPx,
-          foreRadiusPx = foreRadiusPx,
-        )
+    val projectionCache = remember { StageProjectionCache() }
+
+    // Metrics telemetry (harness/tests only; the Lab passes null) keeps the
+    // original composition-side projection so reporting never depends on a
+    // draw pass having run. Interactive use without metrics stays draw-phase.
+    val metricsProjection =
+      if (onMetricsUpdated != null) {
+        remember(
+          coverW,
+          coverH,
+          thicknessPx,
+          pose,
+          poseProvider,
+          stageW,
+          stageH,
+          boardOverhangPx,
+          frontBoardTargetPx,
+          backBoardTargetPx,
+          shadowGapPx,
+          spineRadiusPx,
+          foreRadiusPx,
+        ) {
+          calculateBookStage3dProjection(
+            widthPx = coverW,
+            heightPx = coverH,
+            thicknessPx = thicknessPx,
+            pose = poseProvider?.invoke() ?: pose,
+            centerX = stageW * 0.5f,
+            centerY = stageH * 0.47f,
+            boardOverhangPx = boardOverhangPx,
+            frontBoardTargetPx = frontBoardTargetPx,
+            backBoardTargetPx = backBoardTargetPx,
+            shadowGapPx = shadowGapPx,
+            spineRadiusPx = spineRadiusPx,
+            foreRadiusPx = foreRadiusPx,
+          )
+        }
+      } else {
+        null
       }
 
     val frontLayouts =
@@ -704,12 +805,13 @@ fun CinematicBook3dStage(
 
     // Metrics telemetry for verification/harness without allocating per draw
     LaunchedEffect(
-      projection,
+      metricsProjection,
       loadedDrawable,
       showTypographicFront,
       backPrepared,
     ) {
-      if (onMetricsUpdated != null) {
+      val projection = metricsProjection
+      if (onMetricsUpdated != null && projection != null) {
         val scratchSrc = FloatArray(8)
         val scratchDst = FloatArray(8)
         val scratchMatVals = FloatArray(9)
@@ -759,6 +861,24 @@ fun CinematicBook3dStage(
           Modifier.width(stageW.toDp()).height(stageH.toDp())
         },
     ) {
+      // Reading the pose here (draw phase) is the core of stage 1: snapshot reads
+      // of yaw/pitch invalidate only this Canvas, not composition.
+      val projection =
+        metricsProjection
+          ?: projectionCache.projection(
+            coverW = coverW,
+            coverH = coverH,
+            thicknessPx = thicknessPx,
+            pose = poseProvider?.invoke() ?: pose,
+            stageW = stageW,
+            stageH = stageH,
+            boardOverhangPx = boardOverhangPx,
+            frontBoardTargetPx = frontBoardTargetPx,
+            backBoardTargetPx = backBoardTargetPx,
+            shadowGapPx = shadowGapPx,
+            spineRadiusPx = spineRadiusPx,
+            foreRadiusPx = foreRadiusPx,
+          )
       renderCinematicBookStage(
         projection = projection,
         material = renderMaterialPalette,
