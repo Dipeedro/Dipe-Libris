@@ -83,6 +83,8 @@ internal data class BookStageMaterialPalette(
   val satinSpecularColor: Color,
   val rimHighlightColor: Color,
   val rimHighlightAlpha: Float,
+  val headbandTerracottaColor: Color,
+  val headbandOffWhiteColor: Color,
   val typographicClothFinish: BookStageSurfaceFinish,
   val typographicBackClothFinish: BookStageSurfaceFinish,
   val photoMatteFinish: BookStageSurfaceFinish,
@@ -100,6 +102,7 @@ internal fun resolveBookStageMaterialPalette(
   themeTone: BookStageThemeTone,
   edgePaletteOverride: BookCoverEdgePalette? = null,
   hasPhotoFrontCover: Boolean = false,
+  enableAdaptiveHeadband: Boolean = true,
 ): BookStageMaterialPalette {
   val isDarkTheme = themeTone == BookStageThemeTone.INK
   val backPalette = resolveBackArtworkRenderPalette(analysis = analysis, isDarkTheme = isDarkTheme)
@@ -230,6 +233,16 @@ internal fun resolveBookStageMaterialPalette(
         )
     }
 
+  val headbandResolution =
+    BookStage3dHeadbandPalette.resolve(
+      groundColor = analysis.groundColor,
+      groundConfidence = analysis.groundConfidence,
+      themeTone = themeTone,
+      enableAdaptive = enableAdaptiveHeadband,
+    )
+  val headbandTerra = headbandResolution.accentColor
+  val headbandCream = headbandResolution.companionColor
+
   val typographicClothFinish =
     BookStageSurfaceFinish(
       sheenScale = if (isDarkTheme) 0.20f else 0.25f,
@@ -286,6 +299,8 @@ internal fun resolveBookStageMaterialPalette(
     satinSpecularColor = Color(0xFFFFFAF0),
     rimHighlightColor = if (isDarkTheme) Color(0xFFE0D2BE) else Color.Transparent,
     rimHighlightAlpha = if (isDarkTheme) 0.20f else 0f,
+    headbandTerracottaColor = headbandTerra,
+    headbandOffWhiteColor = headbandCream,
     typographicClothFinish = typographicClothFinish,
     typographicBackClothFinish = typographicBackClothFinish,
     photoMatteFinish = photoMatteFinish,

@@ -41,7 +41,7 @@ internal enum class RibbonQuadRole(val layerOrder: Int) {
  * for the procedural 3D grosgrain bookmark ribbon. Owned by [StageDrawScratch].
  */
 internal class StageRibbonQuadScratch {
-  // Unified continuous 3D centerline + rotation-minimizing Bishop frame (0 = spine root, last = tip)
+  // Unified continuous 3D centerline + rotation-minimizing Bishop frame (0 = under headband, last = tip)
   var stationCount: Int = 0
   var archExitIdx: Int = 0
   var foldStartIdx: Int = 0
@@ -65,6 +65,7 @@ internal class StageRibbonQuadScratch {
   val stPageHeight = FloatArray(MAX_STATIONS)
   val stArcLen = FloatArray(MAX_STATIONS)
   val stS = FloatArray(MAX_STATIONS)
+  val stIsUnderHeadband = BooleanArray(MAX_STATIONS)
 
   // Exterior quad pool (rim crest + corner wrap + front S-drape + diagonal tip)
   var extCount: Int = 0
@@ -87,7 +88,7 @@ internal class StageRibbonQuadScratch {
   val extIsVisible = BooleanArray(MAX_EXT_QUADS)
   val extOrder = IntArray(MAX_EXT_QUADS)
 
-  // Interior top-of-pages quad pool (drawn in a single unified pass over the top page cut)
+  // Interior top-of-pages quad pool (split cleanly between under-headband root & elevated over-page flow)
   var leadCount: Int = 0
   val leadP0x = FloatArray(MAX_LEAD_QUADS)
   val leadP0y = FloatArray(MAX_LEAD_QUADS)
@@ -104,6 +105,7 @@ internal class StageRibbonQuadScratch {
   val leadRole = IntArray(MAX_LEAD_QUADS)
   val leadSegIdx = IntArray(MAX_LEAD_QUADS)
   val leadS = FloatArray(MAX_LEAD_QUADS)
+  val leadUnderHeadband = BooleanArray(MAX_LEAD_QUADS)
   val leadIsVisible = BooleanArray(MAX_LEAD_QUADS)
   val leadOrder = IntArray(MAX_LEAD_QUADS)
 
@@ -139,6 +141,7 @@ internal class StageRibbonQuadScratch {
   val leadRib1y = FloatArray(MAX_RIBS)
   val leadRibLum = FloatArray(MAX_RIBS)
   val leadRibIsOuter = BooleanArray(MAX_RIBS)
+  val leadRibUnderHeadband = BooleanArray(MAX_RIBS)
   val leadRibIsCrest = BooleanArray(MAX_RIBS)
   val leadRibSegStart = IntArray(MAX_STATIONS)
   val leadRibSegCount = IntArray(MAX_STATIONS)
@@ -178,8 +181,7 @@ internal class StageRibbonQuadScratch {
   var biasCutPx: Float = 0f
   var anchorHandoffGapPx: Float = 0f
   var anchorRootXLocal: Float = 0f
-  var anchorExitXLocal: Float = 0f
-  var anchorExitStationIdx: Int = 0
+  var headbandInnerFootXLocal: Float = 0f
   var maxExitArchHeightPx: Float = 0f
   var maxCornerCrestProtrusionPx: Float = 0f
   var maxDrapeLiftPx: Float = 0f
@@ -291,6 +293,7 @@ internal data class StageRibbonMetrics(
   val minMeasuredThicknessPx: Float,
   val maxMeasuredThicknessPx: Float,
   val anchorLeadGapPx: Float,
+  val anchorTuckedBehindHeadband: Boolean,
   val maxExitArchHeightPx: Float,
   val maxCornerCrestProtrusionPx: Float,
   val maxDrapeLiftPx: Float,
@@ -312,7 +315,7 @@ internal data class StageRibbonMetrics(
 /**
  * Procedural 3D grosgrain bookmark ribbon. The centerline follows the path a physical ribbon
  * takes, so painter's-order partitions can occlude it correctly without a depth buffer:
- * 1. Anchored inside the spine-throat end of the top page cut.
+ * 1. Anchored behind/under the woven headband, seated on the top page cut.
  * 2. A low exit arch that stays below the board rim silhouette, then settles flat on the pages.
  * 3. A seated diagonal glide across the cream top cut, then a flat quarter-turn on the pages so
  *    the ribbon approaches the front board rim perpendicular to it, width already across X.
@@ -325,7 +328,7 @@ internal data class StageRibbonMetrics(
  */
 internal object BookStage3dRibbonGeometry {
   private const val EXIT_ARCH_STEPS = 12
-  private const val ROOT_ARCH_STEPS = 4
+  private const val UNDER_HEADBAND_STEPS = 4
   private const val GLIDE_STEPS = 14
   private const val TURN_STEPS = 10
   private const val APPROACH_STEPS = 8
@@ -506,22 +509,22 @@ internal object BookStage3dRibbonGeometry {
       return stageCenterY + wy * (safeCamZ / denom)
     }
 
-    // 1. Spine-throat root anchor geometry (preserves exact coordinates from commit 261ec02)
+    // 1. Exact headband geometry matching BookStage3dProjection.kt
     val rimEdgeX = -halfW + projection.spineRadiusPx
     val pageCornerCx = pageLeftX + projection.pageSpineRadiusX
     val throatEdgeX = max(rimEdgeX, pageCornerCx)
-    val rootSpanRef =
+    val cordWidthMax =
       (projection.overhangVertPx * 1.72f + projection.thicknessPx * 0.036f).coerceIn(
         2.0f,
         min(projection.overhangVertPx * 2.65f, max(3.0f, projection.pageBlockWidthPx * 0.064f)),
       )
-    val anchorExitX = (throatEdgeX + rootSpanRef).coerceAtMost(dropCenterX - 18f * safeDensity)
-    // Root anchored inside the spine throat hollow
-    val xRoot = (throatEdgeX + rootSpanRef * 0.28f).coerceAtMost(anchorExitX - 0.8f * safeDensity)
+    val headbandInnerFootX = (throatEdgeX + cordWidthMax).coerceAtMost(dropCenterX - 18f * safeDensity)
+    // Root securely behind & under the woven headband pocket
+    val xRoot = (throatEdgeX + cordWidthMax * 0.28f).coerceAtMost(headbandInnerFootX - 0.8f * safeDensity)
     scratch.anchorRootXLocal = xRoot
-    scratch.anchorExitXLocal = anchorExitX
+    scratch.headbandInnerFootXLocal = headbandInnerFootX
 
-    // Safe Z corridor: the lead starts near the front inner wall at the spine throat, glides
+    // Safe Z corridor: the lead starts near the front inner wall behind the headband, glides
     // diagonally deeper across the cream pages, and quarter-turns flat on the page cut so it
     // approaches the front board rim perpendicular to it. The turn radius is bounded by the
     // rear corridor: the full cross-section must stay inside the rear page cut.
@@ -553,7 +556,7 @@ internal object BookStage3dRibbonGeometry {
     val archHeightMax = min(projection.overhangVertPx * 0.46f, 1.05f * safeDensity)
     val yRoot = ySeat
     val yArchPeak = ySeat - archHeightMax
-    val xArchEnd = (anchorExitX + min(14.0f * safeDensity, projection.widthPx * 0.095f)).coerceAtMost(dropCenterX - 24f * safeDensity)
+    val xArchEnd = (headbandInnerFootX + min(14.0f * safeDensity, projection.widthPx * 0.095f)).coerceAtMost(dropCenterX - 24f * safeDensity)
 
     // Flat quarter-turn on the pages: center (xTurnCenter, zGlideBase), radius turnRadius.
     // Starts heading +X at (xTurnCenter, zGlideBase + turnRadius), ends heading -Z at
@@ -582,7 +585,7 @@ internal object BookStage3dRibbonGeometry {
     val zDrapeStartCenter = zFrontOuter - restClear - halfT
 
     var n = 0
-    fun addStation(x: Float, y: Float, z: Float, halfW: Float, s: Float, lift: Float, pageH: Float) {
+    fun addStation(x: Float, y: Float, z: Float, halfW: Float, s: Float, lift: Float, pageH: Float, underHeadband: Boolean) {
       if (n >= StageRibbonQuadScratch.MAX_STATIONS) return
       scratch.stX[n] = x
       scratch.stY[n] = y
@@ -591,6 +594,7 @@ internal object BookStage3dRibbonGeometry {
       scratch.stS[n] = s
       scratch.stLift[n] = lift
       scratch.stPageHeight[n] = pageH
+      scratch.stIsUnderHeadband[n] = underHeadband
       scratch.stArcLen[n] =
         if (n == 0) 0f
         else {
@@ -607,10 +611,12 @@ internal object BookStage3dRibbonGeometry {
     var maxLeadLoft = 0f
     var maxArchH = 0f
 
-    // Stage 1a: Spine-throat root -> anchor exit station -> low rounded exit arch (exact 261ec02 stations)
+    // Stage 1a: Tucked root -> exact headband boundary station -> airy rounded bridge arch
+    // Splitting directly at headbandInnerFootX ensures seamless emergence from under the headband
+    // with zero flat cut and zero bleed over the woven stripes.
     val archSpanX = (xArchEnd - xRoot).coerceAtLeast(1e-4f)
-    val tBoundary = ((anchorExitX - xRoot) / archSpanX).coerceIn(0.05f, 0.90f)
-    fun addArchStation(t: Float) {
+    val tBoundary = ((headbandInnerFootX - xRoot) / archSpanX).coerceIn(0.05f, 0.90f)
+    fun addArchStation(t: Float, underHeadband: Boolean) {
       val x = xRoot + (xArchEnd - xRoot) * t
       val z = zRoot + (zGlideBase - zRoot) * (t * t * (3f - 2f * t))
       val archCurve = sin(t * PI.toFloat()).let { it * it }
@@ -620,18 +626,18 @@ internal object BookStage3dRibbonGeometry {
       if (hAbovePages > maxLeadLoft) maxLeadLoft = hAbovePages
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
-      addStation(x, y, z, safeHalfTopW, t * 0.14f, hAbovePages, hAbovePages)
+      addStation(x, y, z, safeHalfTopW, t * 0.14f, hAbovePages, hAbovePages, underHeadband)
     }
-    for (k in 0 until ROOT_ARCH_STEPS) {
-      val t = tBoundary * (k.toFloat() / ROOT_ARCH_STEPS.toFloat())
-      addArchStation(t)
+    for (k in 0 until UNDER_HEADBAND_STEPS) {
+      val t = tBoundary * (k.toFloat() / UNDER_HEADBAND_STEPS.toFloat())
+      addArchStation(t, underHeadband = true)
     }
-    scratch.anchorExitStationIdx = n
-    addArchStation(tBoundary)
+    // Exact shared boundary station at headbandInnerFootX (ends last under-headband seg, starts first over-page seg)
+    addArchStation(tBoundary, underHeadband = false)
     val overArchSteps = EXIT_ARCH_STEPS - 3
     for (k in 1..overArchSteps) {
       val t = tBoundary + (1f - tBoundary) * (k.toFloat() / (overArchSteps + 1).toFloat())
-      addArchStation(t)
+      addArchStation(t, underHeadband = false)
     }
 
     // Stage 1b: Seated diagonal glide across the cream top pages, from the front-wall corridor
@@ -651,7 +657,7 @@ internal object BookStage3dRibbonGeometry {
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
       val hw = safeHalfTopW + (hwTurn - safeHalfTopW) * (inwardRamp * inwardRamp)
-      addStation(x, ySeat, z, hw, 0.14f + t * 0.20f, seatHeight, seatHeight)
+      addStation(x, ySeat, z, hw, 0.14f + t * 0.20f, seatHeight, seatHeight, false)
     }
 
     // Stage 1c: Flat quarter-turn on the page cut. Normal stays up, width rotates in the page
@@ -663,7 +669,7 @@ internal object BookStage3dRibbonGeometry {
       val z = zGlideBase + turnRadius * cos(theta)
       if (z < minLeadZ) minLeadZ = z
       if (z > maxLeadZ) maxLeadZ = z
-      addStation(x, ySeat, z, hwTurn, 0.34f + t * 0.10f, seatHeight, seatHeight)
+      addStation(x, ySeat, z, hwTurn, 0.34f + t * 0.10f, seatHeight, seatHeight, false)
     }
     scratch.topLeadBowSpanZPx = if (minLeadZ <= maxLeadZ) maxLeadZ - minLeadZ else 0f
     scratch.topLeadMaxYLoftPx = maxLeadLoft
@@ -685,7 +691,7 @@ internal object BookStage3dRibbonGeometry {
       )
       val pageH = (pageTopY - y).coerceAtLeast(0f)
       val hw = hwTurn + (halfRW - hwTurn) * (t * t * (3f - 2f * t))
-      addStation(dropCenterX, y, z, hw, 0.44f + t * 0.08f, pageH, pageH)
+      addStation(dropCenterX, y, z, hw, 0.44f + t * 0.08f, pageH, pageH, false)
     }
 
     // Stage 2: Rim crest + corner wrap. The crest station is the partition boundary: segments
@@ -696,7 +702,7 @@ internal object BookStage3dRibbonGeometry {
     scratch.maxCornerCrestProtrusionPx = boardTopRimAtDrop - (yCrest - halfT)
     addStation(
       dropCenterX, yCrest, zCrest, halfRW, 0.52f,
-      max(0f, zFrontOuter - (zCrest + halfT)), (pageTopY - yCrest).coerceAtLeast(0f),
+      max(0f, zFrontOuter - (zCrest + halfT)), (pageTopY - yCrest).coerceAtLeast(0f), false,
     )
     // Horizontal run over the board top edge to the corner arc start.
     for (i in 1..2) {
@@ -704,7 +710,7 @@ internal object BookStage3dRibbonGeometry {
       val z = zCrest + (zFrontOuter - zCrest) * t
       addStation(
         dropCenterX, yCrest, z, halfRW, 0.52f + t * 0.02f,
-        max(0f, zFrontOuter - (z + halfT)), (pageTopY - yCrest).coerceAtLeast(0f),
+        max(0f, zFrontOuter - (z + halfT)), (pageTopY - yCrest).coerceAtLeast(0f), false,
       )
     }
     // Quarter arc around the outer corner point (rim, zFrontOuter) at centerline radius
@@ -716,7 +722,7 @@ internal object BookStage3dRibbonGeometry {
       val z = zFrontOuter - wrapRadius * sin(theta)
       addStation(
         dropCenterX, y, z, halfRW, 0.54f + t * 0.03f,
-        max(0f, zFrontOuter - (z + halfT)), (pageTopY - y).coerceAtLeast(0f),
+        max(0f, zFrontOuter - (z + halfT)), (pageTopY - y).coerceAtLeast(0f), false,
       )
     }
     // Short vertical settle from the corner arc to the drape rest clearance.
@@ -726,7 +732,7 @@ internal object BookStage3dRibbonGeometry {
       val z = (zFrontOuter - wrapRadius) + (zDrapeStartCenter - (zFrontOuter - wrapRadius)) * (t * t * (3f - 2f * t))
       addStation(
         dropCenterX, y, z, halfRW, 0.57f + t * 0.03f,
-        max(0f, zFrontOuter - (z + halfT)), 0f,
+        max(0f, zFrontOuter - (z + halfT)), 0f, false,
       )
     }
 
@@ -754,7 +760,7 @@ internal object BookStage3dRibbonGeometry {
           wave * wave * gentleBillow * (1f - 0.52f * t)
       if (innerLift > maxDrapeInnerLift) maxDrapeInnerLift = innerLift
       val zCenter = zFrontOuter - innerLift - halfT
-      addStation(x, y, zCenter, halfRW, 0.60f + t * 0.40f, innerLift, 0f)
+      addStation(x, y, zCenter, halfRW, 0.60f + t * 0.40f, innerLift, 0f, false)
     }
     scratch.stationCount = n
     scratch.swaySpanPx = if (minDrapeX <= maxDrapeX) maxDrapeX - minDrapeX else 0f
@@ -776,7 +782,7 @@ internal object BookStage3dRibbonGeometry {
 
     // 3. Seed true rotation-minimizing parallel transport (Bishop frame) at the front drape entry:
     //    W_seed = (-1, 0, 0) locks width squarely along the front cover board, then transports backward
-    //    smoothly through the rim wrap, approach, flat turn, glide, and arch to the spine root.
+    //    smoothly through the rim wrap, approach, flat turn, glide, and arch to the headband root.
     val seed = scratch.drapeStartIdx.coerceIn(0, max(0, n - 1))
     run {
       val tx = scratch.stTx[seed]; val ty = scratch.stTy[seed]; val tz = scratch.stTz[seed]
@@ -937,13 +943,19 @@ internal object BookStage3dRibbonGeometry {
     scratch.anchorHandoffGapPx = 0f
 
     // 4. Record height-aware cast shadow quads strictly on the flat cream top cut starting at the
-    //    exact spine-root exit boundary (preserving the exact shadow ramp and feathered edge).
+    //    exact headband inner foot (zero flat slab hidden behind the headband, zero floating corner disc).
     val pageFlatMaxX = (halfW - foreRadiusPx - 0.6f * safeDensity).coerceAtLeast(pageLeftX + 4f * safeDensity)
-    val anchorExitIdx = scratch.anchorExitStationIdx
+    var hbBoundaryIdx = 0
+    for (i in 0 until n) {
+      if (!scratch.stIsUnderHeadband[i]) {
+        hbBoundaryIdx = i
+        break
+      }
+    }
     var pShCount = 0
-    val archSpan = max(1, scratch.archExitIdx - anchorExitIdx).toFloat()
+    val archSpan = max(1, scratch.archExitIdx - hbBoundaryIdx).toFloat()
     val foldEndIdx = scratch.foldStartIdx
-    for (i in anchorExitIdx until foldEndIdx) {
+    for (i in hbBoundaryIdx until foldEndIdx) {
       val x0 = scratch.stX[i]
       val x1 = scratch.stX[i + 1]
       if (x0 >= pageFlatMaxX) break
@@ -975,10 +987,10 @@ internal object BookStage3dRibbonGeometry {
       scratch.pSh3x[pShCount] = screenX(worldX(l1x, shY, l1z), worldZ(l1x, shY, l1z))
       scratch.pSh3y[pShCount] = screenY(worldY(l1x, shY, l1z), worldZ(l1x, shY, l1z))
       val hAvg = (h0 + h1) * 0.5f
-      val rootFade = ((i - anchorExitIdx + 0.35f) / 3.2f).coerceIn(0f, 1f)
+      val rootFade = ((i - hbBoundaryIdx + 0.35f) / 3.2f).coerceIn(0f, 1f)
       val cornerFade = ((pageFlatMaxX - x1) / (6.5f * safeDensity)).coerceIn(0f, 1f)
       val foldEndFade = ((foldEndIdx - 1 - i).toFloat() / 3.5f).coerceIn(0.08f, 1f)
-      val archU = ((i - anchorExitIdx).toFloat() / archSpan).coerceIn(0f, 1f)
+      val archU = ((i - hbBoundaryIdx).toFloat() / archSpan).coerceIn(0f, 1f)
       val archBoost = 1f + sin(archU * PI.toFloat()).let { it * it } * 0.35f
       val heightFactor = (hAvg / (2.5f * safeDensity)).coerceIn(0f, 1f)
       scratch.pShAlphaMul[pShCount] =
@@ -1022,6 +1034,7 @@ internal object BookStage3dRibbonGeometry {
       role: RibbonQuadRole,
       segIdx: Int,
       sMid: Float,
+      underHeadband: Boolean,
     ): Int {
       val idx = scratch.leadCount
       if (idx >= StageRibbonQuadScratch.MAX_LEAD_QUADS) return -1
@@ -1053,6 +1066,7 @@ internal object BookStage3dRibbonGeometry {
       scratch.leadRole[idx] = role.ordinal
       scratch.leadSegIdx[idx] = segIdx
       scratch.leadS[idx] = sMid
+      scratch.leadUnderHeadband[idx] = underHeadband
       // Strict positive-winding culling eliminates degenerate/edge-on filament slivers
       scratch.leadIsVisible[idx] = facing > 0.010f && signedArea2 > 0.04f
       scratch.leadOrder[idx] = idx
@@ -1181,26 +1195,27 @@ internal object BookStage3dRibbonGeometry {
       scratch.segInSelR1y[i] = screenY(worldY(isr1x, isr1y, isr1z), worldZ(isr1x, isr1y, isr1z))
 
       if (i < scratch.foldStartIdx) {
+        val underHb = scratch.stIsUnderHeadband[i]
         val topIdx =
           emitLeadQuad(
             oL0x, oL0y, oL0z, oR0x, oR0y, oR0z, oR1x, oR1y, oR1z, oL1x, oL1y, oL1z,
-            mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP, i, sMid,
+            mnx, mny, mnz, RibbonQuadRole.TOP_LEAD_TOP, i, sMid, underHb,
           )
         val innerIdx =
           emitLeadQuad(
             iR0x, iR0y, iR0z, iL0x, iL0y, iL0z, iL1x, iL1y, iL1z, iR1x, iR1y, iR1z,
-            -mnx, -mny, -mnz, RibbonQuadRole.TOP_LEAD_INNER, i, sMid,
+            -mnx, -mny, -mnz, RibbonQuadRole.TOP_LEAD_INNER, i, sMid, underHb,
           )
         if ((topIdx >= 0 && scratch.leadIsVisible[topIdx]) || (innerIdx >= 0 && scratch.leadIsVisible[innerIdx])) {
           scratch.leadSelvageCount++
         }
         emitLeadQuad(
           iL0x, iL0y, iL0z, oL0x, oL0y, oL0z, oL1x, oL1y, oL1z, iL1x, iL1y, iL1z,
-          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid,
+          mwx, mwy, mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid, underHb,
         )
         emitLeadQuad(
           oR0x, oR0y, oR0z, iR0x, iR0y, iR0z, iR1x, iR1y, iR1z, oR1x, oR1y, oR1z,
-          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid,
+          -mwx, -mwy, -mwz, RibbonQuadRole.TOP_LEAD_SIDE, i, sMid, underHb,
         )
       } else {
         val isFold = i < scratch.drapeStartIdx
@@ -1302,6 +1317,7 @@ internal object BookStage3dRibbonGeometry {
             scratch.leadRib1x[ri] = sx1; scratch.leadRib1y[ri] = sy1
             scratch.leadRibLum[ri] = lum
             scratch.leadRibIsOuter[ri] = isOuterFacing
+            scratch.leadRibUnderHeadband[ri] = scratch.stIsUnderHeadband[seg]
             scratch.leadRibIsCrest[ri] = isCrest
             scratch.leadRibCount = ri + 1
           }
@@ -1449,6 +1465,7 @@ internal object BookStage3dRibbonGeometry {
       minMeasuredThicknessPx = if (minThick == Float.MAX_VALUE) scratch.ribbonThicknessPx else minThick,
       maxMeasuredThicknessPx = maxThick,
       anchorLeadGapPx = scratch.anchorHandoffGapPx,
+      anchorTuckedBehindHeadband = scratch.anchorRootXLocal < scratch.headbandInnerFootXLocal,
       maxExitArchHeightPx = scratch.maxExitArchHeightPx,
       maxCornerCrestProtrusionPx = scratch.maxCornerCrestProtrusionPx,
       maxDrapeLiftPx = scratch.maxDrapeLiftPx,
@@ -1524,16 +1541,28 @@ internal object BookStage3dRibbonGeometry {
   }
 
   /**
+   * Renders the portion of the ribbon tucked strictly beneath/behind the woven headband.
+   * Called *before* `renderEndCapWovenHeadband`.
+   */
+  fun DrawScope.renderLeadUnderHeadband(
+    ribbonColor: Color,
+    material: BookStageMaterialPalette,
+    scratch: StageRibbonQuadScratch,
+  ) {
+    renderLeadPartition(ribbonColor, material, scratch, drawUnderHeadband = true, drawPageShadows = false)
+  }
+
+  /**
    * Renders height-aware cast shadows onto the cream top pages, the elevated exit arch emerging
-   * from the spine trough, the diagonal relaxed flow across the pages, and UV-locked grosgrain ribs
-   * in a single unified pass.
+   * above the headband, the diagonal relaxed flow across the pages, and UV-locked grosgrain ribs.
+   * Called *after* `renderEndCapWovenHeadband`.
    */
   fun DrawScope.renderLeadOverPages(
     ribbonColor: Color,
     material: BookStageMaterialPalette,
     scratch: StageRibbonQuadScratch,
   ) {
-    renderLeadPartition(ribbonColor, material, scratch, drawPageShadows = true)
+    renderLeadPartition(ribbonColor, material, scratch, drawUnderHeadband = false, drawPageShadows = true)
   }
 
   private fun undersidePocketDepth(sMid: Float): Float {
@@ -1547,6 +1576,7 @@ internal object BookStage3dRibbonGeometry {
     ribbonColor: Color,
     material: BookStageMaterialPalette,
     scratch: StageRibbonQuadScratch,
+    drawUnderHeadband: Boolean,
     drawPageShadows: Boolean,
   ) {
     if (scratch.leadCount == 0) return
@@ -1679,7 +1709,7 @@ internal object BookStage3dRibbonGeometry {
       // Strict per-quad painter's order: fill -> warp grain -> owning ribs -> owning selvages
       for (orderIdx in 0 until scratch.leadCount) {
         val i = scratch.leadOrder[orderIdx]
-        if (!scratch.leadIsVisible[i]) continue
+        if (!scratch.leadIsVisible[i] || scratch.leadUnderHeadband[i] != drawUnderHeadband) continue
         val normal = StageVec3(scratch.leadNx[i], scratch.leadNy[i], scratch.leadNz[i])
         val roleOrd = scratch.leadRole[i]
         val isSide = roleOrd == RibbonQuadRole.TOP_LEAD_SIDE.ordinal

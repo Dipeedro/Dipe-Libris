@@ -133,11 +133,11 @@ class BookStage3dRibbonGeometryTest {
             0.001f,
           )
           assertTrue(
-            "Ribbon root must sit strictly behind the spine exit boundary at $ctx (root=${scratch.anchorRootXLocal}, exit=${scratch.anchorExitXLocal})",
-            scratch.anchorRootXLocal < scratch.anchorExitXLocal,
+            "Ribbon root must be tucked behind/under the woven headband at $ctx",
+            m.anchorTuckedBehindHeadband,
           )
           assertTrue(
-            "Exit arch must rise visibly above spine trough at $ctx (arch=${m.maxExitArchHeightPx / density}dp)",
+            "Exit arch must rise visibly above headband pocket at $ctx (arch=${m.maxExitArchHeightPx / density}dp)",
             m.maxExitArchHeightPx >= 0.90f * density,
           )
           assertTrue(
@@ -928,7 +928,7 @@ class BookStage3dRibbonGeometryTest {
 
   @Test
   @Config(sdk = [36], qualifiers = "xxhdpi")
-  fun reproducesRibbonOcclusionAndPartitionFromUserScreenshots() {
+  fun reproducesHeadbandAndRibbonBugsFromUserScreenshots() {
     val density = 3.0f
     val coverW = 156f * density
     val coverH = 234f * density
@@ -965,6 +965,10 @@ class BookStage3dRibbonGeometryTest {
           spineRadiusPx = 8f * density,
           foreRadiusPx = 16f * density,
         )
+      val hbVis = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      val hbV30 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart >= 0.30f }
+      val hbV00 = proj.spineTopEndCap.quads.count { it.isVisible && it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.vStart < 0.30f }
+      val topAct = proj.spineTopEndCap.isVisible && hbVis > 0
       val extInFront = BookStage3dRibbonGeometry.exteriorDrawsAfterOuterShell(proj)
       val m = BookStage3dRibbonGeometry.inspectMetrics(proj, density, scratch)
       assertEquals(
@@ -974,12 +978,12 @@ class BookStage3dRibbonGeometryTest {
       )
       if (!proj.frontFace.isVisible && pose.yawDeg !in 88f..94f) {
         assertFalse(
-          "Ribbon exterior must draw behind pages when front cover is hidden at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
+          "Ribbon exterior must draw behind pages/headband when front cover is hidden at yaw=${pose.yawDeg} pitch=${pose.pitchDeg}",
           m.exteriorDrawsAfterOuterShell,
         )
       }
       if (pose.yawDeg in 262f..270f && pose.pitchDeg > 0f) {
-        assertTrue("Spine top end cap must remain active when top cut is open at yaw=${pose.yawDeg}", proj.spineTopEndCap.isVisible)
+        assertTrue("Headband must remain active when spine top cut is open at yaw=${pose.yawDeg}", topAct)
         assertFalse("Front drape must stay behind spine/pages at yaw=${pose.yawDeg}", m.exteriorDrawsAfterOuterShell)
       }
       if (pose.yawDeg in 90f..91f && pose.pitchDeg <= 2f) {
@@ -989,7 +993,7 @@ class BookStage3dRibbonGeometryTest {
         "REPRO 157p yaw=${pose.yawDeg} pitch=${pose.pitchDeg}: " +
           "fnz=${"%.4f".format(proj.frontFace.normal3d.z)} fVis=${proj.frontFace.isVisible} " +
           "topVis=${proj.pageTopCenterFace.isVisible} topFacing=${"%.4f".format(proj.pageTopCenterFace.facingRatio)} " +
-          "topCapVis=${proj.spineTopEndCap.isVisible} " +
+          "hbVis=$hbVis(v0=$hbV00,v30=$hbV30) topAct=$topAct " +
           "extInFront=$extInFront " +
           "leadSelf=${m.leadSelfIntersectionCount} extSelf=${m.extSelfIntersectionCount}"
       )
@@ -1338,12 +1342,20 @@ class BookStage3dRibbonGeometryTest {
           )
         }
 
-        // Fix C: Exact station at anchorExitXLocal & feathered pShAlphaMul (preserving exact 261ec02 coordinates)
-        val boundaryIdx = scratch.anchorExitStationIdx
-        assertTrue("Fix C: Missing anchor exit boundary station at $ctx", boundaryIdx > 0)
+        // Fix C: Exact station at headbandInnerFootX with monotonic under->over flag & feathered pShAlphaMul
+        var boundaryIdx = -1
+        for (i in 1 until scratch.stationCount) {
+          if (scratch.stIsUnderHeadband[i - 1] && !scratch.stIsUnderHeadband[i]) {
+            assertEquals("Fix C: Expected single under->over transition at $ctx", -1, boundaryIdx)
+            boundaryIdx = i
+          } else if (boundaryIdx >= 0) {
+            assertFalse("Fix C: Station reverted under headband after boundary at $ctx i=$i", scratch.stIsUnderHeadband[i])
+          }
+        }
+        assertTrue("Fix C: Missing headband boundary station at $ctx", boundaryIdx > 0)
         assertTrue(
-          "Fix C: Boundary station must sit on anchorExitXLocal at $ctx (x=${scratch.stX[boundaryIdx]}, exit=${scratch.anchorExitXLocal})",
-          abs(scratch.stX[boundaryIdx] - scratch.anchorExitXLocal) <= 0.02f,
+          "Fix C: Boundary station must sit on headbandInnerFootX at $ctx (x=${scratch.stX[boundaryIdx]}, foot=${scratch.headbandInnerFootXLocal})",
+          abs(scratch.stX[boundaryIdx] - scratch.headbandInnerFootXLocal) <= 0.02f,
         )
         assertTrue("Fix C: Expected >=8 page shadow quads at $ctx (${scratch.pageShadowCount})", scratch.pageShadowCount >= 8)
         for (k in 0 until scratch.pageShadowCount) {
@@ -1351,7 +1363,7 @@ class BookStage3dRibbonGeometryTest {
           assertTrue("Fix C: Invalid pShAlphaMul=$m at $ctx k=$k", m.isFinite() && m in 0f..1.35f)
         }
         assertTrue(
-          "Fix C: Page shadow must fade in softly from spine exit boundary at $ctx (m0=${scratch.pShAlphaMul[0]}, m3=${scratch.pShAlphaMul[3]})",
+          "Fix C: Page shadow must fade in softly from headband foot at $ctx (m0=${scratch.pShAlphaMul[0]}, m3=${scratch.pShAlphaMul[3]})",
           scratch.pShAlphaMul[0] < scratch.pShAlphaMul[3],
         )
         assertTrue(
@@ -1363,7 +1375,7 @@ class BookStage3dRibbonGeometryTest {
           println(
             "ABC OK ${pages}p: rearMinMargin=${"%.2f".format(worstRearMarginPx / density)}dp " +
               "inSlope=${"%.3f".format(dzIn / dyIn)} " +
-              "exitIdx=$boundaryIdx xErr=${"%.4f".format(abs(scratch.stX[boundaryIdx] - scratch.anchorExitXLocal))} " +
+              "hbIdx=$boundaryIdx xErr=${"%.4f".format(abs(scratch.stX[boundaryIdx] - scratch.headbandInnerFootXLocal))} " +
               "pSh=[${"%.2f".format(scratch.pShAlphaMul[0])}..${"%.2f".format(scratch.pShAlphaMul[scratch.pageShadowCount - 1])}]"
           )
         }

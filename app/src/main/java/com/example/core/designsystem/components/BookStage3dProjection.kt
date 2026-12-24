@@ -238,7 +238,8 @@ data class BookStageCornerArcSample(
 )
 
 enum class BookStageSpineEndCapPartKind {
-  SPINE_TROUGH_STEP_WALL,
+  HEADBAND_STEP_WALL,
+  WOVEN_HEADBAND,
   SPINE_INNER_LINER,
   CORNER_CAVITY_BRIDGE,
   FRONT_INNER_CHEEK,
@@ -1904,7 +1905,7 @@ fun calculateBookStage3dProjection(
     )
 
   // Explicit top (-Y) and bottom (+Y) spine end-cap closures sealing outer spine shell,
-  // 8.dp board corner thickness, front/back inner cheeks, spine trough step, and cavity bridge
+  // 8.dp board corner thickness, front/back inner cheeks, headband step, and cavity bridge
   fun buildSpineEndCap(isTop: Boolean): BookStageSpineEndCap {
     val ySign = if (isTop) -1f else +1f
     val yOuter = if (isTop) -halfH else +halfH
@@ -2043,7 +2044,7 @@ fun calculateBookStage3dProjection(
       )
     }
 
-    // 3. Recessed hollow spine trough step wall between outer board rim and page-block spine edge
+    // 3. Recessed hollow spine trough + curved 3D woven headband nestled along the paper-block spine throat
     val rimEdgeX = -halfW + safeSpineR
     val bandCols = BookStage3dDefaults.SPINE_SEGMENT_COUNT
     val bandBaseX = pageLeftX
@@ -2058,7 +2059,7 @@ fun calculateBookStage3dProjection(
       val z0 = zFrontInner + f0 * (zBackInner - zFrontInner)
       val z1 = zFrontInner + f1 * (zBackInner - zFrontInner)
       appendEndCapQuad(
-        partKind = BookStageSpineEndCapPartKind.SPINE_TROUGH_STEP_WALL,
+        partKind = BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL,
         rawLocalPts =
           listOf(
             StageVec3(rimEdgeX, yOuter, z0),
@@ -2090,21 +2091,85 @@ fun calculateBookStage3dProjection(
       return 0f
     }
 
-    // Curved internal rear liner (spineInnerLiner) sealing the hollow spine cavity along
-    // spineBulgeAtLocalZ(z) from zFrontInner to zBackInner directly down to the page-block spine edge.
-    // Normals face inward toward the cavity opening (+X, ySign * +Y), closing the rear gap from
-    // front/fore-edge/oblique views while staying back-face culled from outside the spine.
+    // Refined woven headband (trancelim / cabeceado): softly rounded compact textile bead seated
+    // tightly against the curved inner spine contour from zFrontInner to zBackInner, eliminating
+    // the exposed cream/step-wall channel while remaining strictly below board rims (cejas).
     if (overhangVert > 0.35f && pageBlockDepth > 0.6f) {
       val throatEdgeX = max(rimEdgeX, pageCornerCx)
+      val cordHeightMax = (overhangVert * 0.935f).coerceIn(0.65f, overhangVert * 0.945f)
+      val cordWidthMax =
+        (overhangVert * 1.72f + safeD * 0.036f).coerceIn(
+          2.0f,
+          min(overhangVert * 2.65f, max(3.0f, pageBlockWidth * 0.064f)),
+        )
+      // Minimal clearance keeping board corner rims (SPINE_BOARD_CORNER_RIM) and spine shell cleanly separated
       val innerWallClearance = min(0.55f, overhangVert * 0.12f)
-      val linerBaseX =
-        min(
-          rimEdgeX - innerWallClearance * 0.25f,
-          max(
-            pageLeftX + innerWallClearance,
-            throatEdgeX - min(safeSpineR * 0.06f, overhangVert * 0.14f),
+      // Shoulder height fraction (0.96 of cordHeightMax => ~0.90 of overhangVert, strictly below board rims)
+      val crestShoulderFrac = 0.96f
+      val crestEndOff = (overhangVert - cordHeightMax * crestShoulderFrac).coerceIn(0f, safeSpineR)
+      val crestSinA = if (safeSpineR > 1e-4f) (1f - crestEndOff / safeSpineR).coerceIn(0f, 1f) else 1f
+      val crestCosA = sqrt((1f - crestSinA * crestSinA).coerceAtLeast(0f))
+      val boardInnerAtCrestX = -halfW + safeSpineR * (1f - crestCosA)
+      // Outer upper shoulder tucks cleanly right inside the spine overhang pocket without crossing boardInnerAtCrestX
+      val outerShoulderEndX =
+        max(
+          boardInnerAtCrestX + innerWallClearance * 2.2f,
+          throatEdgeX - min(safeSpineR * 0.06f, overhangVert * 0.14f),
+        )
+      val footEndX =
+        max(
+          pageLeftX + innerWallClearance,
+          min(
+            throatEdgeX - min(pageSpineRadiusX * 0.38f, overhangVert * 0.80f),
+            outerShoulderEndX - min(cordWidthMax * 0.16f, pageSpineRadiusX * 0.18f),
           ),
         )
+
+      fun endSafeArch(f: Float): Float = sin(PI * f).toFloat().coerceIn(0f, 1f)
+      fun bandEndTaper(f: Float): Float = 0.94f + 0.06f * sin(PI * f).toFloat()
+      fun spineTuckForZ(z: Float, f: Float, cosScale: Float): Float {
+        val localBulge = spineBulgeAtLocalZ(z)
+        return (localBulge * cosScale * endSafeArch(f)).coerceAtLeast(0f)
+      }
+      fun footYOnPageCorner(x: Float): Float {
+        if (pageSpineRadiusX <= 0.25f || pageSpineRadiusY <= 0.25f || x >= pageCornerCx) {
+          return yPageEnd
+        }
+        val dxNorm = ((pageCornerCx - x) / pageSpineRadiusX).coerceIn(0f, 1f)
+        val drop = pageSpineRadiusY * (1f - sqrt((1f - dxNorm * dxNorm).coerceAtLeast(0f)))
+        return pageCornerCy + ySign * (pageSpineRadiusY - drop)
+      }
+
+      fun bandPointLocal(f: Float, vFrac: Float): StageVec3 {
+        val taper = bandEndTaper(f)
+        val w = cordWidthMax * taper
+        val h = cordHeightMax * taper
+        val z = zFrontInner + f * (zBackInner - zFrontInner)
+        // Outer spine-side tuck follows the real curved spine bulge (clamped strictly inside spine wall)
+        val footArch = min(spineTuckForZ(z, f, 0.36f), (footEndX - (pageLeftX + innerWallClearance)).coerceAtLeast(0f))
+        val maxShoulderArch = (outerShoulderEndX - (boardInnerAtCrestX + innerWallClearance)).coerceAtLeast(0f)
+        val shoulderArch = min(spineTuckForZ(z, f, crestCosA * 0.72f), maxShoulderArch)
+
+        val xFoot = footEndX - footArch
+        val xShoulder = outerShoulderEndX - shoulderArch
+        // Inner crest extends cleanly over the page block (~0.76..1.00 * w past throatEdgeX) so the
+        // woven bead stays visible over the spine rim from spine-over views (yaw 240°-330°) while
+        // keeping its spine-side foot/shoulder flush inside the curved hollow.
+        val xCrestInner = throatEdgeX + w * 0.78f
+        val xInnerFoot = throatEdgeX + w * 1.00f
+
+        return when {
+          vFrac <= 0.001f -> StageVec3(xFoot, footYOnPageCorner(xFoot), z)
+          vFrac <= 0.30f -> StageVec3(xShoulder, yPageEnd + ySign * (h * crestShoulderFrac), z)
+          vFrac <= 0.70f -> StageVec3(xCrestInner, yPageEnd + ySign * (h * 0.95f), z)
+          else -> StageVec3(xInnerFoot, yPageEnd, z)
+        }
+      }
+
+      // Curved internal rear liner (spineInnerLiner) sealing the hollow behind headband/tailband
+      // along spineBulgeAtLocalZ(z) from zFrontInner to zBackInner.
+      // Normals face inward toward the cavity opening (+X, ySign * +Y), closing the rear gap from
+      // front/fore-edge/oblique views while staying back-face culled from outside the spine.
       val rimTopEndOff = (overhangVert * 0.03f).coerceIn(0.14f, min(0.45f, safeSpineR * 0.25f))
       val rimTopSinA = if (safeSpineR > 1e-4f) (1f - rimTopEndOff / safeSpineR).coerceIn(0f, 1f) else 1f
       val rimTopCosA = sqrt((1f - rimTopSinA * rimTopSinA).coerceAtLeast(0f))
@@ -2112,24 +2177,17 @@ fun calculateBookStage3dProjection(
       val yRimTop = yOuter - ySign * rimTopEndOff
       val yRimLip = yOuter - ySign * (rimTopEndOff * 0.55f)
 
-      fun endSafeArch(f: Float): Float = sin(PI * f).toFloat().coerceIn(0f, 1f)
-      fun spineTuckForZ(z: Float, f: Float, cosScale: Float): Float {
-        val localBulge = spineBulgeAtLocalZ(z)
-        return (localBulge * cosScale * endSafeArch(f)).coerceAtLeast(0f)
-      }
-      fun linerBasePt(f: Float): StageVec3 {
-        val z = zFrontInner + f * (zBackInner - zFrontInner)
-        return StageVec3(linerBaseX, yPageEnd, z)
-      }
       fun linerInnerRimPt(f: Float): StageVec3 {
         val z = zFrontInner + f * (zBackInner - zFrontInner)
+        val shoulderPt = bandPointLocal(f, 0.30f)
         val rimArch = spineTuckForZ(z, f, rimTopCosA * 0.72f)
         val rawX = boardInnerAtRimTopX - rimArch + innerWallClearance * 0.35f
         val minSafeX = -halfW + innerWallClearance * 0.35f
-        val maxSafeX = linerBaseX - 0.15f
+        val maxSafeX = shoulderPt.x - 0.15f
         val x = rawX.coerceIn(min(minSafeX, maxSafeX), max(minSafeX, maxSafeX))
         return StageVec3(x, yRimTop, z)
       }
+
       fun linerOuterRimLipPt(f: Float): StageVec3 {
         val z = zFrontInner + f * (zBackInner - zFrontInner)
         val innerPt = linerInnerRimPt(f)
@@ -2144,24 +2202,65 @@ fun calculateBookStage3dProjection(
         val zMid = zFrontInner + fMid * (zBackInner - zFrontInner)
         val midBulge = spineBulgeAtLocalZ(zMid)
         val dxdZSlope =
-          (-midBulge * rimTopCosA * 0.50f * PI.toFloat() * cos(PI * fMid).toFloat()) /
+          (-midBulge * crestCosA * 0.50f * PI.toFloat() * cos(PI * fMid).toFloat()) /
             pageBlockDepth.coerceAtLeast(1f)
 
-        // Row 0 bridges spine rim lip to curved inner wall; Row 1 seals curved inner wall down to
-        // the structural page-block spine junction (yPageEnd).
+        val p00 = bandPointLocal(f0, 0f)
+        val p10 = bandPointLocal(f1, 0f)
+        val p01 = bandPointLocal(f0, 0.30f)
+        val p11 = bandPointLocal(f1, 0.30f)
+        val p02 = bandPointLocal(f0, 0.70f)
+        val p12 = bandPointLocal(f1, 0.70f)
+        val p03 = bandPointLocal(f0, 1.0f)
+        val p13 = bandPointLocal(f1, 1.0f)
+
+        // Outer spine-facing rounded bead wall hugging the hollow curve
+        appendEndCapQuad(
+          partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
+          rawLocalPts = listOf(p01, p11, p10, p00),
+          localNormal = StageVec3(-0.80f, ySign * 0.60f, dxdZSlope).normalized(),
+          stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0f,
+          vEnd = 0.30f,
+        )
+        // Softly rounded woven cord crest
+        appendEndCapQuad(
+          partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
+          rawLocalPts = listOf(p02, p12, p11, p01),
+          localNormal = StageVec3(-0.04f, ySign * 0.999f, 0.18f * dxdZSlope).normalized(),
+          stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0.30f,
+          vEnd = 0.70f,
+        )
+        // Soft inner edge seating onto the page-block top/bottom face
+        appendEndCapQuad(
+          partKind = BookStageSpineEndCapPartKind.WOVEN_HEADBAND,
+          rawLocalPts = listOf(p03, p13, p12, p02),
+          localNormal = StageVec3(0.56f, ySign * 0.83f, 0.14f * dxdZSlope).normalized(),
+          stripeIndex = col,
+          uStart = f0,
+          uEnd = f1,
+          vStart = 0.70f,
+          vEnd = 1.0f,
+        )
+
+        // Internal rear liner: Row 0 bridges spine rim lip to curved inner wall; Row 1 connects
+        // curved inner wall down/forward to headband posterior shoulder (p01/p11).
         val lr0 = linerInnerRimPt(f0)
         val lr1 = linerInnerRimPt(f1)
         val ll0 = linerOuterRimLipPt(f0)
         val ll1 = linerOuterRimLipPt(f1)
-        val bp0 = linerBasePt(f0)
-        val bp1 = linerBasePt(f1)
 
-        val collarDx = (((bp0.x - lr0.x) + (bp1.x - lr1.x)) * 0.5f).coerceAtLeast(0.10f)
-        val collarDy = abs(((bp0.y - lr0.y) + (bp1.y - lr1.y)) * 0.5f).coerceAtLeast(0.05f)
+        val collarDx = ((p01.x - lr0.x) + (p11.x - lr1.x)) * 0.5f
+        val collarDy = abs(((p01.y - lr0.y) + (p11.y - lr1.y)) * 0.5f).coerceAtLeast(0.05f)
         val collarN =
           StageVec3(
-            collarDy,
-            ySign * collarDx,
+            collarDy.coerceAtLeast(0.05f),
+            ySign * collarDx.coerceAtLeast(0.10f),
             -0.35f * dxdZSlope,
           ).normalized()
         val lipN = StageVec3(0.12f, ySign * 0.993f, -0.15f * dxdZSlope).normalized()
@@ -2178,7 +2277,7 @@ fun calculateBookStage3dProjection(
         )
         appendEndCapQuad(
           partKind = BookStageSpineEndCapPartKind.SPINE_INNER_LINER,
-          rawLocalPts = listOf(lr0, lr1, bp1, bp0),
+          rawLocalPts = listOf(lr0, lr1, p11, p01),
           localNormal = collarN,
           stripeIndex = col,
           uStart = f0,

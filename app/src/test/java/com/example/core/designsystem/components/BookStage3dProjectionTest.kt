@@ -870,16 +870,16 @@ class BookStage3dProjectionTest {
     assertFalse(pFore.hasVisibleCurvedSpine)
     assertFalse(
       pFore.spineTopEndCap.quads.any {
-        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.SPINE_TROUGH_STEP_WALL
+        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL
       },
     )
     assertTrue(
       projectAt(270f, 15f).spineTopEndCap.quads.any {
-        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.SPINE_TROUGH_STEP_WALL
+        it.isVisible && it.partKind == BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL
       },
     )
 
-    // Verify ALL 4 BookStageSpineEndCapPartKind types exist, wind CW, match normal3d, and become visible across sweep
+    // Verify ALL 5 BookStageSpineEndCapPartKind types exist, wind CW, match normal3d, and become visible across sweep
     val seenCapKinds = mutableSetOf<BookStageSpineEndCapPartKind>()
     assertEquals(
       BookStageSpineEndCapPartKind.entries.toSet(),
@@ -1276,7 +1276,7 @@ class BookStage3dProjectionTest {
   }
 
   @Test
-  fun r25CurvedSpineArcLengthAndVisibilityGeometry() {
+  fun r25CurvedSpineArcLengthVisibilityAndWovenHeadbandGeometry() {
     val coverW = 440f
     val coverH = 660f
     val spineR = 24f
@@ -1370,11 +1370,73 @@ class BookStage3dProjectionTest {
       }
     }
 
+    // 3. Woven headband (trancelim) geometry present in both top and bottom spine end caps,
+    // stays recessed inside board rims, scales cleanly with page count (60p..950p), and faces camera on open tilts
+    val thinProjTop =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = calculateStageBookThicknessPx(coverW, 60, 4f),
+        pose = BookStage3dPose(270f, 18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    val thickProjTop =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = calculateStageBookThicknessPx(coverW, 950, 4f),
+        pose = BookStage3dPose(270f, 18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+    val thickProjBot =
+      calculateBookStage3dProjection(
+        widthPx = coverW,
+        heightPx = coverH,
+        thicknessPx = thickProjTop.thicknessPx,
+        pose = BookStage3dPose(270f, -18f),
+        spineRadiusPx = spineR,
+        foreRadiusPx = foreR,
+      )
+
+    val topBands = thickProjTop.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    val botBands = thickProjBot.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    val thinTopBands = thinProjTop.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+    assertTrue("Top woven headband quads should exist", topBands.size >= 16)
+    assertTrue("Bottom woven headband quads should exist", botBands.size >= 16)
+    assertTrue("Thin 60p book retains woven headband geometry", thinTopBands.size >= 16)
+
+    // Stripe alternation and physical containment inside board height (-halfH..+halfH)
+    assertTrue("Headband includes alternating terracotta & off-white stripes", topBands.any { it.stripeIndex % 2 == 0 } && topBands.any { it.stripeIndex % 2 == 1 })
+    val halfH = coverH * 0.5f
+    for (q in topBands + botBands) {
+      for (v in q.vertices3d) {
+        assertTrue(
+          "Headband must remain inside protective board top/bottom height (y=${v.y} vs halfH=$halfH)",
+          abs(v.y) <= halfH + 0.05f,
+        )
+      }
+    }
+
+    // Thick 950p headband (rotated to yaw=270 -> thickness maps to world X) must span wider than thin 60p headband
+    val thinMaxSpanX = thinTopBands.maxOf { q -> q.vertices3d.maxOf { it.x } } - thinTopBands.minOf { q -> q.vertices3d.minOf { it.x } }
+    val thickMaxSpanX = topBands.maxOf { q -> q.vertices3d.maxOf { it.x } } - topBands.minOf { q -> q.vertices3d.minOf { it.x } }
+    assertTrue("Thick 950p headband thickness span ($thickMaxSpanX) exceeds 60p span ($thinMaxSpanX)", thickMaxSpanX > thinMaxSpanX * 1.4f)
+
+    // Open-end tilt reveals page edge & headband without false opposite-end page-face visibility
+    assertTrue("Top page edge visible at pitch=+18", thickProjTop.pageTopCenterFace.isVisible)
+    assertFalse("Bottom page edge occluded at pitch=+18", thickProjTop.pageBottomCenterFace.isVisible)
+    assertTrue("Top headband has visible strips at 270/+18", topBands.count { it.isVisible } >= 8)
+
+    assertTrue("Bottom page edge visible at pitch=-18", thickProjBot.pageBottomCenterFace.isVisible)
+    assertFalse("Top page edge occluded at pitch=-18", thickProjBot.pageTopCenterFace.isVisible)
+    assertTrue("Bottom headband has visible strips at 270/-18", botBands.count { it.isVisible } >= 8)
   }
 
-  // 16. R2.6: Suavidade 24x16 da lombada e cantos
+  // 16. R2.6: Headband compacto em D, continuidade UV zFrontInner..zBackInner, zero colisao com cejas e suavidade 24x16
   @Test
-  fun r26UpperSpineJunctionAndSmoothArchRegression() {
+  fun r26UpperSpineJunctionCompactHeadbandAndSmoothArchRegression() {
     val coverW = 468f
     val coverH = 702f
     val spineR = 24f
@@ -1394,14 +1456,68 @@ class BookStage3dProjectionTest {
       assertAllFinite(localProj, "r26-local-pages-$pages")
       assertEquals(24, localProj.curvedSpineBodySegments.size)
       assertEquals(16, BookStage3dDefaults.CORNER_CURVE_STEPS)
+
+      val topBands =
+        localProj.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      val botBands =
+        localProj.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+      assertEquals("24 cols x 3 D-profile rows = 72 top headband quads", 72, topBands.size)
+      assertEquals("24 cols x 3 D-profile rows = 72 bottom headband quads", 72, botBands.size)
+
+      // Continuous UV tiling [0..1] x {0..0.28, 0.28..0.76, 0.76..1.0}
+      assertEquals(0f, topBands.minOf { it.uStart }, 1e-4f)
+      assertEquals(1f, topBands.maxOf { it.uEnd }, 1e-4f)
+      assertEquals(0f, topBands.minOf { it.vStart }, 1e-4f)
+      assertEquals(1f, topBands.maxOf { it.vEnd }, 1e-4f)
+
+      // Strict containment inside protective board height in local book coordinates (< halfH)
+      val halfH = coverH * 0.5f
+      for (q in topBands + botBands) {
+        assertTrue(q.uEnd > q.uStart)
+        assertTrue(q.vEnd > q.vStart)
+        for (v in q.vertices3d) {
+          assertTrue(
+            "R2.6 headband must stay strictly inside outer board rims for pages=$pages (y=${v.y} vs halfH=$halfH)",
+            abs(v.y) < halfH - 0.1f,
+          )
+        }
+      }
+
+      // 3/4 oblique sweep across both top (+15) and bottom (-15): all visible headband quads wind CW
+      for (yaw in listOf(0f, 30f, 45f, 60f, 270f, 300f, 330f, 355f)) {
+        for (pitch in listOf(-15f, 15f)) {
+          val pOblique =
+            calculateBookStage3dProjection(
+              widthPx = coverW,
+              heightPx = coverH,
+              thicknessPx = thickPx,
+              pose = BookStage3dPose(yaw, pitch),
+              spineRadiusPx = spineR,
+              foreRadiusPx = foreR,
+            )
+          assertAllFinite(pOblique, "r26-$pages-$yaw-$pitch")
+          val activeBands =
+            if (pitch > 0f) {
+              pOblique.spineTopEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+            } else {
+              pOblique.spineBottomEndCap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+            }
+          assertTrue("Visible headband quads expected at pages=$pages yaw=$yaw pitch=$pitch", activeBands.isNotEmpty())
+          for (hb in activeBands) {
+            assertTrue("Visible R2.6 headband quad must wind CW", hb.quad.signedScreenArea() > 0f)
+          }
+        }
+      }
     }
   }
 
-  // 17. R2.6-F1: Normal correta da SPINE_TROUGH_STEP_WALL apontando para a cavidade da lombada
+  // 17. R2.6-F1: Encaixe curvo do headband e tailband na lombada interna, normal correta da HEADBAND_STEP_WALL e zero clipping
   @Test
-  fun r26f1SpineTroughStepWallNormalAndSweepRegression() {
+  fun r26f1HeadbandFollowsCurvedSpineHollowWithZeroGapOrClippingRegression() {
     val coverW = 468f
     val coverH = 702f
+    val halfW = coverW * 0.5f
+    val halfH = coverH * 0.5f
     val spineR = 24f
     val foreR = 48f
     val overhang = 7.2f
@@ -1423,28 +1539,109 @@ class BookStage3dProjectionTest {
           foreRadiusPx = foreR,
         )
       assertAllFinite(p0, "r26f1-local-$pages")
+      val rimEdgeX = -halfW + p0.spineRadiusPx
+      val zFrontInner = p0.frontFace.vertices3d.first().z + p0.frontBoardThicknessPx
+      val zBackInner = p0.backFace.vertices3d.first().z - p0.backBoardThicknessPx
 
       for (isTop in listOf(true, false)) {
-        val label = if (isTop) "top" else "bottom"
+        val label = if (isTop) "headband" else "tailband"
         val cap = if (isTop) p0.spineTopEndCap else p0.spineBottomEndCap
         val ySign = if (isTop) -1f else +1f
 
-        // SPINE_TROUGH_STEP_WALL outward normal must point into the spine hollow (-X, ySign * +Y)
-        val stepWalls = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_TROUGH_STEP_WALL }
-        assertTrue("Expected SPINE_TROUGH_STEP_WALL quads for $label pages=$pages", stepWalls.isNotEmpty())
+        // 1. HEADBAND_STEP_WALL outward normal must point into the spine hollow (-X, ySign * +Y), not inverted toward fore-edge
+        val stepWalls = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.HEADBAND_STEP_WALL }
+        assertTrue("Expected HEADBAND_STEP_WALL quads for $label pages=$pages", stepWalls.isNotEmpty())
         for (sw in stepWalls) {
           assertTrue(
-            "SPINE_TROUGH_STEP_WALL normal.x must point toward spine hollow (-X) for $label pages=$pages, got ${sw.normal3d}",
+            "HEADBAND_STEP_WALL normal.x must point toward spine hollow (-X) for $label pages=$pages, got ${sw.normal3d}",
             sw.normal3d.x < -0.1f,
           )
           assertTrue(
-            "SPINE_TROUGH_STEP_WALL normal.y must face outward end ($ySign) for $label pages=$pages, got ${sw.normal3d}",
+            "HEADBAND_STEP_WALL normal.y must face outward end ($ySign) for $label pages=$pages, got ${sw.normal3d}",
             ySign * sw.normal3d.y > 0.1f,
           )
         }
+
+        // 2. WOVEN_HEADBAND spans exact [zFrontInner..zBackInner] without piercing either board
+        val bands = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
+        assertEquals(72, bands.size)
+        val minZ = bands.minOf { q -> q.vertices3d.minOf { it.z } }
+        val maxZ = bands.maxOf { q -> q.vertices3d.maxOf { it.z } }
+        assertEquals("Exact front board inner Z match for $label pages=$pages", zFrontInner, minZ, 0.05f)
+        assertEquals("Exact back board inner Z match for $label pages=$pages", zBackInner, maxZ, 0.05f)
+
+        // 3. Outer foot (v=0) and outer shoulder (v=0.30) hug strictly inside rimEdgeX (zero exposed gap toward pages)
+        val outerWall = bands.filter { it.vStart == 0f }
+        assertEquals(24, outerWall.size)
+        var endShoulderX = Float.NEGATIVE_INFINITY
+        var midShoulderX = Float.POSITIVE_INFINITY
+        var endFootX = Float.NEGATIVE_INFINITY
+        var midFootX = Float.POSITIVE_INFINITY
+
+        for (q in outerWall) {
+          // Determine outer shoulder (highest |y|) and outer foot (lowest |y|) vertices in this quad
+          val shoulderVerts = q.vertices3d.filter { abs(it.y) > halfH - overhang * 0.96f }
+          val footVerts = q.vertices3d.filter { abs(it.y) <= halfH - overhang * 0.96f }
+          assertTrue("Expected shoulder vertices for $label col=${q.stripeIndex}", shoulderVerts.isNotEmpty())
+          assertTrue("Expected foot vertices for $label col=${q.stripeIndex}", footVerts.isNotEmpty())
+
+          for (v in shoulderVerts) {
+            assertTrue(
+              "Shoulder must tuck inside rimEdgeX for $label pages=$pages col=${q.stripeIndex} (x=${v.x} vs rim=$rimEdgeX)",
+              v.x < rimEdgeX - 0.1f,
+            )
+            val endOff = (halfH - abs(v.y)).coerceIn(0f, spineR)
+            val sinA = (1f - endOff / spineR).coerceIn(0f, 1f)
+            val cosA = kotlin.math.sqrt((1f - sinA * sinA).coerceAtLeast(0f))
+            val boardInnerX = -halfW + spineR * (1f - cosA)
+            assertTrue(
+              "Shoulder must clear board corner rim for $label pages=$pages col=${q.stripeIndex} (x=${v.x} vs boardInner=$boardInnerX)",
+              v.x > boardInnerX + 0.25f,
+            )
+          }
+          for (v in footVerts) {
+            assertTrue(
+              "Foot must tuck inside rimEdgeX for $label pages=$pages col=${q.stripeIndex} (x=${v.x} vs rim=$rimEdgeX)",
+              v.x < rimEdgeX - 1.0f,
+            )
+            assertTrue(
+              "Foot must stay inside pageLeftX for $label pages=$pages col=${q.stripeIndex}",
+              v.x > -halfW + p0.spineInsetPx + 0.25f,
+            )
+          }
+
+          if (q.stripeIndex == 0 || q.stripeIndex == 23) {
+            endShoulderX = maxOf(endShoulderX, shoulderVerts.maxOf { it.x })
+            endFootX = maxOf(endFootX, footVerts.maxOf { it.x })
+          }
+          if (q.stripeIndex == 11 || q.stripeIndex == 12) {
+            midShoulderX = minOf(midShoulderX, shoulderVerts.minOf { it.x })
+            midFootX = minOf(midFootX, footVerts.minOf { it.x })
+          }
+        }
+
+        // Curved hollow tracking: mid-spine tucks deeper toward -X than board ends
+        assertTrue(
+          "Mid-spine shoulder ($midShoulderX) must follow spine curve deeper than ends ($endShoulderX) for $label pages=$pages",
+          midShoulderX < endShoulderX - 0.5f,
+        )
+        assertTrue(
+          "Mid-spine foot ($midFootX) must follow spine curve deeper than ends ($endFootX) for $label pages=$pages",
+          midFootX < endFootX - 0.5f,
+        )
+
+        // 4. Strict vertical containment inside protective board rims (cejas)
+        for (q in bands) {
+          for (v in q.vertices3d) {
+            assertTrue(
+              "Headband vertex must remain strictly inside halfH ($halfH) for $label pages=$pages (y=${v.y})",
+              abs(v.y) < halfH - 0.1f,
+            )
+          }
+        }
       }
 
-      // Full requested angle sweep (0, 30, 45, 60, 90, 150, 180, 270 x 0, +15, -15)
+      // 5. Full requested angle sweep (0, 30, 45, 60, 90, 150, 180, 270 x 0, +15, -15)
       for (yaw in listOf(0f, 30f, 45f, 60f, 90f, 150f, 180f, 270f)) {
         for (pitch in listOf(0f, 15f, -15f)) {
           val pSweep =
@@ -1460,12 +1657,18 @@ class BookStage3dProjectionTest {
               foreRadiusPx = foreR,
             )
           assertAllFinite(pSweep, "r26f1-$pages-$yaw-$pitch")
+          val allVis =
+            (pSweep.spineTopEndCap.quads + pSweep.spineBottomEndCap.quads)
+              .filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND && it.isVisible }
+          for (hb in allVis) {
+            assertTrue("Visible R2.6-F1 headband/tailband quad must wind CW", hb.quad.signedScreenArea() > 0f)
+          }
         }
       }
     }
   }
 
-  // 18. R2.6-A: Fechamento interno curvo (SPINE_INNER_LINER) ancorado no bloco de paginas e estabilidade em angulos rasantes
+  // 18. R2.6-A: Fechamento interno curvo (SPINE_INNER_LINER), conexao sem vao ao headband/tailband e estabilidade em angulos rasantes
   @Test
   fun r26aSpineInnerLinerAndGrazingCornerContinuityRegression() {
     val coverW = 468f
@@ -1513,11 +1716,11 @@ class BookStage3dProjectionTest {
       }
 
       for (isTop in listOf(true, false)) {
-        val label = if (isTop) "top" else "bottom"
+        val label = if (isTop) "headband" else "tailband"
         val ySign = if (isTop) -1f else +1f
-        val yPageEnd = ySign * (halfH - overhang)
         val cap = if (isTop) p0.spineTopEndCap else p0.spineBottomEndCap
         val liners = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.SPINE_INNER_LINER }
+        val bands = cap.quads.filter { it.partKind == BookStageSpineEndCapPartKind.WOVEN_HEADBAND }
         assertEquals("24 cols x 2 rows = 48 SPINE_INNER_LINER quads for $label pages=$pages", bandCols * 2, liners.size)
 
         // Exact Z closure between both boards (no end gaps at f = 0, 1)
@@ -1540,13 +1743,16 @@ class BookStage3dProjectionTest {
           }
         }
 
-        // Exact watertight attachment of SPINE_INNER_LINER Row 1 (vStart=0.5) bottom edge onto yPageEnd
+        // Exact watertight attachment between SPINE_INNER_LINER collar (vStart=0.5) and WOVEN_HEADBAND shoulder (vStart=0.30)
         val collarRow = liners.filter { it.vStart == 0.5f }.sortedBy { it.stripeIndex }
+        val crestRow = bands.filter { it.vStart == 0.30f }.sortedBy { it.stripeIndex }
         assertEquals(bandCols, collarRow.size)
+        assertEquals(bandCols, crestRow.size)
         var endInnerX = Float.NEGATIVE_INFINITY
         var midInnerX = Float.POSITIVE_INFINITY
         for (col in 0 until bandCols) {
           val cq = collarRow[col]
+          val bq = crestRow[col]
           // Inward normal points toward cavity opening (+X, ySign * +Y)
           assertTrue(
             "SPINE_INNER_LINER collar normal.x must point into cavity (+X) for $label col=$col got ${cq.normal3d}",
@@ -1556,15 +1762,15 @@ class BookStage3dProjectionTest {
             "SPINE_INNER_LINER collar normal.y must face outward end ($ySign) for $label col=$col got ${cq.normal3d}",
             ySign * cq.normal3d.y > 0.05f,
           )
-          // Bottom edge vertices sit flush on the structural page-block spine junction (yPageEnd)
-          val pageBaseVerts = cq.vertices3d.filter { abs(it.y - yPageEnd) <= 0.05f }
-          assertEquals(
-            "SPINE_INNER_LINER Row 1 must anchor both bottom vertices flush on yPageEnd=$yPageEnd ($label pages=$pages col=$col)",
-            2,
-            pageBaseVerts.size,
+          // Shared shoulder vertices match exactly (distance <= 1e-3)
+          val sharedMatches =
+            bq.vertices3d.count { bv -> cq.vertices3d.any { cv -> dist3d(bv, cv) <= 1e-3f } }
+          assertTrue(
+            "SPINE_INNER_LINER collar must share both posterior shoulder vertices with WOVEN_HEADBAND ($label pages=$pages col=$col matches=$sharedMatches)",
+            sharedMatches >= 2,
           )
-          // Track spine curvature along Z using the upper inner rim vertices (closer to board rim than yPageEnd)
-          val rimVerts = cq.vertices3d.filter { abs(it.y - yPageEnd) > 0.05f }
+          // Track spine curvature along Z using the upper inner rim vertices (higher |y| than shoulder)
+          val rimVerts = cq.vertices3d.filter { v -> bq.vertices3d.none { bv -> dist3d(bv, v) <= 1e-3f } }
           assertTrue("Expected rim vertices on liner collar col=$col", rimVerts.isNotEmpty())
           if (col == 0 || col == bandCols - 1) {
             endInnerX = maxOf(endInnerX, rimVerts.maxOf { it.x })
