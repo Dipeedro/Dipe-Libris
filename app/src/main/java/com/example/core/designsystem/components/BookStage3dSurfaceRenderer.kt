@@ -106,6 +106,8 @@ internal class StageDrawScratch {
   val masterSpinePath = AndroidPath()
   val spineCellPath = AndroidPath()
   val masterPagePath = AndroidPath()
+  val pageLineBasePath = AndroidPath()
+  val pageLineSignaturePath = AndroidPath()
   val endCapContourPath = AndroidPath()
   val endCapCellPath = AndroidPath()
   val cornerRadiiScratch = FloatArray(8)
@@ -1473,6 +1475,38 @@ private fun pageOverlayColorForMix(
   }
 }
 
+/**
+ * Page striation line placement, extracted verbatim from the original per-line
+ * drawLine loop so the grouped-path rendering below stays coordinate-identical.
+ * Lines are split into two alpha classes (base and every-fourth signature) so
+ * each strip needs only two stroke draws instead of one drawLine per line:
+ * dozens of drawLine commands under the master page clip plus the per-strip
+ * rectangular clip were measured on device to stall input delivery into a
+ * slow regime during rotation (clips x page lines interaction).
+ */
+internal fun pageStriationLineCount(stackSpanPx: Float): Int =
+  (stackSpanPx / 2.6f).roundToInt().coerceIn(5, 22)
+
+internal fun pageStriationIsSignatureLine(index: Int): Boolean = index % 4 == 0
+
+internal fun pageStriationLinePosition(
+  index: Int,
+  lineCount: Int,
+  frontAtZero: Boolean,
+  stackSpanPx: Float,
+): Float {
+  val frac = index.toFloat() / lineCount.toFloat()
+  val jitter = (((index * 37) % 7) - 3) * 0.0028f
+  val zNorm = (frac + jitter).coerceIn(0.03f, 0.97f)
+  val orientedNorm = if (frontAtZero) zNorm else 1f - zNorm
+  return orientedNorm * stackSpanPx
+}
+
+internal fun pageStriationLineAlpha(baseAlpha: Float, index: Int): Float {
+  val signatureAccent = if (pageStriationIsSignatureLine(index)) 1.32f else 0.78f
+  return (baseAlpha * signatureAccent).coerceIn(0.08f, 0.36f)
+}
+
 private fun DrawScope.renderPageStripOpaquePass(
   part: StageSortablePagePart,
   material: BookStageMaterialPalette,
@@ -1544,10 +1578,7 @@ private fun DrawScope.renderPageStripOpaquePass(
     val native = canvas.nativeCanvas
     native.save()
     native.concat(part.stripHomographyMatrix)
-    scratch.localRectClipPath.reset()
-    scratch.pageClipRectF.set(clipLeft, clipTop, clipRight, clipBot)
-    scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
-    native.clipPath(scratch.localRectClipPath)
+    native.clipRect(clipLeft, clipTop, clipRight, clipBot)
 
     // Base Z-stack paper tonal profile oriented consistently with frontAtZero (non-AA inside masterPagePath)
     val zCols = scratch.pageOverlayStopColors
@@ -1635,7 +1666,7 @@ private fun DrawScope.renderPageStripOverlayPass(
   val faceW = part.faceWidthPx
   val faceH = part.faceHeightPx
   val stackSpan = projection.pageBlockDepthPx.coerceAtLeast(1f)
-  val lineCount = (stackSpan / 2.6f).roundToInt().coerceIn(5, 22)
+  val lineCount = pageStriationLineCount(stackSpan)
   val baseLineAlpha = material.paperStriationColor.alpha
 
   val q = part.quad
@@ -1667,36 +1698,38 @@ private fun DrawScope.renderPageStripOverlayPass(
     val native = canvas.nativeCanvas
     native.save()
     native.concat(part.stripHomographyMatrix)
-    scratch.localRectClipPath.reset()
-    scratch.pageClipRectF.set(clipLeft, clipTop, clipRight, clipBot)
-    scratch.localRectClipPath.addRect(scratch.pageClipRectF, AndroidPath.Direction.CW)
-    native.clipPath(scratch.localRectClipPath)
+    native.clipRect(clipLeft, clipTop, clipRight, clipBot)
 
-    // Unified Z-aligned page striations so lines flow continuously around every curved corner
+    // Unified Z-aligned page striations so lines flow continuously around every curved corner.
+    // Grouped into two reusable stroke paths (base and signature alpha classes)
+    // with coordinates identical to the original per-line drawLine loop; the
+    // segments are parallel and disjoint within the strip, so drawing the base
+    // class before the signature class does not change overlap.
+    scratch.pageLineBasePath.reset()
+    scratch.pageLineSignaturePath.reset()
     for (i in 1 until lineCount) {
-      val frac = i.toFloat() / lineCount.toFloat()
-      val jitter = (((i * 37) % 7) - 3) * 0.0028f
-      val zNorm = (frac + jitter).coerceIn(0.03f, 0.97f)
-      val orientedNorm = if (part.frontAtZero) zNorm else 1f - zNorm
-      val pos = orientedNorm * stackSpan
-      val signatureAccent = if (i % 4 == 0) 1.32f else 0.78f
-      val toneColor = material.paperStriationColor.copy(alpha = (baseLineAlpha * signatureAccent).coerceIn(0.08f, 0.36f))
+      val pos = pageStriationLinePosition(i, lineCount, part.frontAtZero, stackSpan)
+      val path =
+        if (pageStriationIsSignatureLine(i)) scratch.pageLineSignaturePath else scratch.pageLineBasePath
       if (part.isStackHorizontal) {
-        drawLine(
-          color = toneColor,
-          start = Offset(pos, clipTop),
-          end = Offset(pos, clipBot),
-          strokeWidth = 0.75f,
-        )
+        path.moveTo(pos, clipTop)
+        path.lineTo(pos, clipBot)
       } else {
-        drawLine(
-          color = toneColor,
-          start = Offset(clipLeft, pos),
-          end = Offset(clipRight, pos),
-          strokeWidth = 0.75f,
-        )
+        path.moveTo(clipLeft, pos)
+        path.lineTo(clipRight, pos)
       }
     }
+    scratch.strokePaint.isAntiAlias = true
+    scratch.strokePaint.style = Paint.Style.STROKE
+    scratch.strokePaint.strokeWidth = 0.75f
+    scratch.strokePaint.strokeCap = Paint.Cap.BUTT
+    scratch.strokePaint.shader = null
+    scratch.strokePaint.color =
+      material.paperStriationColor.copy(alpha = pageStriationLineAlpha(baseLineAlpha, 1)).toArgb()
+    native.drawPath(scratch.pageLineBasePath, scratch.strokePaint)
+    scratch.strokePaint.color =
+      material.paperStriationColor.copy(alpha = pageStriationLineAlpha(baseLineAlpha, 4)).toArgb()
+    native.drawPath(scratch.pageLineSignaturePath, scratch.strokePaint)
 
     // Soft overhang contact occlusion along inner board seams (oriented with frontAtZero)
     val zeroEdgeAlpha = if (part.frontAtZero) occAlpha else occAlpha * 0.90f
