@@ -1,9 +1,7 @@
 package com.example.core.designsystem.components
 
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.util.LruCache
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -45,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -59,7 +58,40 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val StageRecentCoverKeys = LruCache<String, MemoryCache.Key>(64)
+/**
+ * C1 first-frame readiness: the book is only presented once its appearance is
+ * final. While a photo cover is still loading or its visual analysis (the
+ * source of spine, back-cover and headband colors) has not settled, the stage
+ * draws nothing instead of showing provisional typographic-palette materials
+ * that swap to the photo palette a few frames later.
+ */
+internal enum class StagePhotoAnalysisState {
+  /** Analysis not settled yet; materials would still be provisional. */
+  PENDING,
+
+  /** Photo analysis resolved (cache or fresh); materials are final. */
+  RESOLVED,
+
+  /** No photo analysis will come (load failed / extraction failed); the
+   * typographic appearance is the final one. */
+  UNAVAILABLE,
+}
+
+internal fun isStageFirstFrameReady(
+  hasActiveCoverUri: Boolean,
+  hasPresentableCover: Boolean,
+  isPhotoLoading: Boolean,
+  analysisState: StagePhotoAnalysisState,
+): Boolean =
+  when {
+    !hasActiveCoverUri -> true
+    // Settled either way: resolved photo palette, or extraction failed and
+    // the typographic-derived materials are the final ones.
+    hasPresentableCover -> analysisState != StagePhotoAnalysisState.PENDING
+    // No cover to present: only the settled typographic fallback is final.
+    !isPhotoLoading -> analysisState == StagePhotoAnalysisState.UNAVAILABLE
+    else -> false
+  }
 
 @Immutable
 data class BookStage3dMetrics(
@@ -169,7 +201,9 @@ private class StageProjectionCache {
  * Libris cover artwork/analysis, and Libris back-cover design synthesis while maintaining full
  * independence from the Search 3D cover engine (`InteractiveBook3dCover` / `Book3dProjection`).
  *
- * Do NOT integrate into Book Detail yet.
+ * Integrated into the Book Detail hero (stages A+B+C, fixed pose); rotation
+ * gestures arrive in stage D. First-frame readiness (C1) gates presentation
+ * until cover and visual analysis have settled at their final appearance.
  */
 @Composable
 fun CinematicBook3dStage(
@@ -238,7 +272,7 @@ fun CinematicBook3dStage(
             else -> raw
           }
         val cacheKey = "${raw}#${targetWidthPx}x${targetHeightPx}"
-        val fallbackCachedKey = StageRecentCoverKeys.get(raw)
+        val fallbackCachedKey = RecentCoverMemoryKeys.get(raw)
         ImageRequest.Builder(context)
           .data(data)
           .size(targetWidthPx, targetHeightPx)
@@ -272,7 +306,7 @@ fun CinematicBook3dStage(
   LaunchedEffect(activeUri, painterState, painterMatchesActiveRequest, isInvalidRemotePlaceholder) {
     if (activeUri != null && painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
       painterState.result.memoryCacheKey?.let { key ->
-        StageRecentCoverKeys.put(activeUri, key)
+        RecentCoverMemoryKeys.put(activeUri, key)
       }
     } else if (activeUri != null && (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)) {
       if (activeUri !in rejectedUris) {
@@ -292,12 +326,44 @@ fun CinematicBook3dStage(
       (painterState is AsyncImagePainter.State.Empty ||
         painterState is AsyncImagePainter.State.Loading ||
         (painterState is AsyncImagePainter.State.Success && !painterMatchesActiveRequest))
-  val showTypographicFront = activeUri == null || (!isPhotoLoading && loadedDrawable == null)
+
+  // C1: a cover bitmap already decoded elsewhere (library/home artwork, or a
+  // previous stage at another size) is presentable on the first frame; the
+  // stage-size decode then swaps in the same image at higher resolution,
+  // which does not change colors or materials.
+  val cachedCoverDrawable =
+    remember(activeUri, context, targetWidthPx, targetHeightPx) {
+      if (activeUri == null) {
+        null
+      } else {
+        val memoryCache = context.imageLoader.memoryCache
+        val candidateKeys =
+          listOfNotNull(
+            MemoryCache.Key("${activeUri}#${targetWidthPx}x${targetHeightPx}"),
+            RecentCoverMemoryKeys.get(activeUri),
+          ).distinct()
+        candidateKeys.firstNotNullOfOrNull { key ->
+          memoryCache
+            ?.get(key)
+            ?.bitmap
+            ?.takeIf { bitmap ->
+              !bitmap.isRecycled &&
+                (!activeUri.startsWith("http") ||
+                  (bitmap.width > 48 && bitmap.height > 48))
+            }
+            ?.let { bitmap -> BitmapDrawable(context.resources, bitmap) }
+        }
+      }
+    }
+  val presentableDrawable = loadedDrawable ?: cachedCoverDrawable
+  val effectivePhotoLoading = isPhotoLoading && presentableDrawable == null
+  val showTypographicFront =
+    activeUri == null || (!effectivePhotoLoading && presentableDrawable == null)
 
   val hueShiftActive =
     showTypographicFront &&
-      loadedDrawable == null &&
-      !isPhotoLoading &&
+      presentableDrawable == null &&
+      !effectivePhotoLoading &&
       isClothHueShiftActive(clothHueShiftDeg)
   val coverPaletteEntry =
     remember(baseCoverPaletteEntry, clothHueShiftDeg, hueShiftActive) {
@@ -329,33 +395,79 @@ fun CinematicBook3dStage(
       }
     }
 
-  var hasResolvedPhotoAnalysis by remember(activeUri) { mutableStateOf(false) }
-  var resolvedAnalysis by remember(activeUri, typographicAnalysis) {
-    mutableStateOf(typographicAnalysis)
-  }
-  LaunchedEffect(activeUri, loadedDrawable, typographicAnalysis) {
-    if (loadedDrawable != null && activeUri != null) {
-      val signature = BookCoverAnalyzer.signatureForDrawable(loadedDrawable)
-      val photoAnalysis =
-        BookCoverAnalyzer.getCached(activeUri, signature)
-          ?: BookCoverAnalyzer.analyzeDrawableBounded(
-            cacheKey = activeUri,
-            drawable = loadedDrawable,
-            prioritize = true,
-            lazyStaggerMs = 0L,
-          )
-      if (photoAnalysis != null) {
-        resolvedAnalysis = photoAnalysis
-        hasResolvedPhotoAnalysis = true
-      } else {
-        resolvedAnalysis = typographicAnalysis
-        hasResolvedPhotoAnalysis = false
+  // C1: seed the analysis synchronously from the per-URI cache during the
+  // first composition. The cache key is the cover URI (the edition's stable
+  // image identity; imported covers get UUID paths), so a cover already
+  // analyzed for the library/home gives final spine/back/headband colors on
+  // frame one. The previous code started from the typographic palette and
+  // swapped in the photo analysis from a LaunchedEffect, which is exactly
+  // the visible spine-color change on opening the detail. The bitmap
+  // identity signature is not consulted here: a fresh decode of the same
+  // cover is a different bitmap instance with the same colors.
+  var photoAnalysisState by
+    remember(activeUri) {
+      mutableStateOf(
+        when {
+          activeUri == null -> StagePhotoAnalysisState.UNAVAILABLE
+          BookCoverAnalyzer.getCached(activeUri) != null ->
+            StagePhotoAnalysisState.RESOLVED
+          else -> StagePhotoAnalysisState.PENDING
+        }
+      )
+    }
+  var resolvedPhotoAnalysis by
+    remember(activeUri) {
+      mutableStateOf(activeUri?.let { BookCoverAnalyzer.getCached(it) })
+    }
+  val hasResolvedPhotoAnalysis =
+    photoAnalysisState == StagePhotoAnalysisState.RESOLVED &&
+      resolvedPhotoAnalysis != null
+  val resolvedAnalysis =
+    if (hasResolvedPhotoAnalysis) resolvedPhotoAnalysis!! else typographicAnalysis
+
+  LaunchedEffect(activeUri, loadedDrawable, effectivePhotoLoading) {
+    when {
+      activeUri == null -> {
+        photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
+        resolvedPhotoAnalysis = null
       }
-    } else {
-      resolvedAnalysis = typographicAnalysis
-      hasResolvedPhotoAnalysis = false
+      // Already resolved from cache for this URI: keep it, do not re-analyze
+      // a re-decoded bitmap of the same cover.
+      photoAnalysisState == StagePhotoAnalysisState.RESOLVED &&
+        resolvedPhotoAnalysis != null -> Unit
+      loadedDrawable != null -> {
+        val photoAnalysis =
+          BookCoverAnalyzer.getCached(activeUri)
+            ?: BookCoverAnalyzer.analyzeDrawableBounded(
+              cacheKey = activeUri,
+              drawable = loadedDrawable,
+              prioritize = true,
+              lazyStaggerMs = 0L,
+            )
+        if (photoAnalysis != null) {
+          resolvedPhotoAnalysis = photoAnalysis
+          photoAnalysisState = StagePhotoAnalysisState.RESOLVED
+        } else {
+          resolvedPhotoAnalysis = null
+          photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
+        }
+      }
+      // Load settled without a cover (error / rejected placeholder): the
+      // typographic appearance is final, release the readiness gate.
+      !effectivePhotoLoading -> {
+        resolvedPhotoAnalysis = null
+        photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
+      }
     }
   }
+
+  val isFirstFrameReady =
+    isStageFirstFrameReady(
+      hasActiveCoverUri = activeUri != null,
+      hasPresentableCover = presentableDrawable != null,
+      isPhotoLoading = effectivePhotoLoading,
+      analysisState = photoAnalysisState,
+    )
 
   val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
   val headbandAnchorPalette =
@@ -376,7 +488,7 @@ fun CinematicBook3dStage(
       resolvedAnalysis,
       coverPaletteEntry,
       themeTone,
-      loadedDrawable,
+      presentableDrawable,
       enableAdaptiveHeadband,
       headbandAnchorPalette,
     ) {
@@ -385,7 +497,7 @@ fun CinematicBook3dStage(
           analysis = resolvedAnalysis,
           coverPaletteEntry = coverPaletteEntry,
           themeTone = themeTone,
-          hasPhotoFrontCover = loadedDrawable != null,
+          hasPhotoFrontCover = presentableDrawable != null,
           enableAdaptiveHeadband = enableAdaptiveHeadband,
         )
       if (headbandAnchorPalette != null) {
@@ -398,37 +510,18 @@ fun CinematicBook3dStage(
         resolved
       }
     }
-  val animatedHeadbandAccent by animateColorAsState(
-    targetValue = materialPalette.headbandTerracottaColor,
-    animationSpec = tween(durationMillis = 220),
-    label = "headband_accent",
-  )
-  val animatedHeadbandCompanion by animateColorAsState(
-    targetValue = materialPalette.headbandOffWhiteColor,
-    animationSpec = tween(durationMillis = 220),
-    label = "headband_companion",
-  )
-  val renderMaterialPalette =
-    remember(materialPalette, animatedHeadbandAccent, animatedHeadbandCompanion) {
-      if (
-        animatedHeadbandAccent == materialPalette.headbandTerracottaColor &&
-          animatedHeadbandCompanion == materialPalette.headbandOffWhiteColor
-      ) {
-        materialPalette
-      } else {
-        materialPalette.copy(
-          headbandTerracottaColor = animatedHeadbandAccent,
-          headbandOffWhiteColor = animatedHeadbandCompanion,
-        )
-      }
-    }
+  // C1: no headband color tween. The 220ms animateColorAsState made the
+  // headband visibly drift from the provisional palette to the final one
+  // after the book appeared; materials now present at their final colors,
+  // like every other surface of the book.
+  val renderMaterialPalette = materialPalette
 
 
   val coverAspectRatio =
-    remember(loadedDrawable, contentScale) {
-      if (contentScale == ContentScale.Fit && loadedDrawable != null) {
-        val w = loadedDrawable.intrinsicWidth
-        val h = loadedDrawable.intrinsicHeight
+    remember(presentableDrawable, contentScale) {
+      if (contentScale == ContentScale.Fit && presentableDrawable != null) {
+        val w = presentableDrawable.intrinsicWidth
+        val h = presentableDrawable.intrinsicHeight
         if (w > 0 && h > 0) (w.toFloat() / h.toFloat()).coerceIn(0.35f, 2.0f) else 2f / 3f
       } else {
         2f / 3f
@@ -452,8 +545,8 @@ fun CinematicBook3dStage(
       BookStage3dClothPatina.resolveRecipe(patinaKey)
     }
   val clothPatina =
-    remember(patinaRecipe, themeTone, showTypographicFront, loadedDrawable, isPhotoLoading) {
-      if (showTypographicFront && loadedDrawable == null && !isPhotoLoading) {
+    remember(patinaRecipe, themeTone, showTypographicFront, presentableDrawable, effectivePhotoLoading) {
+      if (showTypographicFront && presentableDrawable == null && !effectivePhotoLoading) {
         BookStage3dClothPatina.getOrCreateComposedPatina(
           recipe = patinaRecipe,
           themeTone = themeTone,
@@ -806,12 +899,13 @@ fun CinematicBook3dStage(
     // Metrics telemetry for verification/harness without allocating per draw
     LaunchedEffect(
       metricsProjection,
-      loadedDrawable,
+      presentableDrawable,
       showTypographicFront,
       backPrepared,
+      isFirstFrameReady,
     ) {
       val projection = metricsProjection
-      if (onMetricsUpdated != null && projection != null) {
+      if (onMetricsUpdated != null && projection != null && isFirstFrameReady) {
         val scratchSrc = FloatArray(8)
         val scratchDst = FloatArray(8)
         val scratchMatVals = FloatArray(9)
@@ -847,8 +941,9 @@ fun CinematicBook3dStage(
             isBackHomographyValid = backOk,
             visibleSpineSegmentCount = projection.spineSegments.count { it.isVisible },
             shadowMetrics = projection.shadow,
-            renderedPhotoFrontCover = frontOk && loadedDrawable != null,
-            renderedTypographicFrontCover = frontOk && loadedDrawable == null && showTypographicFront,
+            renderedPhotoFrontCover = frontOk && presentableDrawable != null,
+            renderedTypographicFrontCover =
+              frontOk && presentableDrawable == null && showTypographicFront,
             backArtworkFamily = backPrepared.compositionSpec.family,
           ),
         )
@@ -861,6 +956,13 @@ fun CinematicBook3dStage(
           Modifier.width(stageW.toDp()).height(stageH.toDp())
         },
     ) {
+      // C1 readiness gate: until cover + analysis have settled, present
+      // nothing rather than a book in provisional colors. Layout space is
+      // already reserved by the fixed stage size, so nothing shifts when
+      // the final book appears. No artificial delay: the gate opens in the
+      // same recomposition that settles the last indispensable resource,
+      // and on the warm-cache path it is open on the first frame.
+      if (!isFirstFrameReady) return@Canvas
       // Reading the pose here (draw phase) is the core of stage 1: snapshot reads
       // of yaw/pitch invalidate only this Canvas, not composition.
       val projection =
@@ -886,8 +988,8 @@ fun CinematicBook3dStage(
         coverH = coverH,
         spineRadiusPx = spineRadiusPx,
         foreRadiusPx = foreRadiusPx,
-        loadedDrawable = loadedDrawable,
-        isPhotoLoading = isPhotoLoading,
+        loadedDrawable = presentableDrawable,
+        isPhotoLoading = effectivePhotoLoading,
         loadingBackdropColor = loadingBackdropColor,
         contentScale = contentScale,
         coverPaletteEntry = coverPaletteEntry,

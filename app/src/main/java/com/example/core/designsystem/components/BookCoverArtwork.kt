@@ -86,7 +86,10 @@ private val BookCoverShape: Shape = BookCoverFrontShape
 
 private val BookSpineShape = RoundedCornerShape(DipeRadii.sharp)
 private val CoverShadowColor = Color(0xFF211A14)
-private val RecentCoverMemoryKeys = LruCache<String, MemoryCache.Key>(160)
+// Shared with CinematicBook3dStage (C1 first-frame readiness): a cover bitmap
+// already decoded for the library/home can be presented in the detail hero on
+// the first frame instead of waiting for a second decode at the stage size.
+internal val RecentCoverMemoryKeys = LruCache<String, MemoryCache.Key>(160)
 private val WHITESPACE_SPLIT_REGEX = Regex("\\s+")
 private const val COVER_ENTRANCE_DURATION_MS = 600
 
