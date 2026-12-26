@@ -77,20 +77,86 @@ internal enum class StagePhotoAnalysisState {
   UNAVAILABLE,
 }
 
+/**
+ * Whether the analysis outcome is final for the active URI. [UNAVAILABLE]
+ * only counts once the load has actually settled (error / rejected
+ * placeholder / extraction failure on the final drawable); an unavailable
+ * flag raised mid-load must never open the gate with provisional materials.
+ */
 internal fun isStageFirstFrameReady(
   hasActiveCoverUri: Boolean,
   hasPresentableCover: Boolean,
   isPhotoLoading: Boolean,
   analysisState: StagePhotoAnalysisState,
+  isAnalysisSettled: Boolean,
 ): Boolean =
   when {
     !hasActiveCoverUri -> true
-    // Settled either way: resolved photo palette, or extraction failed and
-    // the typographic-derived materials are the final ones.
-    hasPresentableCover -> analysisState != StagePhotoAnalysisState.PENDING
+    // Presentable cover (cached bitmap or stage decode): final only with
+    // the resolved photo palette, or with a settled extraction failure
+    // whose typographic-derived materials are the final ones. A transient
+    // UNAVAILABLE raised while the stage decode is still loading does not
+    // open the gate.
+    hasPresentableCover ->
+      analysisState == StagePhotoAnalysisState.RESOLVED ||
+        (analysisState == StagePhotoAnalysisState.UNAVAILABLE && isAnalysisSettled)
     // No cover to present: only the settled typographic fallback is final.
-    !isPhotoLoading -> analysisState == StagePhotoAnalysisState.UNAVAILABLE
+    !isPhotoLoading ->
+      analysisState == StagePhotoAnalysisState.UNAVAILABLE && isAnalysisSettled
     else -> false
+  }
+
+/** Next step of the photo-analysis state machine for the active URI. */
+internal enum class StagePhotoAnalysisAction {
+  /** Keep the current settled outcome; never re-analyze a new drawable
+   * identity for the same URI, so materials cannot swap after presenting. */
+  KEEP_SETTLED,
+
+  /** Analyze the presentable drawable now. With a warm cached bitmap and a
+   * cold analysis this runs on the cached bitmap instead of waiting for
+   * the stage-size decode, so the gate opens already at the final colors. */
+  ANALYZE_PRESENTABLE,
+
+  /** Load settled without a cover: typographic appearance is final. */
+  SETTLE_UNAVAILABLE,
+
+  /** Still loading with nothing presentable: stay pending, gate closed. */
+  WAIT_PENDING,
+}
+
+internal fun stagePhotoAnalysisAction(
+  hasActiveCoverUri: Boolean,
+  analysisState: StagePhotoAnalysisState,
+  isAnalysisSettled: Boolean,
+  hasPresentableCover: Boolean,
+  isPhotoLoading: Boolean,
+  hasResolvedPhotoAnalysis: Boolean,
+): StagePhotoAnalysisAction =
+  when {
+    !hasActiveCoverUri -> StagePhotoAnalysisAction.SETTLE_UNAVAILABLE
+    analysisState == StagePhotoAnalysisState.RESOLVED && hasResolvedPhotoAnalysis ->
+      StagePhotoAnalysisAction.KEEP_SETTLED
+    analysisState == StagePhotoAnalysisState.UNAVAILABLE && isAnalysisSettled ->
+      StagePhotoAnalysisAction.KEEP_SETTLED
+    // Presentable is not settled: a cached bitmap during Loading is
+    // analyzed, never treated as "load settled without a cover".
+    hasPresentableCover -> StagePhotoAnalysisAction.ANALYZE_PRESENTABLE
+    !isPhotoLoading -> StagePhotoAnalysisAction.SETTLE_UNAVAILABLE
+    else -> StagePhotoAnalysisAction.WAIT_PENDING
+  }
+
+/** Outcome of one analysis attempt, as (state, settled). */
+internal fun stagePhotoAnalysisAfterAttempt(
+  analysisResolved: Boolean,
+  isPhotoLoading: Boolean,
+): Pair<StagePhotoAnalysisState, Boolean> =
+  when {
+    analysisResolved -> StagePhotoAnalysisState.RESOLVED to true
+    // Extraction failed on a cached bitmap while the stage decode is still
+    // loading: not final yet, the stage drawable gets its attempt and the
+    // gate stays closed meanwhile.
+    isPhotoLoading -> StagePhotoAnalysisState.PENDING to false
+    else -> StagePhotoAnalysisState.UNAVAILABLE to true
   }
 
 @Immutable
@@ -303,18 +369,6 @@ fun CinematicBook3dStage(
       false
     }
 
-  LaunchedEffect(activeUri, painterState, painterMatchesActiveRequest, isInvalidRemotePlaceholder) {
-    if (activeUri != null && painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
-      painterState.result.memoryCacheKey?.let { key ->
-        RecentCoverMemoryKeys.put(activeUri, key)
-      }
-    } else if (activeUri != null && (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)) {
-      if (activeUri !in rejectedUris) {
-        rejectedUris = rejectedUris + activeUri
-      }
-    }
-  }
-
   val loadedDrawable: Drawable? =
     if (painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
       painterState.result.drawable
@@ -356,7 +410,37 @@ fun CinematicBook3dStage(
       }
     }
   val presentableDrawable = loadedDrawable ?: cachedCoverDrawable
+  // Presentable is not settled: this only says something can be drawn, not
+  // that the stage-size load finished. The analysis state machine and the
+  // readiness gate use the raw isPhotoLoading plus an explicit settled
+  // flag; conflating the two marked the analysis UNAVAILABLE mid-load and
+  // presented provisional typographic materials (spine color swap).
   val effectivePhotoLoading = isPhotoLoading && presentableDrawable == null
+
+  LaunchedEffect(
+    activeUri,
+    painterState,
+    painterMatchesActiveRequest,
+    isInvalidRemotePlaceholder,
+    cachedCoverDrawable,
+  ) {
+    if (activeUri != null && painterMatchesActiveRequest && !isInvalidRemotePlaceholder) {
+      painterState.result.memoryCacheKey?.let { key ->
+        RecentCoverMemoryKeys.put(activeUri, key)
+      }
+    } else if (
+      activeUri != null &&
+        cachedCoverDrawable == null &&
+        (painterState is AsyncImagePainter.State.Error || isInvalidRemotePlaceholder)
+    ) {
+      // Reject only with nothing presentable. A stage-decode error or a
+      // rejected placeholder must not discard a valid cached cover for the
+      // same URI and swap the presented book to a fallback/typographic one.
+      if (activeUri !in rejectedUris) {
+        rejectedUris = rejectedUris + activeUri
+      }
+    }
+  }
   val showTypographicFront =
     activeUri == null || (!effectivePhotoLoading && presentableDrawable == null)
 
@@ -419,44 +503,60 @@ fun CinematicBook3dStage(
     remember(activeUri) {
       mutableStateOf(activeUri?.let { BookCoverAnalyzer.getCached(it) })
     }
+  var isPhotoAnalysisSettled by
+    remember(activeUri) {
+      mutableStateOf(
+        activeUri == null || BookCoverAnalyzer.getCached(activeUri) != null
+      )
+    }
   val hasResolvedPhotoAnalysis =
     photoAnalysisState == StagePhotoAnalysisState.RESOLVED &&
       resolvedPhotoAnalysis != null
   val resolvedAnalysis =
     if (hasResolvedPhotoAnalysis) resolvedPhotoAnalysis!! else typographicAnalysis
 
-  LaunchedEffect(activeUri, loadedDrawable, effectivePhotoLoading) {
-    when {
-      activeUri == null -> {
-        photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
-        resolvedPhotoAnalysis = null
+  LaunchedEffect(activeUri, presentableDrawable, isPhotoLoading) {
+    when (
+      stagePhotoAnalysisAction(
+        hasActiveCoverUri = activeUri != null,
+        analysisState = photoAnalysisState,
+        isAnalysisSettled = isPhotoAnalysisSettled,
+        hasPresentableCover = presentableDrawable != null,
+        isPhotoLoading = isPhotoLoading,
+        hasResolvedPhotoAnalysis = resolvedPhotoAnalysis != null,
+      )
+    ) {
+      StagePhotoAnalysisAction.KEEP_SETTLED -> Unit
+      StagePhotoAnalysisAction.WAIT_PENDING -> {
+        photoAnalysisState = StagePhotoAnalysisState.PENDING
+        isPhotoAnalysisSettled = false
       }
-      // Already resolved from cache for this URI: keep it, do not re-analyze
-      // a re-decoded bitmap of the same cover.
-      photoAnalysisState == StagePhotoAnalysisState.RESOLVED &&
-        resolvedPhotoAnalysis != null -> Unit
-      loadedDrawable != null -> {
+      StagePhotoAnalysisAction.SETTLE_UNAVAILABLE -> {
+        resolvedPhotoAnalysis = null
+        photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
+        isPhotoAnalysisSettled = true
+      }
+      StagePhotoAnalysisAction.ANALYZE_PRESENTABLE -> {
+        // Analyze the presentable drawable: the warm cached bitmap when the
+        // stage decode is still loading, the stage drawable otherwise. The
+        // gate stays closed until this resolves, so the first visible frame
+        // already carries the final spine/back/headband colors.
         val photoAnalysis =
           BookCoverAnalyzer.getCached(activeUri)
             ?: BookCoverAnalyzer.analyzeDrawableBounded(
               cacheKey = activeUri,
-              drawable = loadedDrawable,
+              drawable = presentableDrawable,
               prioritize = true,
               lazyStaggerMs = 0L,
             )
-        if (photoAnalysis != null) {
-          resolvedPhotoAnalysis = photoAnalysis
-          photoAnalysisState = StagePhotoAnalysisState.RESOLVED
-        } else {
-          resolvedPhotoAnalysis = null
-          photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
-        }
-      }
-      // Load settled without a cover (error / rejected placeholder): the
-      // typographic appearance is final, release the readiness gate.
-      !effectivePhotoLoading -> {
-        resolvedPhotoAnalysis = null
-        photoAnalysisState = StagePhotoAnalysisState.UNAVAILABLE
+        val (nextState, settled) =
+          stagePhotoAnalysisAfterAttempt(
+            analysisResolved = photoAnalysis != null,
+            isPhotoLoading = isPhotoLoading,
+          )
+        resolvedPhotoAnalysis = photoAnalysis
+        photoAnalysisState = nextState
+        isPhotoAnalysisSettled = settled
       }
     }
   }
@@ -465,8 +565,9 @@ fun CinematicBook3dStage(
     isStageFirstFrameReady(
       hasActiveCoverUri = activeUri != null,
       hasPresentableCover = presentableDrawable != null,
-      isPhotoLoading = effectivePhotoLoading,
+      isPhotoLoading = isPhotoLoading,
       analysisState = photoAnalysisState,
+      isAnalysisSettled = isPhotoAnalysisSettled,
     )
 
   val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
