@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,11 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Add
@@ -27,15 +28,21 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -49,7 +56,7 @@ import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.CinematicBook3dStage
-import com.example.core.designsystem.components.rememberBookStage3dCameraState
+import com.example.core.designsystem.components.BookStage3dCameraState
 import com.example.core.designsystem.components.EditorialMetadataStrip
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.model.AppLanguage
@@ -64,7 +71,8 @@ internal fun BookDetailHeroSection(
   editions: List<EditionWithBookCopies>,
   focusedEdition: Edition?,
   heroMetadata: BookDetailHeroMetadata,
-  pagerState: PagerState,
+  focusedIndex: Int,
+  onSelectEdition: (Long) -> Unit,
   widthClass: WindowWidthClass,
   language: AppLanguage,
   horizontalPadding: Dp,
@@ -150,60 +158,43 @@ internal fun BookDetailHeroSection(
 
       Spacer(modifier = Modifier.height(DipeSpacing.md))
 
-      // Cinematic 3D book in fixed pose (integration stage C): no rotation
-      // gesture, zoom or inertia yet. The edition pager and its selection
-      // flow are preserved exactly; each composed page shows that edition's
-      // book, so swiping still selects editions as before.
+      // Stage D: one persistent cinematic book for the focused edition.
+      // Horizontal drags rotate it through the decoupled Lab camera;
+      // vertical drags are left unconsumed for the detail scroll. Edition
+      // changes are explicit controls below, never a swipe on the book.
       val stageCoverWidth = if (widthClass == WindowWidthClass.COMPACT) 200.dp else 220.dp
       val stageHeight = if (widthClass == WindowWidthClass.COMPACT) 360.dp else 400.dp
-      val stageCamera = rememberBookStage3dCameraState()
+      // Keying the camera by work+edition makes the initial pose
+      // deterministic on every edition change, in the first composition.
+      val stageCamera =
+        remember(work.id, focusedEdition?.id) { BookStage3dCameraState() }
       val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
-      if (editions.size > 1) {
-        HorizontalPager(
-          state = pagerState,
-          contentPadding =
-            PaddingValues(
-              horizontal =
-                if (widthClass == WindowWidthClass.COMPACT) 88.dp else 160.dp
-            ),
-          pageSpacing = DipeSpacing.md,
-          modifier = Modifier.fillMaxWidth().testTag("book_detail_edition_pager"),
-        ) { page ->
-          val pageEdition = editions[page].edition
-          val params = remember(work, pageEdition) { bookDetailStageParams(work, pageEdition) }
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .testTag("book_detail_edition_cover_${pageEdition.id}"),
-            contentAlignment = Alignment.Center,
-          ) {
-            CinematicBook3dStage(
-              title = params.title,
-              author = params.author,
-              coverUri = params.coverUri,
-              publisherText = params.publisherText,
-              publicationYear = params.publicationYear,
-              totalPages = params.totalPages,
-              poseProvider = stagePoseProvider,
-              coverWidthDp = stageCoverWidth,
-              backArtworkKey = params.backArtworkKey,
-              modifier = Modifier.fillMaxWidth().height(stageHeight),
-            )
-          }
+      LaunchedEffect(stageCamera) {
+        for (ignored in stageCamera.frameWakeups) {
+          withFrameNanos { stageCamera.flushPendingCameraUpdates() }
         }
-      } else {
-        val params = remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+      }
+      val stageParams =
+        remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(stageHeight)
+            .bookDetailStageRotationGesture(stageCamera)
+            .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
+        contentAlignment = Alignment.Center,
+      ) {
         CinematicBook3dStage(
-          title = params.title,
-          author = params.author,
-          coverUri = params.coverUri,
-          publisherText = params.publisherText,
-          publicationYear = params.publicationYear,
-          totalPages = params.totalPages,
+          title = stageParams.title,
+          author = stageParams.author,
+          coverUri = stageParams.coverUri,
+          publisherText = stageParams.publisherText,
+          publicationYear = stageParams.publicationYear,
+          totalPages = stageParams.totalPages,
           poseProvider = stagePoseProvider,
           coverWidthDp = stageCoverWidth,
-          backArtworkKey = params.backArtworkKey,
-          modifier = Modifier.fillMaxWidth().height(stageHeight),
+          backArtworkKey = stageParams.backArtworkKey,
+          modifier = Modifier.fillMaxWidth().height(stageHeight).testTag("book_detail_stage"),
         )
       }
 
@@ -216,11 +207,28 @@ internal fun BookDetailHeroSection(
         verticalArrangement = Arrangement.Center,
       ) {
         if (editions.size > 1) {
+          IconButton(
+            onClick = {
+              editions.getOrNull(focusedIndex - 1)?.edition?.id?.let(onSelectEdition)
+            },
+            enabled = focusedIndex > 0,
+            modifier =
+              Modifier.size(40.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("book_detail_previous_edition_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+              contentDescription = stringResource(R.string.book_detail_previous_edition),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(20.dp),
+            )
+          }
           Text(
             text =
               stringResource(
                 R.string.book_detail_editions_pager_indicator,
-                pagerState.currentPage + 1,
+                focusedIndex + 1,
                 editions.size,
               ),
             style = LocalDipeTypography.current.monoMetadata,
@@ -229,6 +237,23 @@ internal fun BookDetailHeroSection(
               Modifier.align(Alignment.CenterVertically)
                 .testTag("book_detail_edition_indicator"),
           )
+          IconButton(
+            onClick = {
+              editions.getOrNull(focusedIndex + 1)?.edition?.id?.let(onSelectEdition)
+            },
+            enabled = focusedIndex < editions.lastIndex,
+            modifier =
+              Modifier.size(40.dp)
+                .minimumInteractiveComponentSize()
+                .testTag("book_detail_next_edition_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+              contentDescription = stringResource(R.string.book_detail_next_edition),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(20.dp),
+            )
+          }
         }
         if (focusedEdition?.isPrimary == true && editions.size > 1) {
           Text(
@@ -474,3 +499,88 @@ internal fun BookDetailHeroSection(
     }
   }
 }
+
+
+internal enum class BookDetailStageGestureLock {
+  UNDECIDED,
+  ROTATE,
+  SCROLL,
+}
+
+/**
+ * Direction lock for the hero book: once cumulative movement reaches touch
+ * slop, the dominant axis wins for the whole contact. Ties go to scroll so
+ * a touch starting on the book never traps the page.
+ */
+internal fun bookDetailStageGestureLock(
+  cumulativeDelta: Offset,
+  touchSlopPx: Float,
+): BookDetailStageGestureLock {
+  val absX = kotlin.math.abs(cumulativeDelta.x)
+  val absY = kotlin.math.abs(cumulativeDelta.y)
+  if (maxOf(absX, absY) < touchSlopPx) return BookDetailStageGestureLock.UNDECIDED
+  return if (absX > absY) {
+    BookDetailStageGestureLock.ROTATE
+  } else {
+    BookDetailStageGestureLock.SCROLL
+  }
+}
+
+private fun Modifier.bookDetailStageRotationGesture(
+  camera: BookStage3dCameraState
+): Modifier =
+  pointerInput(camera) {
+    awaitEachGesture {
+      val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+      var lock = BookDetailStageGestureLock.UNDECIDED
+      var previousPosition = down.position
+      camera.isInteracting = true
+      try {
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          val change = event.changes.firstOrNull { it.id == down.id } ?: break
+          if (!change.pressed) {
+            if (lock == BookDetailStageGestureLock.ROTATE) change.consume()
+            break
+          }
+          // A second finger is not zoom in this stage; abandon rotation and
+          // leave the contact to the parent instead of inventing a gesture.
+          if (event.changes.count { it.pressed } > 1) {
+            lock = BookDetailStageGestureLock.SCROLL
+            break
+          }
+          when (lock) {
+            BookDetailStageGestureLock.UNDECIDED -> {
+              if (change.isConsumed) {
+                lock = BookDetailStageGestureLock.SCROLL
+                break
+              }
+              val cumulative = change.position - down.position
+              lock = bookDetailStageGestureLock(cumulative, viewConfiguration.touchSlop)
+              if (lock == BookDetailStageGestureLock.ROTATE) {
+                // Apply the whole displacement since touch-down, including
+                // the slop distance, so rotation stays proportional to the
+                // finger with no lost travel or jump. The vertical part is
+                // the camera's existing pitch mapping, clamped as in Lab.
+                camera.enqueueOrbitDrag(deltaPx = cumulative, density = density)
+                change.consume()
+              } else if (lock == BookDetailStageGestureLock.SCROLL) {
+                break
+              }
+            }
+            BookDetailStageGestureLock.ROTATE -> {
+              val delta = change.position - previousPosition
+              if (delta != Offset.Zero) {
+                camera.enqueueOrbitDrag(deltaPx = delta, density = density)
+              }
+              change.consume()
+            }
+            BookDetailStageGestureLock.SCROLL -> break
+          }
+          previousPosition = change.position
+        }
+      } finally {
+        camera.isInteracting = false
+      }
+    }
+  }

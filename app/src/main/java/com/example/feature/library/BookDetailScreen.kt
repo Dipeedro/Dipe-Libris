@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,11 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,7 +44,6 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
-import kotlinx.coroutines.launch
 
 @Composable
 fun BookDetailScreen(
@@ -112,7 +106,6 @@ fun BookDetailScreen(
   val resources = LocalContext.current.resources
   val sensory = rememberSensoryDispatcher()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
-  val scope = rememberCoroutineScope()
   val modalState = rememberBookDetailModalState()
 
   val actions =
@@ -181,38 +174,11 @@ fun BookDetailScreen(
       val focusedEdition = focusedEditionWithCopies?.edition
 
       val lazyListState = rememberLazyListState()
-      val heroVisible by remember {
-        derivedStateOf { lazyListState.firstVisibleItemIndex == 0 }
-      }
-      val pagerState =
-        rememberPagerState(
-          initialPage = focusedIndex,
-          pageCount = { editions.size.coerceAtLeast(1) },
-        )
-
-      LaunchedEffect(pagerState.settledPage, editions) {
-        val settledEdition = editions.getOrNull(pagerState.settledPage)?.edition
-        if (settledEdition != null && settledEdition.id != uiState.focusedEditionId) {
-          sensory(SensoryEvent.EditionPaged)
-          actions.onSelectEdition(settledEdition.id)
-        }
-      }
-
-      LaunchedEffect(focusedIndex, editions.size, heroVisible) {
-        if (heroVisible && editions.isNotEmpty() && pagerState.currentPage != focusedIndex) {
-          pagerState.animateScrollToPage(focusedIndex)
-        }
-      }
-
       val scrollToEdition: (Long) -> Unit = { targetEditionId ->
         if (targetEditionId != uiState.focusedEditionId) {
           sensory(SensoryEvent.EditionPaged)
         }
         actions.onSelectEdition(targetEditionId)
-        val targetIdx = editions.indexOfFirst { it.edition.id == targetEditionId }
-        if (targetIdx >= 0) {
-          scope.launch { pagerState.animateScrollToPage(targetIdx) }
-        }
       }
 
       val heroMetadata =
@@ -237,7 +203,8 @@ fun BookDetailScreen(
                 editions = editions,
                 focusedEdition = focusedEdition,
                 heroMetadata = heroMetadata,
-                pagerState = pagerState,
+                focusedIndex = focusedIndex,
+                onSelectEdition = scrollToEdition,
                 widthClass = widthClass,
                 language = language,
                 horizontalPadding = horizontalPadding,

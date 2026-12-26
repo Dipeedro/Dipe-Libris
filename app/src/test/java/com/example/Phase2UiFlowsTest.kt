@@ -179,10 +179,10 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasText("Editora 34"))
     composeTestRule.onNodeWithText("Editora 34").assertIsDisplayed()
 
-    // Swipe HorizontalPager left to reveal second edition
-    composeTestRule.onNodeWithTag("book_detail_edition_pager").performScrollTo().performTouchInput {
-      swipeLeft()
-    }
+    // Explicit edition controls replace the old pager swipe (stage D):
+    // previous is disabled on the first edition, next selects the second.
+    composeTestRule.onNodeWithTag("book_detail_previous_edition_button").assertIsNotEnabled()
+    composeTestRule.onNodeWithTag("book_detail_next_edition_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) { focusedId == 11L }
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
@@ -813,7 +813,7 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasTestTag("book_detail_contributors_section"))
     composeTestRule.onNodeWithTag("book_detail_contributors_section").assertIsDisplayed()
 
-    // Select edition 2 from Comparison sheet -> syncs pager & focusedEditionId, then jump back to reading edition
+    // Select edition 2 from Comparison sheet -> syncs focusedEditionId, then jump back to reading edition
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_compare_editions_button"))

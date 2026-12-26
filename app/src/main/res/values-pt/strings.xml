@@ -160,6 +160,8 @@
 
     <!-- Editions Carousel & Comparison -->
     <string name="book_detail_editions_pager_indicator">Edição %1$d de %2$d</string>
+    <string name="book_detail_previous_edition">Edição anterior</string>
+    <string name="book_detail_next_edition">Próxima edição</string>
     <string name="book_detail_primary_edition_badge">Principal</string>
     <string name="book_detail_add_edition">Nova edição</string>
     <string name="book_detail_edit_edition">Editar edição</string>

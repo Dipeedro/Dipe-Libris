@@ -177,6 +177,8 @@
 
     <!-- Editions Carousel & Comparison -->
     <string name="book_detail_editions_pager_indicator">Edition %1$d of %2$d</string>
+    <string name="book_detail_previous_edition">Previous edition</string>
+    <string name="book_detail_next_edition">Next edition</string>
     <string name="book_detail_primary_edition_badge">Primary</string>
     <string name="book_detail_add_edition">Add edition</string>
     <string name="book_detail_edit_edition">Edit edition</string>
