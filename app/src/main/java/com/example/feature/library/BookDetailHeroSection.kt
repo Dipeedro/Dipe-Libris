@@ -1,5 +1,6 @@
 package com.example.feature.library
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +37,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -63,6 +69,8 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.Work
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -176,6 +184,97 @@ internal fun BookDetailHeroSection(
       }
       val stageParams =
         remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+
+      // Stage E: cinematic edition transition on the single Stage. The book
+      // recedes briefly in the direction of travel, the edition swaps while
+      // the layer is invisible (so materials never mix), and the new book
+      // settles in only when the C1 gate reports final materials ready.
+      // No fixed delay simulates readiness; reduce-motion snaps via
+      // DipeTheme.motion specs. Rapid requests coalesce: only the latest
+      // target is ever selected.
+      val motion = DipeTheme.motion
+      val transitionScope = rememberCoroutineScope()
+      val stageAlpha = remember { Animatable(0f) }
+      val stageOffsetXDp = remember { Animatable(0f) }
+      val stageOffsetYDp = remember { Animatable(10f) }
+      val stageScale = remember { Animatable(0.99f) }
+      val editionKey = stageParams.backArtworkKey
+      var readyEditionKey by remember { mutableStateOf<String?>(null) }
+      var presentedEditionKey by remember { mutableStateOf<String?>(null) }
+      var pendingTargetIndex by remember { mutableStateOf<Int?>(null) }
+      var pendingDirection by remember { mutableStateOf(0) }
+      var transitionGeneration by remember { mutableStateOf(0) }
+      var transitionJob by remember { mutableStateOf<Job?>(null) }
+
+      LaunchedEffect(focusedIndex) {
+        if (pendingTargetIndex == focusedIndex) pendingTargetIndex = null
+      }
+      // Edition changed outside the controls (or first swap after the
+      // fade-out): keep the layer hidden until readiness so the reveal
+      // never pops in at full opacity.
+      LaunchedEffect(editionKey) {
+        if (presentedEditionKey != null && presentedEditionKey != editionKey) {
+          stageAlpha.snapTo(0f)
+          stageOffsetXDp.snapTo(pendingDirection * 14f)
+          stageOffsetYDp.snapTo(6f)
+          stageScale.snapTo(0.99f)
+        }
+        presentedEditionKey = editionKey
+      }
+      // Reveal, synced to C1 readiness for the currently focused edition.
+      LaunchedEffect(readyEditionKey, editionKey) {
+        if (readyEditionKey == editionKey && stageAlpha.value < 1f) {
+          launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
+          launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
+          launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
+          stageScale.animateTo(1f, motion.standardTween(320))
+        }
+      }
+
+      fun requestEditionTransition(delta: Int) {
+        val targetIndex =
+          bookDetailEditionTransitionTarget(
+            focusedIndex = focusedIndex,
+            pendingTargetIndex = pendingTargetIndex,
+            delta = delta,
+            editionCount = editions.size,
+          ) ?: return
+        val targetId = editions.getOrNull(targetIndex)?.edition?.id ?: return
+        val direction = if (delta > 0) 1 else -1
+        pendingTargetIndex = targetIndex
+        pendingDirection = direction
+        transitionGeneration += 1
+        val generation = transitionGeneration
+        transitionJob?.cancel()
+        transitionJob =
+          transitionScope.launch {
+            launch {
+              stageOffsetXDp.animateTo(-direction * 14f, motion.standardTween(120))
+            }
+            stageAlpha.animateTo(0f, motion.standardTween(120))
+            // A newer request superseded this one; latest selection wins.
+            if (!isLatestEditionTransition(generation, transitionGeneration)) {
+              return@launch
+            }
+            stageOffsetXDp.snapTo(direction * 14f)
+            stageOffsetYDp.snapTo(6f)
+            stageScale.snapTo(0.99f)
+            if (targetId == focusedEdition?.id) {
+              // Rapid requests netted back to the focused edition: no
+              // edition change will retrigger readiness, so settle back in
+              // directly instead of staying hidden.
+              pendingTargetIndex = null
+              launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
+              launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
+              launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
+              stageScale.animateTo(1f, motion.standardTween(320))
+            } else {
+              onSelectEdition(targetId)
+            }
+          }
+      }
+      val effectiveEditionIndex = pendingTargetIndex ?: focusedIndex
+
       Box(
         modifier =
           Modifier.fillMaxWidth()
@@ -184,18 +283,34 @@ internal fun BookDetailHeroSection(
             .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
         contentAlignment = Alignment.Center,
       ) {
-        CinematicBook3dStage(
-          title = stageParams.title,
-          author = stageParams.author,
-          coverUri = stageParams.coverUri,
-          publisherText = stageParams.publisherText,
-          publicationYear = stageParams.publicationYear,
-          totalPages = stageParams.totalPages,
-          poseProvider = stagePoseProvider,
-          coverWidthDp = stageCoverWidth,
-          backArtworkKey = stageParams.backArtworkKey,
-          modifier = Modifier.fillMaxWidth().height(stageHeight).testTag("book_detail_stage"),
-        )
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .height(stageHeight)
+              .graphicsLayer {
+                alpha = stageAlpha.value
+                translationX = stageOffsetXDp.value.dp.toPx()
+                translationY = stageOffsetYDp.value.dp.toPx()
+                scaleX = stageScale.value
+                scaleY = stageScale.value
+              }
+        ) {
+          CinematicBook3dStage(
+            title = stageParams.title,
+            author = stageParams.author,
+            coverUri = stageParams.coverUri,
+            publisherText = stageParams.publisherText,
+            publicationYear = stageParams.publicationYear,
+            totalPages = stageParams.totalPages,
+            poseProvider = stagePoseProvider,
+            coverWidthDp = stageCoverWidth,
+            backArtworkKey = stageParams.backArtworkKey,
+            onFirstFrameReadyChanged = { ready ->
+              readyEditionKey = if (ready) editionKey else null
+            },
+            modifier = Modifier.fillMaxWidth().height(stageHeight).testTag("book_detail_stage"),
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(DipeSpacing.md))
@@ -208,10 +323,8 @@ internal fun BookDetailHeroSection(
       ) {
         if (editions.size > 1) {
           IconButton(
-            onClick = {
-              editions.getOrNull(focusedIndex - 1)?.edition?.id?.let(onSelectEdition)
-            },
-            enabled = focusedIndex > 0,
+            onClick = { requestEditionTransition(-1) },
+            enabled = effectiveEditionIndex > 0,
             modifier =
               Modifier.size(40.dp)
                 .minimumInteractiveComponentSize()
@@ -238,10 +351,8 @@ internal fun BookDetailHeroSection(
                 .testTag("book_detail_edition_indicator"),
           )
           IconButton(
-            onClick = {
-              editions.getOrNull(focusedIndex + 1)?.edition?.id?.let(onSelectEdition)
-            },
-            enabled = focusedIndex < editions.lastIndex,
+            onClick = { requestEditionTransition(1) },
+            enabled = effectiveEditionIndex < editions.lastIndex,
             modifier =
               Modifier.size(40.dp)
                 .minimumInteractiveComponentSize()
@@ -500,6 +611,26 @@ internal fun BookDetailHeroSection(
   }
 }
 
+
+/**
+ * Stage E transition targeting: rapid previous/next requests accumulate
+ * from the pending target instead of the still-focused edition, so
+ * next-next lands two editions ahead and only the latest request selects.
+ * Returns null when the accumulated target leaves the edition range.
+ */
+internal fun bookDetailEditionTransitionTarget(
+  focusedIndex: Int,
+  pendingTargetIndex: Int?,
+  delta: Int,
+  editionCount: Int,
+): Int? {
+  if (editionCount <= 0) return null
+  val target = (pendingTargetIndex ?: focusedIndex) + delta
+  return target.takeIf { it in 0 until editionCount }
+}
+
+internal fun isLatestEditionTransition(generation: Int, currentGeneration: Int): Boolean =
+  generation == currentGeneration
 
 internal enum class BookDetailStageGestureLock {
   UNDECIDED,

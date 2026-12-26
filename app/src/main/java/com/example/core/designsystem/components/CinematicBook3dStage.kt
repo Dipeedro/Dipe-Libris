@@ -292,6 +292,11 @@ fun CinematicBook3dStage(
   testTag: String? = null,
   showWireframeOverlay: Boolean = false,
   onMetricsUpdated: ((BookStage3dMetrics) -> Unit)? = null,
+  // Observes the C1 first-frame gate without changing it: invoked with the
+  // settled readiness whenever it changes or the presented edition identity
+  // (backArtworkKey/coverUri) changes, so hosts can sync a reveal transition
+  // to final materials instead of a fixed delay. Null by default (Lab).
+  onFirstFrameReadyChanged: ((Boolean) -> Unit)? = null,
   clothHueShiftDeg: Float = 0f,
   clothPatinaIntensity: Float = CLOTH_PATINA_DEFAULT_INTENSITY,
 ) {
@@ -569,6 +574,10 @@ fun CinematicBook3dStage(
       analysisState = photoAnalysisState,
       isAnalysisSettled = isPhotoAnalysisSettled,
     )
+
+  LaunchedEffect(isFirstFrameReady, backArtworkKey, coverUri) {
+    onFirstFrameReadyChanged?.invoke(isFirstFrameReady)
+  }
 
   val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis
   val headbandAnchorPalette =
