@@ -171,6 +171,7 @@ data class BookStage3dMetrics(
   val renderedPhotoFrontCover: Boolean,
   val renderedTypographicFrontCover: Boolean,
   val backArtworkFamily: BackArtworkDesignFamily,
+  val formationProgress: Float = 1f,
 )
 
 /**
@@ -195,6 +196,7 @@ private class StageProjectionCache {
   private var shadowGapPx: Float = Float.NaN
   private var spineRadiusPx: Float = Float.NaN
   private var foreRadiusPx: Float = Float.NaN
+  private var formationProgress: Float = Float.NaN
 
   fun projection(
     coverW: Float,
@@ -209,6 +211,7 @@ private class StageProjectionCache {
     shadowGapPx: Float,
     spineRadiusPx: Float,
     foreRadiusPx: Float,
+    formationProgress: Float,
   ): BookStage3dProjection {
     val current = cached
     if (
@@ -224,7 +227,8 @@ private class StageProjectionCache {
         this.backBoardTargetPx == backBoardTargetPx &&
         this.shadowGapPx == shadowGapPx &&
         this.spineRadiusPx == spineRadiusPx &&
-        this.foreRadiusPx == foreRadiusPx
+        this.foreRadiusPx == foreRadiusPx &&
+        this.formationProgress == formationProgress
     ) {
       return current
     }
@@ -242,6 +246,7 @@ private class StageProjectionCache {
         shadowGapPx = shadowGapPx,
         spineRadiusPx = spineRadiusPx,
         foreRadiusPx = foreRadiusPx,
+        formationProgress = formationProgress,
       )
     cached = computed
     this.coverW = coverW
@@ -256,6 +261,7 @@ private class StageProjectionCache {
     this.shadowGapPx = shadowGapPx
     this.spineRadiusPx = spineRadiusPx
     this.foreRadiusPx = foreRadiusPx
+    this.formationProgress = formationProgress
     return computed
   }
 }
@@ -299,6 +305,13 @@ fun CinematicBook3dStage(
   onFirstFrameReadyChanged: ((Boolean) -> Unit)? = null,
   clothHueShiftDeg: Float = 0f,
   clothPatinaIntensity: Float = CLOTH_PATINA_DEFAULT_INTENSITY,
+  // Marco 1 formation prototype: 0 = flat 2D cover, 1 = complete book.
+  // Default 1 preserves every existing consumer exactly. The provider form
+  // is read inside the Canvas draw block, like poseProvider, so scrubbing or
+  // animating formation invalidates only drawing, never composition. The
+  // lambda must be stable across recompositions (remember it at call site).
+  formationProgress: Float = 1f,
+  formationProgressProvider: (() -> Float)? = null,
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current
@@ -726,6 +739,8 @@ fun CinematicBook3dStage(
           shadowGapPx,
           spineRadiusPx,
           foreRadiusPx,
+          formationProgress,
+          formationProgressProvider,
         ) {
           calculateBookStage3dProjection(
             widthPx = coverW,
@@ -740,6 +755,10 @@ fun CinematicBook3dStage(
             shadowGapPx = shadowGapPx,
             spineRadiusPx = spineRadiusPx,
             foreRadiusPx = foreRadiusPx,
+            formationProgress =
+              sanitizeBookStageFormationProgress(
+                formationProgressProvider?.invoke() ?: formationProgress
+              ),
           )
         }
       } else {
@@ -1055,6 +1074,7 @@ fun CinematicBook3dStage(
             renderedTypographicFrontCover =
               frontOk && presentableDrawable == null && showTypographicFront,
             backArtworkFamily = backPrepared.compositionSpec.family,
+            formationProgress = projection.formationProgress,
           ),
         )
       }
@@ -1090,6 +1110,10 @@ fun CinematicBook3dStage(
             shadowGapPx = shadowGapPx,
             spineRadiusPx = spineRadiusPx,
             foreRadiusPx = foreRadiusPx,
+            formationProgress =
+              sanitizeBookStageFormationProgress(
+                formationProgressProvider?.invoke() ?: formationProgress
+              ),
           )
       renderCinematicBookStage(
         projection = projection,

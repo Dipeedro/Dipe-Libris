@@ -395,6 +395,16 @@ data class BookStage3dProjection(
   val frontGrooveRendersAfterFrontCover: Boolean = false,
   val backGrooveRendersAfterBackCover: Boolean = false,
   val spineArcLengthPx: Float = thicknessPx,
+  /**
+   * Spine arc length of the finished book (formation progress 1) for the
+   * same inputs. Constant across formation, so the spine label can be laid
+   * out once in final-arc space and compressed onto the forming spine by
+   * spineArcLengthPx / spineArcLengthFinalPx. Equals [spineArcLengthPx]
+   * exactly at progress 1.
+   */
+  val spineArcLengthFinalPx: Float = spineArcLengthPx,
+  /** Marco 1 formation progress this projection was resolved at (1 = complete book). */
+  val formationProgress: Float = 1f,
 ) {
   fun trimmedRimQuad(role: BookStageFaceRole): BookStageQuad2D? =
     when (role) {
@@ -490,16 +500,27 @@ fun calculateBookStage3dProjection(
   shadowGapPx: Float = heightPx * 0.010f,
   spineRadiusPx: Float = widthPx * 0.052f,
   foreRadiusPx: Float = widthPx * 0.105f,
+  formationProgress: Float = 1f,
 ): BookStage3dProjection {
+  // Marco 1: formation scales the finished book's own geometry. At progress 1
+  // every factor is exactly 1 and this function is byte-for-byte the previous
+  // projection; at 0 thickness, boards, overhang, crown, groove and shadow
+  // are all zero and the pose is exactly frontal, so the solid itself is the
+  // flat cover, not a complete book with hidden parts.
+  val formation = resolveBookStage3dFormationFactors(formationProgress)
   val safeW = if (widthPx.isFinite()) widthPx.coerceAtLeast(1f) else 1f
   val safeH = if (heightPx.isFinite()) heightPx.coerceAtLeast(1f) else 1f
-  val safeD = if (thicknessPx.isFinite()) thicknessPx.coerceAtLeast(2f) else 2f
+  val fullD = if (thicknessPx.isFinite()) thicknessPx.coerceAtLeast(2f) else 2f
+  val safeD = fullD * formation.thicknessFactor
   val safeCenterX = if (centerX.isFinite()) centerX else safeW * 0.5f
   val safeCenterY = if (centerY.isFinite()) centerY else safeH * 0.5f
-  val safeShadowGap = if (shadowGapPx.isFinite()) shadowGapPx.coerceAtLeast(0f) else 0f
+  val safeShadowGap =
+    (if (shadowGapPx.isFinite()) shadowGapPx.coerceAtLeast(0f) else 0f) *
+      formation.shadowFactor
 
-  val normalizedYaw = normalizeStageAngleDeg(pose.yawDeg)
-  val clampedPitch = clampStagePitchDeg(pose.pitchDeg)
+  val formedPose = resolveBookStageFormationPose(pose, formation.poseFactor)
+  val normalizedYaw = normalizeStageAngleDeg(formedPose.yawDeg)
+  val clampedPitch = clampStagePitchDeg(formedPose.pitchDeg)
   val resolvedPose = BookStage3dPose(yawDeg = normalizedYaw, pitchDeg = clampedPitch)
 
   val halfW = safeW * 0.5f
@@ -510,12 +531,16 @@ fun calculateBookStage3dProjection(
   val maxTotalBoards = safeD * 0.42f
   val maxFrontBoard = safeD * 0.22f
   val minFrontBoard = min(0.8f, maxFrontBoard * 0.5f)
-  val safeFrontTarget = if (frontBoardTargetPx.isFinite()) frontBoardTargetPx else safeD * 0.16f
+  val safeFrontTarget =
+    (if (frontBoardTargetPx.isFinite()) frontBoardTargetPx else fullD * 0.16f) *
+      formation.boardFactor
   val rawFrontBoard = safeFrontTarget.coerceIn(minFrontBoard, maxFrontBoard)
 
   val maxBackBoard = safeD * 0.20f
   val minBackBoard = min(0.8f, maxBackBoard * 0.5f)
-  val safeBackTarget = if (backBoardTargetPx.isFinite()) backBoardTargetPx else safeD * 0.14f
+  val safeBackTarget =
+    (if (backBoardTargetPx.isFinite()) backBoardTargetPx else fullD * 0.14f) *
+      formation.boardFactor
   val rawBackBoard = safeBackTarget.coerceIn(minBackBoard, maxBackBoard)
 
   val boardScale =
@@ -528,13 +553,15 @@ fun calculateBookStage3dProjection(
   val backBoardThickness = rawBackBoard * boardScale
   val spineInset = maxOf(frontBoardThickness, backBoardThickness).coerceAtMost(safeW * 0.20f)
 
-  val safeOverhangTarget = if (boardOverhangPx.isFinite()) boardOverhangPx else safeW * 0.015f
+  val safeOverhangTarget =
+    (if (boardOverhangPx.isFinite()) boardOverhangPx else safeW * 0.015f) *
+      formation.overhangFactor
   val maxOverhangFore = safeW * 0.06f
-  val minOverhangFore = min(0.5f, maxOverhangFore * 0.5f)
+  val minOverhangFore = min(0.5f * formation.overhangFactor, maxOverhangFore * 0.5f)
   val overhangFore = safeOverhangTarget.coerceIn(minOverhangFore, maxOverhangFore)
 
   val maxOverhangVert = safeH * 0.05f
-  val minOverhangVert = min(0.5f, maxOverhangVert * 0.5f)
+  val minOverhangVert = min(0.5f * formation.overhangFactor, maxOverhangVert * 0.5f)
   val overhangVert = safeOverhangTarget.coerceIn(minOverhangVert, maxOverhangVert)
 
   val safeSpineR =
@@ -545,7 +572,7 @@ fun calculateBookStage3dProjection(
       .coerceIn(0f, min(safeW * 0.35f, safeH * 0.25f))
 
   val maxCrown = safeW * 0.06f
-  val minCrown = min(0.5f, maxCrown * 0.5f)
+  val minCrown = min(0.5f * formation.thicknessFactor, maxCrown * 0.5f)
   val spineCrownDepth = (safeD * BookStage3dDefaults.SPINE_CROWN_RATIO).coerceIn(minCrown, maxCrown)
 
   val zFrontOuter = -halfD
@@ -1057,7 +1084,7 @@ fun calculateBookStage3dProjection(
       (safeW * 0.0045f + safeD * 0.022f).coerceIn(
         0f,
         (frontBoardThickness * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO).coerceAtLeast(0f),
-      )
+      ) * formation.grooveFactor
     } else {
       0f
     }
@@ -1066,7 +1093,7 @@ fun calculateBookStage3dProjection(
       (safeW * 0.0040f + safeD * 0.019f).coerceIn(
         0f,
         (backBoardThickness * BookStage3dDefaults.GROOVE_MAX_BOARD_DEPTH_RATIO).coerceAtLeast(0f),
-      )
+      ) * formation.grooveFactor
     } else {
       0f
     }
@@ -1210,7 +1237,8 @@ fun calculateBookStage3dProjection(
       // Keep any CW-wound groove segment on a visible board intact (never split the groove into
       // isolated screen-space patches at grazing poses where cover clip already removes [0..grooveW]).
       val visible =
-        boardHalfSpaceVisible &&
+        formation.grooveFactor > 0f &&
+          boardHalfSpaceVisible &&
           quadArea > 1e-5f &&
           (anyVertexFacing || facingRatio > -0.45f)
 
@@ -1218,9 +1246,24 @@ fun calculateBookStage3dProjection(
       val depthStart = if (isFront) s0.frontOffsetZ else s0.backOffsetZ
       val depthMid = if (isFront) sMid.frontOffsetZ else sMid.backOffsetZ
       val depthEnd = if (isFront) s1.frontOffsetZ else s1.backOffsetZ
-      val depthFracStart = if (depthMax > 1e-4f) (depthStart / depthMax).coerceIn(0f, 1f) else 0f
-      val depthFrac = if (depthMax > 1e-4f) (depthMid / depthMax).coerceIn(0f, 1f) else 0f
-      val depthFracEnd = if (depthMax > 1e-4f) (depthEnd / depthMax).coerceIn(0f, 1f) else 0f
+      val depthFracStart =
+        if (depthMax > 1e-4f) {
+          (depthStart / depthMax).coerceIn(0f, 1f) * formation.grooveFactor
+        } else {
+          0f
+        }
+      val depthFrac =
+        if (depthMax > 1e-4f) {
+          (depthMid / depthMax).coerceIn(0f, 1f) * formation.grooveFactor
+        } else {
+          0f
+        }
+      val depthFracEnd =
+        if (depthMax > 1e-4f) {
+          (depthEnd / depthMax).coerceIn(0f, 1f) * formation.grooveFactor
+        } else {
+          0f
+        }
 
       result.add(
         BookStageGrooveSegment(
@@ -2096,11 +2139,17 @@ fun calculateBookStage3dProjection(
     // the exposed cream/step-wall channel while remaining strictly below board rims (cejas).
     if (overhangVert > 0.35f && pageBlockDepth > 0.6f) {
       val throatEdgeX = max(rimEdgeX, pageCornerCx)
-      val cordHeightMax = (overhangVert * 0.935f).coerceIn(0.65f, overhangVert * 0.945f)
+      val cordHeightMax =
+        (overhangVert * 0.935f).coerceIn(
+          min(0.65f, overhangVert * 0.945f),
+          overhangVert * 0.945f,
+        )
+      val cordWidthUpper =
+        min(overhangVert * 2.65f, max(3.0f, pageBlockWidth * 0.064f))
       val cordWidthMax =
         (overhangVert * 1.72f + safeD * 0.036f).coerceIn(
-          2.0f,
-          min(overhangVert * 2.65f, max(3.0f, pageBlockWidth * 0.064f)),
+          min(2.0f, cordWidthUpper),
+          cordWidthUpper,
         )
       // Minimal clearance keeping board corner rims (SPINE_BOARD_CORNER_RIM) and spine shell cleanly separated
       val innerWallClearance = min(0.55f, overhangVert * 0.12f)
@@ -2170,7 +2219,9 @@ fun calculateBookStage3dProjection(
       // along spineBulgeAtLocalZ(z) from zFrontInner to zBackInner.
       // Normals face inward toward the cavity opening (+X, ySign * +Y), closing the rear gap from
       // front/fore-edge/oblique views while staying back-face culled from outside the spine.
-      val rimTopEndOff = (overhangVert * 0.03f).coerceIn(0.14f, min(0.45f, safeSpineR * 0.25f))
+      val rimTopEndOffUpper = min(0.45f, safeSpineR * 0.25f)
+      val rimTopEndOff =
+        (overhangVert * 0.03f).coerceIn(min(0.14f, rimTopEndOffUpper), rimTopEndOffUpper)
       val rimTopSinA = if (safeSpineR > 1e-4f) (1f - rimTopEndOff / safeSpineR).coerceIn(0f, 1f) else 1f
       val rimTopCosA = sqrt((1f - rimTopSinA * rimTopSinA).coerceAtLeast(0f))
       val boardInnerAtRimTopX = -halfW + safeSpineR * (1f - rimTopCosA)
@@ -2520,7 +2571,9 @@ fun calculateBookStage3dProjection(
   val depthSpreadPx = (maxOuterZ - minOuterZ).coerceAtLeast(0f)
   val widthNorm = (spanPx / safeW).coerceIn(0.22f, 1.35f)
   val depthContribution = (depthSpreadPx / safeW).coerceIn(0f, 1f) * 0.22f
-  val opacityFactor = (0.58f + 0.34f * min(widthNorm, 1f) + depthContribution).coerceIn(0.55f, 1f)
+  val opacityFactor =
+    (0.58f + 0.34f * min(widthNorm, 1f) + depthContribution).coerceIn(0.55f, 1f) *
+      formation.shadowFactor
 
   val shadowMetrics =
     BookStageShadowMetrics(
@@ -2532,6 +2585,48 @@ fun calculateBookStage3dProjection(
       depthSpreadPx = depthSpreadPx,
       opacityFactor = opacityFactor,
     )
+
+  // Finished-book spine arc, for compressing the spine label onto the
+  // forming spine (see resolveSpineLabelCompressionRatio). At full formation
+  // it is the formed arc itself, exactly; while forming, the same quintic
+  // half-spine profile is re-evaluated at the final thickness/crown with the
+  // same 128-step arc-length sum, so the ratio tends continuously to 1.
+  val formedSpineArcLengthPx = max(safeD, totalHalfLen * 2f)
+  val finalSpineArcLengthPx =
+    if (formation.thicknessFactor >= 1f) {
+      formedSpineArcLengthPx
+    } else {
+      val finalHalfD = fullD * 0.5f
+      val finalMinCrown = min(0.5f, maxCrown * 0.5f)
+      val finalCrownDepth =
+        (fullD * BookStage3dDefaults.SPINE_CROWN_RATIO).coerceIn(finalMinCrown, maxCrown)
+      val finalT0 = finalCrownDepth * 0.28f
+      val finalA3 = finalCrownDepth * 0.24f
+      val finalT1 = finalHalfD * 0.30f
+      val finalBxCtrl =
+        floatArrayOf(
+          0f,
+          -finalT0,
+          -2f * finalT0,
+          -finalCrownDepth + finalA3,
+          -finalCrownDepth,
+          -finalCrownDepth,
+        )
+      val finalBzCtrl =
+        floatArrayOf(finalHalfD, finalHalfD, finalHalfD, 2f * finalT1, finalT1, 0f)
+      var finalHalfLen = 0f
+      var prevFinalX = evalQuintic1D(finalBxCtrl, 0f)
+      var prevFinalZ = evalQuintic1D(finalBzCtrl, 0f)
+      for (step in 1..halfLutSteps) {
+        val s = step.toFloat() / halfLutSteps.toFloat()
+        val cx = evalQuintic1D(finalBxCtrl, s)
+        val cz = evalQuintic1D(finalBzCtrl, s)
+        finalHalfLen += sqrt((cx - prevFinalX) * (cx - prevFinalX) + (cz - prevFinalZ) * (cz - prevFinalZ))
+        prevFinalX = cx
+        prevFinalZ = cz
+      }
+      max(fullD, finalHalfLen * 2f)
+    }
 
   return BookStage3dProjection(
     pose = resolvedPose,
@@ -2605,6 +2700,8 @@ fun calculateBookStage3dProjection(
     backGrooveSegments = backGrooveSegments,
     frontGrooveRendersAfterFrontCover = frontGrooveRendersAfterFrontCover,
     backGrooveRendersAfterBackCover = backGrooveRendersAfterBackCover,
-    spineArcLengthPx = max(safeD, totalHalfLen * 2f),
+    spineArcLengthPx = formedSpineArcLengthPx,
+    spineArcLengthFinalPx = finalSpineArcLengthPx,
+    formationProgress = formation.progress,
   )
 }

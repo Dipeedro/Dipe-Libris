@@ -49,4 +49,12 @@
     <string name="dev_lab_diagnostics_exported">Exported to %1$s</string>
     <string name="dev_lab_diagnostics_export_failed">Export failed: %1$s</string>
     <string name="dev_lab_diagnostics_overflow">Buffer full: recording stopped early. Export or clear before a new session.</string>
+    <string name="dev_lab_formation_label">Formation</string>
+    <string name="dev_lab_formation_value">%1$d%%</string>
+    <string name="dev_lab_formation_play">Form book</string>
+    <string name="dev_lab_formation_reverse">Flatten cover</string>
+    <string name="dev_lab_formation_stop">Stop formation</string>
+    <string name="dev_lab_formation_expand">Expand formation controls</string>
+    <string name="dev_lab_formation_collapse">Collapse formation controls</string>
+    <string name="dev_lab_formation_shortcut">%1$d%%</string>
 </resources>

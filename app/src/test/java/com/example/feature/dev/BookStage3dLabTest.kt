@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -671,6 +672,149 @@ class BookStage3dLabTest {
       0,
       composeTestRule.onAllNodesWithTag("settings_open_3d_lab").fetchSemanticsNodes().size,
     )
+  }
+
+  @Test
+  fun formationAnimationEasingIsEaseInOutAndDurationsAreOneTwoPointFiveThreeSeconds() {
+    // Exact endpoints, clamped outside, NaN safe.
+    assertEquals(0f, labFormationEasedFraction(0f), 0f)
+    assertEquals(1f, labFormationEasedFraction(1f), 0f)
+    assertEquals(0f, labFormationEasedFraction(-0.5f), 0f)
+    assertEquals(1f, labFormationEasedFraction(1.5f), 0f)
+    assertEquals(0f, labFormationEasedFraction(Float.NaN), 0f)
+    // Ease-in: slower than linear early; ease-out: ahead of linear late;
+    // symmetric around the midpoint; strictly monotonic in between.
+    assertTrue(labFormationEasedFraction(0.25f) < 0.25f)
+    assertTrue(labFormationEasedFraction(0.75f) > 0.75f)
+    assertEquals(0.5f, labFormationEasedFraction(0.5f), 0.001f)
+    var previous = 0f
+    for (step in 1..100) {
+      val eased = labFormationEasedFraction(step / 100f)
+      assertTrue("easing must be monotonic at $step", eased > previous)
+      previous = eased
+    }
+    assertEquals(1f, previous, 0f)
+    // Near-zero velocity at both ends: first/last 1% of time moves far
+    // less than 1% of progress, so there is no speed jump.
+    assertTrue(labFormationEasedFraction(0.01f) < 0.002f)
+    assertTrue(1f - labFormationEasedFraction(0.99f) < 0.002f)
+
+    assertEquals(listOf(1_000, 2_500, 3_000), LabFormationDurationOptionsMs)
+    assertEquals(2_500, LabFormationDefaultDurationMs)
+    assertEquals(1_000, normalizeLabFormationDurationMs(1_000))
+    assertEquals(2_500, normalizeLabFormationDurationMs(2_500))
+    assertEquals(3_000, normalizeLabFormationDurationMs(3_000))
+    // Legacy saved whole seconds migrate: 1s/3s keep their meaning, the old
+    // 2s middle option becomes the 2.5s sweet spot, retired 4/5/6s and
+    // invalid values fall back to the 2.5s default.
+    assertEquals(1_000, normalizeLabFormationDurationMs(1))
+    assertEquals(2_500, normalizeLabFormationDurationMs(2))
+    assertEquals(3_000, normalizeLabFormationDurationMs(3))
+    assertEquals(2_500, normalizeLabFormationDurationMs(4))
+    assertEquals(2_500, normalizeLabFormationDurationMs(5))
+    assertEquals(2_500, normalizeLabFormationDurationMs(6))
+    assertEquals(2_500, normalizeLabFormationDurationMs(0))
+    assertEquals(2_500, normalizeLabFormationDurationMs(-1))
+    assertEquals("1s", labFormationDurationLabel(1_000, java.util.Locale.US))
+    assertEquals("2.5s", labFormationDurationLabel(2_500, java.util.Locale.US))
+    assertEquals("3s", labFormationDurationLabel(3_000, java.util.Locale.US))
+    assertEquals(
+      "2,5s",
+      labFormationDurationLabel(2_500, java.util.Locale.forLanguageTag("pt-BR")),
+    )
+  }
+
+  @Test
+  fun formationControlsScrubShortcutAnimateAndStop() {
+    val vm = BookStage3dLabViewModel(libraryRepo, sampleResourceUri())
+    val cameraState = BookStage3dLabCameraState()
+
+    composeTestRule.setContent {
+      val uiState by vm.uiState.collectAsStateWithLifecycle()
+      DipeLibrisTheme(themeMode = AppThemeMode.PAPER, userReduceMotion = true) {
+        Box(modifier = Modifier.size(412.dp, 860.dp)) {
+          BookStage3dLabScreen(
+            uiState = uiState,
+            widthClass = WindowWidthClass.COMPACT,
+            onSelectModelType = vm::selectModelType,
+            onSelectLibraryBook = vm::selectLibraryBook,
+            onSelectLibraryEdition = vm::selectLibraryEdition,
+            onNavigateBack = {},
+            cameraState = cameraState,
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    // Default is the complete book with the formation section collapsed (so
+    // the HUD keeps the viewport center free for orbit); expand, then
+    // shortcuts and slider scrub the same state.
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals("100%")
+    composeTestRule.onNodeWithTag("lab_formation_expand_toggle").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_shortcut_0").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals("0%")
+
+    composeTestRule.onNodeWithTag("lab_formation_slider").performSemanticsAction(SemanticsActions.SetProgress) {
+      it(0.25f)
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals("25%")
+
+    composeTestRule.onNodeWithTag("lab_formation_shortcut_50").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals("50%")
+
+    // Duration options are 1/2.5/3s only, with 2.5s selected by default;
+    // play animates from the scrubbed state and stop freezes it.
+    composeTestRule.onNodeWithTag("lab_formation_duration_1000").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("lab_formation_duration_2500")
+      .assertIsDisplayed()
+      .assertIsSelected()
+    composeTestRule.onNodeWithTag("lab_formation_duration_3000").assertIsDisplayed()
+    assertEquals(
+      0,
+      composeTestRule.onAllNodesWithTag("lab_formation_duration_2000").fetchSemanticsNodes().size,
+    )
+    assertEquals(
+      0,
+      composeTestRule.onAllNodesWithTag("lab_formation_duration_4000").fetchSemanticsNodes().size,
+    )
+    composeTestRule.onNodeWithTag("lab_formation_duration_3000").performClick()
+    composeTestRule.onNodeWithTag("lab_formation_shortcut_0").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals("0%")
+    // Freeze the test clock so waitForIdle does not fast-forward the whole
+    // 3s formation before the stop assertion can observe it mid-flight.
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.onNodeWithTag("lab_formation_play").assertIsEnabled().performClick()
+    composeTestRule.mainClock.advanceTimeBy(1_000)
+    composeTestRule.onNodeWithTag("lab_formation_stop").assertIsEnabled()
+    val duringText =
+      composeTestRule.onNodeWithTag("lab_formation_value").fetchSemanticsNode().config[
+        androidx.compose.ui.semantics.SemanticsProperties.Text
+      ].first().text
+    assertTrue("formation should advance, was $duringText", duringText != "0%")
+    composeTestRule.onNodeWithTag("lab_formation_stop").performClick()
+    composeTestRule.waitForIdle()
+    val stoppedText =
+      composeTestRule.onNodeWithTag("lab_formation_value").fetchSemanticsNode().config[
+        androidx.compose.ui.semantics.SemanticsProperties.Text
+      ].first().text
+    composeTestRule.mainClock.advanceTimeBy(1_000)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_value").assertTextEquals(stoppedText)
+
+    // Reverse returns toward the flat cover.
+    composeTestRule.onNodeWithTag("lab_formation_shortcut_100").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("lab_formation_reverse").assertIsEnabled().performClick()
+    composeTestRule.mainClock.advanceTimeBy(500)
+    composeTestRule.onNodeWithTag("lab_formation_stop").assertIsEnabled().performClick()
+    composeTestRule.waitForIdle()
   }
 
   @Test

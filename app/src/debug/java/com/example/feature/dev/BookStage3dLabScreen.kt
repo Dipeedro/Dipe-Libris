@@ -3,6 +3,7 @@ package com.example.feature.dev
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -40,10 +41,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -66,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +97,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -115,10 +123,63 @@ import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
 import java.io.File
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * Marco 1 Lab formation animation timing. The Stage progress itself stays a
+ * plain normalized value the slider scrubs directly; only the play/reverse
+ * frame loop eases time, with the standard CSS ease-in-out cubic bezier
+ * (zero velocity at both ends, no speed jump on start or settle), on top of
+ * the Stage's per-property formation curves. Duration options are short on
+ * purpose: 1/2.5/3s for the full flat-to-book travel (2.5s is the default
+ * sweet spot), scaled proportionally for partial travel. Durations are kept
+ * in milliseconds so the half second is exact; legacy saved values in whole
+ * seconds migrate to the nearest current option.
+ */
+internal val LabFormationDurationOptionsMs = listOf(1_000, 2_500, 3_000)
+
+internal const val LabFormationDefaultDurationMs = 2_500
+
+internal fun normalizeLabFormationDurationMs(durationMs: Int): Int =
+  when (durationMs) {
+    in LabFormationDurationOptionsMs -> durationMs
+    // Values saved by older Labs were whole seconds: 1s and 3s keep their
+    // meaning, the old 2s middle option becomes the 2.5s sweet spot, and
+    // retired 4/5/6s (or anything invalid) falls back to the default.
+    1 -> 1_000
+    2 -> LabFormationDefaultDurationMs
+    3 -> 3_000
+    else -> LabFormationDefaultDurationMs
+  }
+
+/** Localized chip label, e.g. "1s", "2.5s" (en) / "2,5s" (pt), "3s". */
+internal fun labFormationDurationLabel(
+  durationMs: Int,
+  locale: Locale = Locale.getDefault(),
+): String {
+  val normalizedMs = normalizeLabFormationDurationMs(durationMs)
+  return if (normalizedMs % 1_000 == 0) {
+    String.format(locale, "%ds", normalizedMs / 1_000)
+  } else {
+    String.format(locale, "%.1fs", normalizedMs / 1_000.0)
+  }
+}
+
+private val LabFormationAnimationEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
+/** Eased animation fraction for linear time [t]; exact 0/1 at the ends. */
+internal fun labFormationEasedFraction(t: Float): Float =
+  when {
+    t.isNaN() -> 0f
+    t <= 0f -> 0f
+    t >= 1f -> 1f
+    else -> LabFormationAnimationEasing.transform(t)
+  }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -153,6 +214,88 @@ fun BookStage3dLabScreen(
   var diagnosticsStatusText by remember { mutableStateOf<String?>(null) }
   var viewportSize by remember { mutableStateOf(IntSize.Zero) }
   var resetJob by remember { mutableStateOf<Job?>(null) }
+
+  // Marco 1 formation prototype. Progress is plain snapshot state read by the
+  // HUD and, through a stable provider, inside the Stage draw block, so
+  // scrubbing/animating formation never recomposes the Stage. Animation is a
+  // frame loop over the same progress the slider scrubs, with ease-in-out on
+  // time (labFormationEasedFraction) over the Stage formation curves.
+  var formationProgress by rememberSaveable { mutableFloatStateOf(1f) }
+  var formationDurationMs by rememberSaveable { mutableIntStateOf(LabFormationDefaultDurationMs) }
+  // Collapsed by default so the top panel stays a slim header over the
+  // book. Play/reverse/stop stay visible; expanding reveals slider,
+  // shortcuts and duration.
+  var formationExpanded by rememberSaveable { mutableStateOf(false) }
+  var formationAnimating by remember { mutableStateOf(false) }
+  var formationJob by remember { mutableStateOf<Job?>(null) }
+  var formationGeneration by remember { mutableIntStateOf(0) }
+  // C1: formation animation only starts once the Stage reports final
+  // materials, so volume is never revealed in provisional colors.
+  var stageFirstFrameReady by remember { mutableStateOf(false) }
+  val formationProgressProvider = remember { { formationProgress } }
+
+  fun stopFormationAnimation() {
+    formationGeneration++
+    formationJob?.cancel()
+    formationJob = null
+    formationAnimating = false
+  }
+
+  fun setFormationProgress(value: Float) {
+    stopFormationAnimation()
+    formationProgress = value.coerceIn(0f, 1f)
+  }
+
+  fun animateFormationTo(target: Float) {
+    if (!stageFirstFrameReady) return
+    stopFormationAnimation()
+    val generation = formationGeneration
+    val from =
+      when {
+        target >= 1f && formationProgress >= 0.999f -> 0f
+        target <= 0f && formationProgress <= 0.001f -> 1f
+        else -> formationProgress
+      }
+    formationProgress = from
+    val distance = abs(target - from).coerceAtLeast(0.001f)
+    // Normalize so a duration saved by an older Lab cannot linger.
+    val totalNanos =
+      (normalizeLabFormationDurationMs(formationDurationMs) * 1_000_000.0 * distance).toLong()
+    formationAnimating = true
+    formationJob =
+      scope.launch {
+        var startFrameNanos = -1L
+        try {
+          while (true) {
+            var finished = false
+            withFrameNanos { frameNanos ->
+              if (startFrameNanos < 0L) startFrameNanos = frameNanos
+              val elapsed = frameNanos - startFrameNanos
+              val t = (elapsed.toDouble() / totalNanos.toDouble()).coerceIn(0.0, 1.0)
+              // Ease-in-out on time only: endpoints stay exact, partial
+              // travel and reverse get the same gentle start and settle.
+              val eased = labFormationEasedFraction(t.toFloat())
+              formationProgress = (from + (target - from) * eased).coerceIn(0f, 1f)
+              finished = t >= 1.0
+            }
+            if (finished) break
+          }
+        } finally {
+          if (formationGeneration == generation) {
+            formationAnimating = false
+            formationJob = null
+          }
+        }
+      }
+  }
+
+  // Switching to a book whose materials are not ready yet stops any running
+  // formation instead of revealing volume in provisional colors.
+  LaunchedEffect(stageFirstFrameReady) {
+    if (!stageFirstFrameReady && formationAnimating) {
+      stopFormationAnimation()
+    }
+  }
 
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
   val backdropBase = MaterialTheme.colorScheme.background
@@ -473,6 +616,8 @@ fun BookStage3dLabScreen(
             onMetricsUpdated = null,
             clothHueShiftDeg = clothHueShiftDeg,
             clothPatinaIntensity = clothPatinaIntensity,
+            formationProgressProvider = formationProgressProvider,
+            onFirstFrameReadyChanged = { ready -> stageFirstFrameReady = ready },
             modifier = Modifier.fillMaxSize(),
           )
         }
@@ -580,6 +725,46 @@ fun BookStage3dLabScreen(
         },
         onOpenLibraryPicker = { showLibraryPicker = true },
       )
+    }
+
+    // Marco 1 formation panel: top-start in every configuration, clear of
+    // the centered book and of the bottom HUD. Growing the bottom HUD by a
+    // formation section would cover the viewport center on short screens
+    // and steal the orbit gesture, so formation never lives in the HUD.
+    AnimatedVisibility(
+      visible = !controlsHidden,
+      enter = enterAnim,
+      exit = exitAnim,
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .padding(
+            start = horizontalPadding,
+            end = horizontalPadding,
+            top = topInsetPadding + 76.dp,
+          )
+          .then(if (isCompactLandscape) Modifier.width(264.dp) else Modifier.fillMaxWidth()),
+    ) {
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        LabFormationControlsSection(
+          formationProgress = formationProgress,
+          formationAnimating = formationAnimating,
+          formationDurationMs = normalizeLabFormationDurationMs(formationDurationMs),
+          formationExpanded = formationExpanded,
+          formationReady = stageFirstFrameReady,
+          onFormationProgressChange = { setFormationProgress(it) },
+          onFormationPlay = { animateFormationTo(1f) },
+          onFormationReverse = { animateFormationTo(0f) },
+          onFormationStop = { stopFormationAnimation() },
+          onFormationDurationChange = { formationDurationMs = it },
+          onFormationExpandedChange = { formationExpanded = it },
+          modifier = Modifier.padding(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs),
+        )
+      }
     }
 
     // Temporary diagnostics entry: floating at the right edge so the top bar
@@ -1033,6 +1218,180 @@ private fun LabBottomHud(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun LabFormationControlsSection(
+  formationProgress: Float,
+  formationAnimating: Boolean,
+  formationDurationMs: Int,
+  formationExpanded: Boolean,
+  formationReady: Boolean,
+  onFormationProgressChange: (Float) -> Unit,
+  onFormationPlay: () -> Unit,
+  onFormationReverse: () -> Unit,
+  onFormationStop: () -> Unit,
+  onFormationDurationChange: (Int) -> Unit,
+  onFormationExpandedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val typography = LocalDipeTypography.current
+  val percent = (formationProgress.coerceIn(0f, 1f) * 100f).roundToInt()
+  val label = stringResource(R.string.dev_lab_formation_label)
+  val sliderColors =
+    SliderDefaults.colors(
+      thumbColor = MaterialTheme.colorScheme.secondary,
+      activeTrackColor = MaterialTheme.colorScheme.secondary,
+      inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+  val chipColors =
+    FilterChipDefaults.filterChipColors(
+      selectedContainerColor = MaterialTheme.colorScheme.primary,
+      selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+      labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+  Column(modifier = modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = label,
+        style = typography.monoMetadata,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+      )
+      Spacer(modifier = Modifier.width(DipeSpacing.xs))
+      Text(
+        text = stringResource(R.string.dev_lab_formation_value, percent),
+        style = typography.monoMetadata.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        modifier = Modifier.testTag("lab_formation_value"),
+      )
+      Spacer(modifier = Modifier.weight(1f))
+      FormationIconButton(
+        onClick = onFormationPlay,
+        enabled = formationReady && !formationAnimating,
+        icon = Icons.Outlined.PlayArrow,
+        contentDescription = stringResource(R.string.dev_lab_formation_play),
+        testTag = "lab_formation_play",
+      )
+      FormationIconButton(
+        onClick = onFormationReverse,
+        enabled = formationReady && !formationAnimating,
+        icon = Icons.Outlined.Replay,
+        contentDescription = stringResource(R.string.dev_lab_formation_reverse),
+        testTag = "lab_formation_reverse",
+      )
+      FormationIconButton(
+        onClick = onFormationStop,
+        enabled = formationAnimating,
+        icon = Icons.Outlined.Stop,
+        contentDescription = stringResource(R.string.dev_lab_formation_stop),
+        testTag = "lab_formation_stop",
+      )
+      FormationIconButton(
+        onClick = { onFormationExpandedChange(!formationExpanded) },
+        enabled = true,
+        icon = if (formationExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+        contentDescription =
+          stringResource(
+            if (formationExpanded) R.string.dev_lab_formation_collapse
+            else R.string.dev_lab_formation_expand
+          ),
+        testTag = "lab_formation_expand_toggle",
+      )
+    }
+
+    if (formationExpanded) {
+      // Compact two-row layout: the expanded HUD must never grow over the
+      // viewport center, or it would steal the orbit gesture from the book.
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      ) {
+        Slider(
+          value = formationProgress.coerceIn(0f, 1f),
+          onValueChange = onFormationProgressChange,
+          valueRange = 0f..1f,
+          colors = sliderColors,
+          modifier =
+            Modifier.weight(1f)
+              .semantics { contentDescription = label }
+              .testTag("lab_formation_slider"),
+        )
+        LabFormationDurationOptionsMs.forEach { durationMs ->
+          FilterChip(
+            selected = formationDurationMs == durationMs,
+            onClick = { onFormationDurationChange(durationMs) },
+            label = {
+              Text(
+                text = labFormationDurationLabel(durationMs),
+                style = DipeTheme.typography.uiLabel,
+              )
+            },
+            colors = chipColors,
+            modifier = Modifier.testTag("lab_formation_duration_$durationMs"),
+          )
+        }
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        listOf(0, 25, 50, 75, 100).forEach { shortcut ->
+          FilterChip(
+            selected = percent == shortcut,
+            onClick = { onFormationProgressChange(shortcut / 100f) },
+            label = {
+              Text(
+                text = stringResource(R.string.dev_lab_formation_shortcut, shortcut),
+                style = DipeTheme.typography.uiLabel,
+              )
+            },
+            colors = chipColors,
+            modifier = Modifier.weight(1f).testTag("lab_formation_shortcut_$shortcut"),
+          )
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Compact 44dp formation header button. Four standard 48dp targets plus the
+ * label and value overflow narrow phones, so the Lab header uses 44dp boxes
+ * with full button semantics (role, enabled state, content description).
+ */
+@Composable
+private fun FormationIconButton(
+  onClick: () -> Unit,
+  enabled: Boolean,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  contentDescription: String,
+  testTag: String,
+) {
+  Box(
+    modifier =
+      Modifier.size(44.dp)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { this.contentDescription = contentDescription }
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint =
+        if (enabled) MaterialTheme.colorScheme.secondary
+        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+    )
   }
 }
 

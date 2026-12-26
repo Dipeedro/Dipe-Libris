@@ -2683,6 +2683,18 @@ private fun buildMasterSpineContourPath(
   }
 }
 
+/**
+ * Rasterizes the spine label (accent rules, title, author) in the finished
+ * book's spine-arc coordinate space: [spineArcW] is always the final arc,
+ * never the still-forming one. During Marco 1 formation the caller maps
+ * this bitmap onto the narrower formed spine, compressing the whole label
+ * horizontally by formed/final arc, so the text is born compressed and
+ * decompresses continuously instead of clipping against a half-formed
+ * bitmap or popping through the binary fit gates below (those gates now
+ * only make the production decision for genuinely thin finished spines).
+ * The constant rasterization width also keeps the bitmap cache stable
+ * across formation frames.
+ */
 private fun DrawScope.ensureSpineLabelBitmap(
   spineArcW: Float,
   straightSpineH: Float,
@@ -2992,10 +3004,14 @@ private fun DrawScope.renderCrownedSpine(
     anchorCount++
   }
 
+  // Label lives in final-arc space; mapping below compresses it onto the
+  // formed spine. At formation 1 final == formed, ratio is exactly 1 and
+  // the render is pixel-identical to production.
+  val spineLabelArcW = projection.spineArcLengthFinalPx.coerceAtLeast(spineArcW)
   val spineLabelBmp =
     if (frontLayouts != null && visibleBodySpanPx >= 1.8f) {
       ensureSpineLabelBitmap(
-        spineArcW = spineArcW,
+        spineArcW = spineLabelArcW,
         straightSpineH = straightSpineH,
         material = material,
         frontLayouts = frontLayouts,
@@ -3163,7 +3179,15 @@ private fun DrawScope.renderCrownedSpine(
       val alphaInt = (grazingAlpha * 255f).roundToInt().coerceIn(0, 255)
       if (alphaInt > 2) {
         scratch.srcCropRect.set(0, 0, spineLabelBmp.width, spineLabelBmp.height)
-        scratch.dstDrawRect.set(0f, 0f, spineArcW, straightSpineH)
+        // Whole final-arc label squeezed into the formed arc width: the
+        // horizontal compression that keeps title/author continuous (never
+        // clipped, never gated) while the spine is still forming.
+        val labelCompression =
+          resolveSpineLabelCompressionRatio(
+            formedArcPx = spineArcW,
+            finalArcPx = spineLabelArcW,
+          )
+        scratch.dstDrawRect.set(0f, 0f, spineLabelArcW * labelCompression, straightSpineH)
         scratch.bitmapPaint.alpha = alphaInt
         for (col in 0 until cols) {
           val seg = bodySegs[col]

@@ -44,4 +44,12 @@
     <string name="dev_lab_diagnostics_exported">Exportado para %1$s</string>
     <string name="dev_lab_diagnostics_export_failed">Exportação falhou: %1$s</string>
     <string name="dev_lab_diagnostics_overflow">Buffer cheio: gravação parou antes. Exporta ou limpa antes de nova sessão.</string>
+    <string name="dev_lab_formation_label">Formação</string>
+    <string name="dev_lab_formation_value">%1$d%%</string>
+    <string name="dev_lab_formation_play">Formar livro</string>
+    <string name="dev_lab_formation_reverse">Achatar capa</string>
+    <string name="dev_lab_formation_stop">Parar formação</string>
+    <string name="dev_lab_formation_expand">Expandir controles de formação</string>
+    <string name="dev_lab_formation_collapse">Recolher controles de formação</string>
+    <string name="dev_lab_formation_shortcut">%1$d%%</string>
 </resources>
