@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,7 +48,8 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.components.BookCoverArtwork
+import com.example.core.designsystem.components.CinematicBook3dStage
+import com.example.core.designsystem.components.rememberBookStage3dCameraState
 import com.example.core.designsystem.components.EditorialMetadataStrip
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.model.AppLanguage
@@ -148,7 +150,14 @@ internal fun BookDetailHeroSection(
 
       Spacer(modifier = Modifier.height(DipeSpacing.md))
 
-      val coverWidth = if (widthClass == WindowWidthClass.COMPACT) 168.dp else 196.dp
+      // Cinematic 3D book in fixed pose (integration stage C): no rotation
+      // gesture, zoom or inertia yet. The edition pager and its selection
+      // flow are preserved exactly; each composed page shows that edition's
+      // book, so swiping still selects editions as before.
+      val stageCoverWidth = if (widthClass == WindowWidthClass.COMPACT) 200.dp else 220.dp
+      val stageHeight = if (widthClass == WindowWidthClass.COMPACT) 360.dp else 400.dp
+      val stageCamera = rememberBookStage3dCameraState()
+      val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
       if (editions.size > 1) {
         HorizontalPager(
           state = pagerState,
@@ -161,30 +170,40 @@ internal fun BookDetailHeroSection(
           modifier = Modifier.fillMaxWidth().testTag("book_detail_edition_pager"),
         ) { page ->
           val pageEdition = editions[page].edition
+          val params = remember(work, pageEdition) { bookDetailStageParams(work, pageEdition) }
           Box(
             modifier =
               Modifier.fillMaxWidth()
                 .testTag("book_detail_edition_cover_${pageEdition.id}"),
             contentAlignment = Alignment.Center,
           ) {
-            BookCoverArtwork(
-              title = work.title,
-              author = work.author,
-              coverUri = pageEdition.coverUri,
-              elevated = true,
-              widthHintDp = coverWidth,
-              modifier = Modifier.width(coverWidth),
+            CinematicBook3dStage(
+              title = params.title,
+              author = params.author,
+              coverUri = params.coverUri,
+              publisherText = params.publisherText,
+              publicationYear = params.publicationYear,
+              totalPages = params.totalPages,
+              poseProvider = stagePoseProvider,
+              coverWidthDp = stageCoverWidth,
+              backArtworkKey = params.backArtworkKey,
+              modifier = Modifier.fillMaxWidth().height(stageHeight),
             )
           }
         }
       } else {
-        BookCoverArtwork(
-          title = work.title,
-          author = work.author,
-          coverUri = focusedEdition?.coverUri,
-          elevated = true,
-          widthHintDp = coverWidth,
-          modifier = Modifier.width(coverWidth),
+        val params = remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+        CinematicBook3dStage(
+          title = params.title,
+          author = params.author,
+          coverUri = params.coverUri,
+          publisherText = params.publisherText,
+          publicationYear = params.publicationYear,
+          totalPages = params.totalPages,
+          poseProvider = stagePoseProvider,
+          coverWidthDp = stageCoverWidth,
+          backArtworkKey = params.backArtworkKey,
+          modifier = Modifier.fillMaxWidth().height(stageHeight),
         )
       }
 
