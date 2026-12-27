@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -82,6 +83,9 @@ fun BookDetailScreen(
   onUpdateWorkDetails: (Work) -> Unit = {},
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
   topInsetPadding: Dp = 0.dp,
+  sharedCoverSuppressEntrance: Boolean = false,
+  sharedCoverRevealed: Boolean = false,
+  onHeroStageBoundsChanged: ((Rect, Dp, Dp, Long?) -> Unit)? = null,
 ) {
   val view = LocalView.current
   if (!view.isInEditMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -221,6 +225,9 @@ fun BookDetailScreen(
                 onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
                 onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
                 topInsetPadding = topInsetPadding,
+                sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
+                sharedCoverRevealed = sharedCoverRevealed,
+                onStageBoundsChanged = onHeroStageBoundsChanged,
               )
             }
 

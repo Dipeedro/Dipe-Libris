@@ -46,9 +46,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
@@ -71,6 +74,17 @@ import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.Work
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * Alpha the hero layer displays. Marco 2 handoff must be synchronous: the
+ * overlay leaves composition in the same recomposition that reports
+ * [sharedCoverRevealed], while the effect that snaps the E animatable runs
+ * after composition. Deriving alpha here means that frame already shows the
+ * hero instead of one frame with no book. Other origins pass false and keep
+ * the E entrance untouched.
+ */
+internal fun bookDetailHeroDisplayedAlpha(sharedCoverRevealed: Boolean, stageAlpha: Float): Float =
+  if (sharedCoverRevealed) 1f else stageAlpha
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,6 +112,12 @@ internal fun BookDetailHeroSection(
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
+  // Marco 2 shared-element: when the grid transition owns the entrance, the
+  // E settle-in must not run concurrently; the hero stage stays hidden until
+  // handoff reveals it instantly. Other origins keep the E entrance.
+  sharedCoverSuppressEntrance: Boolean = false,
+  sharedCoverRevealed: Boolean = false,
+  onStageBoundsChanged: ((Rect, Dp, Dp, Long?) -> Unit)? = null,
 ) {
   Column(
     modifier =
@@ -221,9 +241,22 @@ internal fun BookDetailHeroSection(
         }
         presentedEditionKey = editionKey
       }
+      // Marco 2 handoff: reveal instantly, no second entrance animation.
+      LaunchedEffect(sharedCoverRevealed) {
+        if (sharedCoverRevealed) {
+          stageAlpha.snapTo(1f)
+          stageOffsetXDp.snapTo(0f)
+          stageOffsetYDp.snapTo(0f)
+          stageScale.snapTo(1f)
+        }
+      }
       // Reveal, synced to C1 readiness for the currently focused edition.
-      LaunchedEffect(readyEditionKey, editionKey) {
-        if (readyEditionKey == editionKey && stageAlpha.value < 1f) {
+      LaunchedEffect(readyEditionKey, editionKey, sharedCoverSuppressEntrance, sharedCoverRevealed) {
+        if (
+          readyEditionKey == editionKey &&
+            stageAlpha.value < 1f &&
+            !(sharedCoverSuppressEntrance && !sharedCoverRevealed)
+        ) {
           launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
           launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
           launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
@@ -279,6 +312,9 @@ internal fun BookDetailHeroSection(
         modifier =
           Modifier.fillMaxWidth()
             .height(stageHeight)
+            .onGloballyPositioned {
+              onStageBoundsChanged?.invoke(it.boundsInWindow(), stageCoverWidth, stageHeight, focusedEdition?.id)
+            }
             .bookDetailStageRotationGesture(stageCamera)
             .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
         contentAlignment = Alignment.Center,
@@ -288,11 +324,15 @@ internal fun BookDetailHeroSection(
             Modifier.fillMaxWidth()
               .height(stageHeight)
               .graphicsLayer {
-                alpha = stageAlpha.value
-                translationX = stageOffsetXDp.value.dp.toPx()
-                translationY = stageOffsetYDp.value.dp.toPx()
-                scaleX = stageScale.value
-                scaleY = stageScale.value
+                // Synchronous handoff: when the shared-cover overlay leaves,
+                // this layer is already opaque and settled in the same
+                // frame. The LaunchedEffect snap only syncs the E state
+                // for after the controller clears.
+                alpha = bookDetailHeroDisplayedAlpha(sharedCoverRevealed, stageAlpha.value)
+                translationX = if (sharedCoverRevealed) 0f else stageOffsetXDp.value.dp.toPx()
+                translationY = if (sharedCoverRevealed) 0f else stageOffsetYDp.value.dp.toPx()
+                scaleX = if (sharedCoverRevealed) 1f else stageScale.value
+                scaleY = if (sharedCoverRevealed) 1f else stageScale.value
               }
         ) {
           CinematicBook3dStage(

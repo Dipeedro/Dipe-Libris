@@ -116,6 +116,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -299,6 +302,9 @@ fun LibraryScreen(
   onUpdateBookStatus: (Long, ReadingStatus) -> Unit = { _, _ -> },
   onDeleteBook: (Long) -> Unit = {},
   onFavoriteFilterChange: (Boolean) -> Unit = {},
+  // Marco 2: grid-only shared-element origin. Null keeps the normal open.
+  onOpenGridBook: ((CatalogBook, Rect) -> Unit)? = null,
+  sharedCoverHiddenWorkId: Long? = null,
 ) {
   val language = LocalAppLanguage.current
   val density = LocalDensity.current
@@ -812,6 +818,8 @@ fun LibraryScreen(
                       book = book,
                       coverProgressProvider = screenCoverProgressProvider,
                       onClick = onBookClick,
+                      onOpenGridBook = onOpenGridBook,
+                      artworkHidden = sharedCoverHiddenWorkId == book.id,
                       modifier = gridItemModifier,
                     )
                   }
@@ -2014,7 +2022,10 @@ private fun LibraryGridCard(
   coverProgressProvider: () -> Float,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenGridBook: ((CatalogBook, Rect) -> Unit)? = null,
+  artworkHidden: Boolean = false,
 ) {
+  var artworkBoundsInWindow by remember(book.id) { mutableStateOf<Rect?>(null) }
   val showActiveProgress =
     (book.status == ReadingStatus.READING || book.status == ReadingStatus.PAUSED) &&
       book.activeProgressPercent != null
@@ -2022,7 +2033,14 @@ private fun LibraryGridCard(
   Box(
     modifier =
       modifier
-        .clickable(onClick = onClick)
+        .clickable {
+          val bounds = artworkBoundsInWindow
+          if (onOpenGridBook != null && bounds != null) {
+            onOpenGridBook(book, bounds)
+          } else {
+            onClick()
+          }
+        }
         .testTag("library_grid_book_${book.id}"),
   ) {
     BookCoverArtwork(
@@ -2036,7 +2054,10 @@ private fun LibraryGridCard(
       bottomProgressPercent = if (showActiveProgress) book.activeProgressPercent else null,
       // Match Gallery widthHintDp so GRID <-> GALLERY shares decoded Coil memory-cache entries.
       widthHintDp = 196.dp,
-      modifier = Modifier.fillMaxWidth(),
+      modifier =
+        Modifier.fillMaxWidth()
+          .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+          .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
     )
   }
 }

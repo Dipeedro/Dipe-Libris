@@ -116,6 +116,10 @@ import com.example.feature.library.BookSearchViewModel
 import com.example.feature.library.IsbnScannerScreen
 import com.example.feature.library.LibraryScreen
 import com.example.feature.library.LibraryViewModel
+import com.example.feature.library.SharedCoverPhase
+import com.example.feature.library.SharedCoverTransitionController
+import com.example.feature.library.SharedCoverTransitionEffects
+import com.example.feature.library.SharedCoverTransitionOverlay
 import com.example.feature.profile.EditProfileSheet
 import com.example.feature.profile.ProfileScreen
 import com.example.feature.profile.ProfileViewModel
@@ -123,6 +127,7 @@ import com.example.feature.settings.SettingsScreen
 import com.example.feature.settings.SettingsViewModel
 import com.example.feature.statistics.StatisticsScreen
 import com.example.feature.statistics.StatisticsViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -215,6 +220,45 @@ fun DipeNavigationShell(
         navController.navigate(BookDetailRoute(workId))
       }
     }
+
+  // Marco 2: grid -> detail shared-element formation, owned here above the
+  // NavHost so origin, overlay and hero share one coordinate space.
+  val sharedCover = remember { SharedCoverTransitionController() }
+  val openGridBookWithSharedCover: (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect) -> Unit =
+    remember(navController, sensory, motion.reduceMotion) {
+      { book, originBounds ->
+        when {
+          sharedCover.isActive -> Unit // repeat taps during the transition
+          motion.reduceMotion -> openBookWithSensory(book.id)
+          sharedCover.start(book, originBounds) -> sensory(SensoryEvent.BookOpened)
+          else -> openBookWithSensory(book.id)
+        }
+      }
+    }
+  val onSharedCoverOverlayReady: () -> Unit =
+    remember(navController) {
+      {
+        val workId = sharedCover.request?.workId
+        if (sharedCover.phase == SharedCoverPhase.PREPARING && workId != null) {
+          navController.navigate(BookDetailRoute(workId))
+          sharedCover.markNavigated()
+        }
+      }
+    }
+  SharedCoverTransitionEffects(sharedCover) { workId ->
+    // Readiness never settled: clean fallback to normal navigation.
+    if (workId != null) navController.navigate(BookDetailRoute(workId))
+  }
+  LaunchedEffect(currentDestination) {
+    // Back / navigation away mid-transition: never strand the overlay.
+    if (
+      sharedCover.isActive &&
+        sharedCover.phase != SharedCoverPhase.PREPARING &&
+        currentDestination?.hasRoute(BookDetailRoute::class) != true
+    ) {
+      sharedCover.cancel()
+    }
+  }
 
   val navigateToTopLevel: (TopLevelDestination) -> Unit =
     remember(navController, sensory) {
@@ -381,6 +425,8 @@ fun DipeNavigationShell(
                 onViewModeChange = libraryViewModel::setViewMode,
                 onOpenAddBook = { navController.navigate(BookSearchRoute()) },
                 onOpenBook = openBookWithSensory,
+                onOpenGridBook = openGridBookWithSharedCover,
+                sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
                 onToggleFavorite = { book ->
                   sensory(SensoryEvent.FavoriteToggled(isFavorite = !book.isFavorite))
                   libraryViewModel.toggleFavorite(book)
@@ -649,6 +695,17 @@ fun DipeNavigationShell(
                 )
               val bookDetailState by bookDetailViewModel.uiState.collectAsStateWithLifecycle()
               BookDetailScreen(
+                sharedCoverSuppressEntrance = sharedCover.suppressesEntranceFor(route.workId),
+                sharedCoverRevealed = sharedCover.revealedFor(route.workId),
+                onHeroStageBoundsChanged = { bounds, coverWidth, stageHeight, editionId ->
+                  sharedCover.onDestinationBounds(
+                    workId = route.workId,
+                    editionId = editionId,
+                    boundsInWindow = bounds,
+                    coverWidthDp = coverWidth,
+                    stageHeightDp = stageHeight,
+                  )
+                },
                 uiState = bookDetailState,
                 widthClass = widthClass,
                 topInsetPadding = topSafePadding,
@@ -793,6 +850,12 @@ fun DipeNavigationShell(
         }
       }
     }
+
+    SharedCoverTransitionOverlay(
+      controller = sharedCover,
+      widthClass = widthClass,
+      onOverlayReady = onSharedCoverOverlayReady,
+    )
   }
 
   if (showEditProfileSheet) {
