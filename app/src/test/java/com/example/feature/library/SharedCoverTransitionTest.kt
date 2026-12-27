@@ -327,4 +327,63 @@ class SharedCoverTransitionTest {
     assertFalse(controller.isActive)
     assertNull(controller.hiddenOriginWorkId)
   }
+
+  // Marco 4A: Home origin -------------------------------------------------
+
+  @Test
+  fun homeOriginIsTypedAndNeverArmsGridReturn() {
+    val controller = SharedCoverTransitionController()
+    assertTrue(controller.start(book(), origin, origin = SharedCoverOrigin.HOME))
+    assertEquals(SharedCoverOrigin.HOME, controller.request?.origin)
+    assertEquals(SharedCoverOrigin.HOME, controller.entryOrigin)
+    // No grid card was captured, so no Marco 3 return can ever arm.
+    assertNull(controller.returnOrigin)
+    assertFalse(controller.canReturn(7L))
+    assertEquals(
+      SharedCoverBackAction.POP,
+      sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
+    )
+
+    // Entry lands and clears; the typed origin survives for the back
+    // decision, and back still pops normally to Home.
+    controller.markNavigated()
+    assertEquals(7L, controller.hiddenOriginWorkId)
+    controller.onDestinationBounds(7L, 11L, destination, 200.dp, 360.dp)
+    assertEquals(destination, controller.destinationBoundsInWindow)
+    controller.fallback()
+    controller.clear()
+    assertEquals(SharedCoverOrigin.HOME, controller.entryOrigin)
+    assertFalse(controller.canReturn(7L))
+    assertFalse(controller.beginReturn(7L))
+
+    // Leaving the detail drops the typed origin with the return context.
+    controller.clearReturnContext()
+    assertNull(controller.entryOrigin)
+  }
+
+  @Test
+  fun gridOriginStaysTypedAndKeepsCinematicReturn() {
+    val controller = controllerReadyToReturn()
+    assertEquals(SharedCoverOrigin.GRID, controller.entryOrigin)
+    assertTrue(controller.canReturn(7L))
+    assertEquals(
+      SharedCoverBackAction.BEGIN_RETURN,
+      sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
+    )
+  }
+
+  @Test
+  fun aspectCompatibilityKeepsCropContractAndRejectsFitOutliers() {
+    // Portrait Home / grid / typographic: exactly 2:3.
+    assertTrue(sharedCoverAspectCompatible(400f, 600f))
+    assertTrue(sharedCoverAspectCompatible(408f, 612f))
+    // A photographic cover whose intrinsic ratio is near 2:3 coincides.
+    assertTrue(sharedCoverAspectCompatible(660f, 1000f))
+    // Fit photographs outside tolerance open normally, never re-cropped.
+    assertFalse(sharedCoverAspectCompatible(600f, 600f))
+    assertFalse(sharedCoverAspectCompatible(900f, 600f))
+    assertFalse(sharedCoverAspectCompatible(300f, 900f))
+    assertFalse(sharedCoverAspectCompatible(0f, 600f))
+    assertFalse(sharedCoverAspectCompatible(Float.NaN, 600f))
+  }
 }

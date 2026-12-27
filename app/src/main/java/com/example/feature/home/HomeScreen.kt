@@ -49,9 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -75,6 +78,7 @@ import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.CatalogBook
 import com.example.feature.library.QuickProgressSheet
+import com.example.feature.library.sharedCoverAspectCompatible
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -84,6 +88,15 @@ fun HomeScreen(
   widthClass: WindowWidthClass,
   onOpenBook: (Long) -> Unit,
   modifier: Modifier = Modifier,
+  /**
+   * Marco 4A: shared-element entry from the featured cover. Receives the
+   * book and the artwork bounds in window, captured only after the
+   * entrance cascade settled and only when the artwork matches the 2:3
+   * Crop contract; every other tap falls back to [onOpenBook].
+   */
+  onOpenFeaturedBook: ((CatalogBook, Rect) -> Unit)? = null,
+  /** Work whose featured artwork the transition overlay now represents. */
+  sharedCoverHiddenWorkId: Long? = null,
   onChooseFromLibrary: () -> Unit = {},
   onCatalogBook: () -> Unit = {},
   onUpdateProgressByPage: (book: CatalogBook, page: Int, note: String?) -> Unit = { _, _, _ -> },
@@ -184,6 +197,13 @@ fun HomeScreen(
     }
   }
   val screenCoverProgressProvider: () -> Float = { coverCascadeProgress.value }
+  // Marco 4A settle gate: the cascade Animatable itself is the contract.
+  // Settled means its animation finished at 1 (alpha/translation at rest);
+  // no arbitrary delay presumes the cover stopped moving. Reduce-motion
+  // snaps to 1, so it is settled immediately (the shell still opens
+  // normally under reduce-motion).
+  val coverSettledProvider: () -> Boolean =
+    { !coverCascadeProgress.isRunning && coverCascadeProgress.value >= 1f }
   val homeShadowProgressProvider: () -> Float = { homeShadowProgress.value }
 
   val centerPrimaryStage = true
@@ -263,6 +283,9 @@ fun HomeScreen(
               titleMetaProgressProvider = { titleMetaProgress.value },
               progressStageProgressProvider = { progressStageProgress.value },
               onClick = onFeaturedClick,
+              onOpenFeaturedBook = onOpenFeaturedBook,
+              artworkHidden = sharedCoverHiddenWorkId == featuredReading.id,
+              coverSettledProvider = coverSettledProvider,
               onUpdateProgress = {
                 progressSheetFocusTotal = false
                 progressSheetBook = featuredReading
@@ -325,6 +348,9 @@ private fun FeaturedReadingShowcase(
   titleMetaProgressProvider: () -> Float,
   progressStageProgressProvider: () -> Float,
   onClick: () -> Unit,
+  onOpenFeaturedBook: ((CatalogBook, Rect) -> Unit)? = null,
+  artworkHidden: Boolean = false,
+  coverSettledProvider: () -> Boolean = { true },
   onUpdateProgress: () -> Unit,
   onDefineTotal: () -> Unit,
 ) {
@@ -361,6 +387,30 @@ private fun FeaturedReadingShowcase(
 
   val openBookActionLabel = stringResource(R.string.home_open_book)
 
+  // Marco 4A: artwork bounds in window, the same capture the grid uses.
+  var artworkBoundsInWindow by remember(book.id) { mutableStateOf<Rect?>(null) }
+  // One open decision for cover and title taps: shared entry only when
+  // settled, measured and 2:3-compatible; otherwise the normal opening,
+  // without consuming the tap or capturing provisional bounds. A Fit
+  // photograph outside 2:3 therefore opens normally, never re-cropped.
+  val onFeaturedOpen: () -> Unit = {
+    val bounds = artworkBoundsInWindow
+    if (
+      onOpenFeaturedBook != null &&
+        coverSettledProvider() &&
+        bounds != null &&
+        sharedCoverAspectCompatible(bounds.width, bounds.height)
+    ) {
+      onOpenFeaturedBook(book, bounds)
+    } else {
+      onClick()
+    }
+  }
+  // Marco 3.2 identity, exactly as the grid passes it: same string, same
+  // patina seed, same caches, in repose and during the transition.
+  val materialIdentityKey = "work-${book.work.id}-edition-${book.primaryEdition?.id ?: 0L}"
+  val materialTotalPages = book.primaryEdition?.totalPages?.takeIf { it > 0 }
+
   if (isSideBySide) {
     val maxCoverHeight =
       if (isLandscape) {
@@ -388,7 +438,7 @@ private fun FeaturedReadingShowcase(
               indication = null,
               role = Role.Button,
               onClickLabel = openBookActionLabel,
-              onClick = onClick,
+              onClick = onFeaturedOpen,
             )
             .padding(
               start = 16.dp,
@@ -411,7 +461,13 @@ private fun FeaturedReadingShowcase(
           shadowProgress = shadowProgressProvider,
           widthHintDp = maxCoverWidthHint,
           contentScale = ContentScale.Fit,
-          modifier = Modifier.heightIn(max = maxCoverHeight).widthIn(max = 260.dp),
+          materialIdentityKey = materialIdentityKey,
+          materialTotalPages = materialTotalPages,
+          modifier =
+            Modifier.heightIn(max = maxCoverHeight)
+              .widthIn(max = 260.dp)
+              .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+              .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
         )
       }
       Column(
@@ -426,7 +482,7 @@ private fun FeaturedReadingShowcase(
           metadataParts = metadataParts,
           centered = false,
           isLandscape = isLandscape,
-          onOpenBook = onClick,
+          onOpenBook = onFeaturedOpen,
           openBookActionLabel = openBookActionLabel,
           modifier = titleMetaCascadeModifier.testTag("home_featured_details_area"),
         )
@@ -461,7 +517,7 @@ private fun FeaturedReadingShowcase(
               indication = null,
               role = Role.Button,
               onClickLabel = openBookActionLabel,
-              onClick = onClick,
+              onClick = onFeaturedOpen,
             )
             .padding(horizontal = DipeSpacing.xs, vertical = DipeSpacing.xs)
             .testTag("home_featured_book_area"),
@@ -482,7 +538,12 @@ private fun FeaturedReadingShowcase(
             applyEntranceScale = false,
             shadowProgress = shadowProgressProvider,
             widthHintDp = featuredWidth,
-            modifier = Modifier.width(featuredWidth),
+            materialIdentityKey = materialIdentityKey,
+            materialTotalPages = materialTotalPages,
+            modifier =
+              Modifier.width(featuredWidth)
+                .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+                .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
           )
         }
 

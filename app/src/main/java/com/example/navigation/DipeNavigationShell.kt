@@ -118,6 +118,7 @@ import com.example.feature.library.IsbnScannerScreen
 import com.example.feature.library.LibraryScreen
 import com.example.feature.library.LibraryViewModel
 import com.example.feature.library.SharedCoverBackAction
+import com.example.feature.library.SharedCoverOrigin
 import com.example.feature.library.SharedCoverPhase
 import com.example.feature.library.sharedCoverBackAction
 import com.example.feature.library.SharedCoverTransitionController
@@ -251,6 +252,25 @@ fun DipeNavigationShell(
         }
       }
     }
+  // Marco 4A: Home featured cover, same controller/overlay/clock as the
+  // grid entry; only the typed origin differs, so back pops normally to
+  // Home instead of arming the Marco 3 grid return.
+  val openHomeBookWithSharedCover:
+    (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect) -> Unit =
+    remember(navController, sensory, motion.reduceMotion) {
+      { book, originBounds ->
+        when {
+          sharedCover.isActive -> Unit // repeat taps during the transition
+          motion.reduceMotion -> {
+            sharedCover.clearReturnContext()
+            openBookWithSensory(book.id)
+          }
+          sharedCover.start(book, originBounds, origin = SharedCoverOrigin.HOME) ->
+            sensory(SensoryEvent.BookOpened)
+          else -> openBookWithSensory(book.id)
+        }
+      }
+    }
   // Marco 3: back from a grid-origin detail starts the cinematic return
   // when identity/edition/hero still match; anything else pops normally.
   val tryBeginSharedCoverReturn: (Long, Long?) -> Boolean =
@@ -303,7 +323,14 @@ fun DipeNavigationShell(
         val destination = navController.currentDestination
         when {
           sharedCover.phase == SharedCoverPhase.PREPARING && workId != null -> {
-            if (destination?.hasRoute(LibraryRoute::class) == true) {
+            // Expected origin route by typed origin: never navigate from
+            // wherever the user already went.
+            val onOriginRoute =
+              when (sharedCover.request?.origin) {
+                SharedCoverOrigin.HOME -> destination?.hasRoute(HomeRoute::class) == true
+                else -> destination?.hasRoute(LibraryRoute::class) == true
+              }
+            if (onOriginRoute) {
               navController.navigate(BookDetailRoute(workId))
               sharedCover.markNavigated()
             } else {
@@ -325,11 +352,14 @@ fun DipeNavigationShell(
     controller = sharedCover,
     onPrepareTimeout = { workId ->
       // Readiness never settled: clean fallback to normal navigation,
-      // only if the user is still on the library.
-      if (
-        workId != null &&
-          navController.currentDestination?.hasRoute(LibraryRoute::class) == true
-      ) {
+      // only if the user is still on the typed origin route.
+      val onOriginRoute =
+        when (sharedCover.request?.origin) {
+          SharedCoverOrigin.HOME ->
+            navController.currentDestination?.hasRoute(HomeRoute::class) == true
+          else -> navController.currentDestination?.hasRoute(LibraryRoute::class) == true
+        }
+      if (workId != null && onOriginRoute) {
         navController.navigate(BookDetailRoute(workId))
       }
     },
@@ -345,11 +375,17 @@ fun DipeNavigationShell(
     // Back / navigation away mid-transition: never strand the overlay.
     val onDetail = currentDestination?.hasRoute(BookDetailRoute::class) == true
     val onLibrary = currentDestination?.hasRoute(LibraryRoute::class) == true
+    val onHome = currentDestination?.hasRoute(HomeRoute::class) == true
+    val onEntryOriginRoute =
+      when (sharedCover.request?.origin) {
+        SharedCoverOrigin.HOME -> onHome
+        else -> onLibrary
+      }
     when {
       // Preparing on the wrong destination (back pressed during entry or
       // return preparation): cancel instead of navigating from there.
       currentDestination != null &&
-        sharedCover.phase == SharedCoverPhase.PREPARING && !onLibrary ->
+        sharedCover.phase == SharedCoverPhase.PREPARING && !onEntryOriginRoute ->
         sharedCover.cancel()
       currentDestination != null &&
         sharedCover.phase == SharedCoverPhase.RETURN_PREPARING && !onDetail ->
@@ -366,7 +402,7 @@ fun DipeNavigationShell(
         !onLibrary -> sharedCover.cancel()
       // Left the detail by a non-return path (delete, normal pop after an
       // edition switch, ...): the retained origin no longer applies.
-      onLibrary && !sharedCover.isActive -> sharedCover.clearReturnContext()
+      (onLibrary || onHome) && !sharedCover.isActive -> sharedCover.clearReturnContext()
     }
   }
 
@@ -490,6 +526,8 @@ fun DipeNavigationShell(
                 uiState = homeState,
                 widthClass = widthClass,
                 onOpenBook = openBookWithSensory,
+                onOpenFeaturedBook = openHomeBookWithSharedCover,
+                sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
                 onChooseFromLibrary = { navigateToTopLevel(TopLevelDestination.LIBRARY) },
                 onCatalogBook = { navController.navigate(BookSearchRoute()) },
                 onUpdateProgressByPage = { book, page, note ->
