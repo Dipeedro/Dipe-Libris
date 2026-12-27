@@ -36,11 +36,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -83,8 +85,17 @@ import kotlinx.coroutines.launch
  * hero instead of one frame with no book. Other origins pass false and keep
  * the E entrance untouched.
  */
-internal fun bookDetailHeroDisplayedAlpha(sharedCoverRevealed: Boolean, stageAlpha: Float): Float =
-  if (sharedCoverRevealed) 1f else stageAlpha
+internal fun bookDetailHeroDisplayedAlpha(
+  sharedCoverRevealed: Boolean,
+  stageAlpha: Float,
+  sharedCoverHeroHidden: Boolean = false,
+): Float =
+  when {
+    // Marco 3: the return overlay is the single visible representation.
+    sharedCoverHeroHidden -> 0f
+    sharedCoverRevealed -> 1f
+    else -> stageAlpha
+  }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -117,7 +128,12 @@ internal fun BookDetailHeroSection(
   // handoff reveals it instantly. Other origins keep the E entrance.
   sharedCoverSuppressEntrance: Boolean = false,
   sharedCoverRevealed: Boolean = false,
-  onStageBoundsChanged: ((Rect, Dp, Dp, Long?) -> Unit)? = null,
+  // Marco 3: hide the hero while the return overlay owns the book.
+  sharedCoverHeroHidden: Boolean = false,
+  // Args: bounds, cover width, stage height, edition id, params, settled
+  // (C1 final materials + E layer at rest) for the Marco 3 return snapshot.
+  onStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean) -> Unit)? = null,
+  onStagePoseProviderChanged: (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit)? = null,
 ) {
   Column(
     modifier =
@@ -204,6 +220,28 @@ internal fun BookDetailHeroSection(
       }
       val stageParams =
         remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+      // Marco 3: register the live camera pose so a return starts from the
+      // exact presented orientation. Capture flushes pending camera deltas
+      // first, so a back press mid-drag does not lose the last movement.
+      // Keyed only by the camera: the shell callback is stable, and a
+      // dispose (hero scrolled out of the LazyColumn) invalidates the
+      // return snapshot in the controller.
+      val latestOnStagePoseProviderChanged by
+        rememberUpdatedState(onStagePoseProviderChanged)
+      val capturePoseProvider =
+        remember(stageCamera) {
+          {
+            stageCamera.flushPendingCameraUpdates()
+            stageCamera.pose
+          }
+        }
+      DisposableEffect(stageCamera) {
+        latestOnStagePoseProviderChanged?.invoke(capturePoseProvider)
+        onDispose { latestOnStagePoseProviderChanged?.invoke(null) }
+      }
+      // Latest stage bounds in a plain holder, not snapshot state: writing
+      // state on every detail-scroll frame would recompose the hero.
+      val stageBoundsHolder = remember { object { var bounds: Rect? = null } }
 
       // Stage E: cinematic edition transition on the single Stage. The book
       // recedes briefly in the direction of travel, the edition swaps while
@@ -263,6 +301,35 @@ internal fun BookDetailHeroSection(
           stageScale.animateTo(1f, motion.standardTween(320))
         }
       }
+      // Marco 3: report the real hero presentation for the return snapshot.
+      // Settled means C1 final materials for this edition and the E layer
+      // fully at rest; the return overlay may only take over from there,
+      // otherwise the takeover would jump from a still-settling hero.
+      val heroSettled =
+        readyEditionKey == editionKey &&
+          stageAlpha.value == 1f &&
+          stageOffsetXDp.value == 0f &&
+          stageOffsetYDp.value == 0f &&
+          stageScale.value == 1f
+      val latestStageParams by rememberUpdatedState(stageParams)
+      val latestFocusedEditionId by rememberUpdatedState(focusedEdition?.id)
+      val latestHeroSettled by rememberUpdatedState(heroSettled)
+      val latestOnStageBoundsChanged by rememberUpdatedState(onStageBoundsChanged)
+      fun reportStageBounds(bounds: Rect) {
+        latestOnStageBoundsChanged?.invoke(
+          bounds,
+          stageCoverWidth,
+          stageHeight,
+          latestFocusedEditionId,
+          latestStageParams,
+          latestHeroSettled,
+        )
+      }
+      // Re-report when identity/readiness changes even if bounds did not
+      // move; scroll movement reports directly from onGloballyPositioned.
+      LaunchedEffect(stageParams, focusedEdition?.id, heroSettled) {
+        stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
+      }
 
       fun requestEditionTransition(delta: Int) {
         val targetIndex =
@@ -313,7 +380,9 @@ internal fun BookDetailHeroSection(
           Modifier.fillMaxWidth()
             .height(stageHeight)
             .onGloballyPositioned {
-              onStageBoundsChanged?.invoke(it.boundsInWindow(), stageCoverWidth, stageHeight, focusedEdition?.id)
+              val bounds = it.boundsInWindow()
+              stageBoundsHolder.bounds = bounds
+              reportStageBounds(bounds)
             }
             .bookDetailStageRotationGesture(stageCamera)
             .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
@@ -328,7 +397,12 @@ internal fun BookDetailHeroSection(
                 // this layer is already opaque and settled in the same
                 // frame. The LaunchedEffect snap only syncs the E state
                 // for after the controller clears.
-                alpha = bookDetailHeroDisplayedAlpha(sharedCoverRevealed, stageAlpha.value)
+                alpha =
+                  bookDetailHeroDisplayedAlpha(
+                    sharedCoverRevealed,
+                    stageAlpha.value,
+                    sharedCoverHeroHidden,
+                  )
                 translationX = if (sharedCoverRevealed) 0f else stageOffsetXDp.value.dp.toPx()
                 translationY = if (sharedCoverRevealed) 0f else stageOffsetYDp.value.dp.toPx()
                 scaleX = if (sharedCoverRevealed) 1f else stageScale.value

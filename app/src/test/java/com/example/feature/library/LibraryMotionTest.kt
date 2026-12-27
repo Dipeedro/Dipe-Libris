@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -532,5 +533,93 @@ class LibraryMotionTest {
       composeTestRule.onNodeWithTag("library_sort_option_recently_added").assertIsSelected()
       composeTestRule.onNodeWithTag("library_genre_filter_all").assertIsSelected()
     }
+  }
+
+  @Test
+  fun sharedCoverReturnRestoresScrollAndRemeasuresExactCard() {
+    // Marco 3: the return must restore the captured grid scroll and only
+    // then report the exact origin card bounds as the destination.
+    val books =
+      (1L..30L).map { id ->
+        CatalogBook(
+          work =
+            Work(
+              id = id,
+              title = "Livro $id",
+              author = "Autor $id",
+              createdAtEpochMillis = id,
+              updatedAtEpochMillis = id,
+            ),
+          primaryEdition =
+            Edition(
+              id = 100L + id,
+              workId = id,
+              totalPages = 200,
+              publicationYear = 2020,
+              language = "pt",
+              isPrimary = true,
+            ),
+          primaryCopy = BookCopy(id = 200L + id, editionId = 100L + id),
+        )
+      }
+    var restoredGeneration: Long? = null
+    var unavailableGeneration: Long? = null
+    var reportedWorkId: Long? = null
+    var reportedEditionId: Long? = null
+    var reportedBounds: Rect? = null
+    composeTestRule.mainClock.autoAdvance = false
+    composeTestRule.setContent {
+      PtLocalizedScope {
+        DipeLibrisTheme(userReduceMotion = true) {
+          LibraryScreen(
+            uiState =
+              LibraryUiState(
+                books = books,
+                totalCatalogCount = books.size,
+                readingCount = 0,
+                viewMode = LibraryViewMode.GRID,
+              ),
+            widthClass = WindowWidthClass.COMPACT,
+            onSearchChange = {},
+            onStatusFilterChange = {},
+            onSortOrderChange = {},
+            onViewModeChange = {},
+            onOpenAddBook = {},
+            onOpenBook = {},
+            sharedCoverHiddenWorkId = 23L,
+            sharedCoverReturnRestore =
+              SharedCoverGridRestore(
+                generation = 42L,
+                workId = 23L,
+                itemIndex = 22,
+                firstVisibleItemIndex = 20,
+                firstVisibleItemScrollOffset = 0,
+              ),
+            sharedCoverReturnTargetWorkId = 23L,
+            onSharedCoverReturnCardBounds = { workId, editionId, bounds ->
+              reportedWorkId = workId
+              reportedEditionId = editionId
+              reportedBounds = bounds
+            },
+            onSharedCoverReturnRestored = { restoredGeneration = it },
+            onSharedCoverReturnUnavailable = { unavailableGeneration = it },
+          )
+        }
+      }
+    }
+
+    // Restore scrolls, lays out, then signals; bounds follow the signal.
+    repeat(12) {
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.runOnIdle {}
+    }
+    assertEquals(42L, restoredGeneration)
+    assertEquals(null, unavailableGeneration)
+    assertEquals(23L, reportedWorkId)
+    assertEquals(123L, reportedEditionId)
+    assertTrue((reportedBounds?.width ?: 0f) > 8f)
+    assertTrue((reportedBounds?.height ?: 0f) > 8f)
+    // The exact card is composed at the restored scroll position.
+    composeTestRule.onNodeWithTag("library_grid_book_23").assertIsDisplayed()
   }
 }

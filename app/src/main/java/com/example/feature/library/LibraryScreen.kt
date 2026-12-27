@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -98,6 +99,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -287,7 +289,7 @@ private class LibraryHeaderScrollAccumulator {
 }
 
 @Composable
-fun LibraryScreen(
+internal fun LibraryScreen(
   uiState: LibraryUiState,
   widthClass: WindowWidthClass,
   onSearchChange: (String) -> Unit,
@@ -303,8 +305,16 @@ fun LibraryScreen(
   onDeleteBook: (Long) -> Unit = {},
   onFavoriteFilterChange: (Boolean) -> Unit = {},
   // Marco 2: grid-only shared-element origin. Null keeps the normal open.
-  onOpenGridBook: ((CatalogBook, Rect) -> Unit)? = null,
+  // Args: book, artwork bounds, item index, first visible index/offset
+  // (scroll snapshot retained for the Marco 3 return).
+  onOpenGridBook: ((CatalogBook, Rect, Int, Int, Int) -> Unit)? = null,
   sharedCoverHiddenWorkId: Long? = null,
+  // Marco 3 return: restore scroll, then re-measure the exact origin card.
+  sharedCoverReturnRestore: SharedCoverGridRestore? = null,
+  sharedCoverReturnTargetWorkId: Long? = null,
+  onSharedCoverReturnCardBounds: ((Long, Long?, Rect) -> Unit)? = null,
+  onSharedCoverReturnRestored: ((Long) -> Unit)? = null,
+  onSharedCoverReturnUnavailable: ((Long) -> Unit)? = null,
 ) {
   val language = LocalAppLanguage.current
   val density = LocalDensity.current
@@ -355,6 +365,68 @@ fun LibraryScreen(
       LibraryViewMode.GALLERY -> galleryModeState
       LibraryViewMode.GRID -> listModeState
     }
+
+  // Marco 3: before the return overlay may travel, restore the grid scroll
+  // captured at entry so the exact origin card composes and can be
+  // re-measured. Filters/sort/view mode live in the ViewModel and are
+  // already restored; this only repositions the lazy grid. If ordering
+  // changed in the detail and the card is not visible after the captured
+  // scroll, scroll minimally to the card itself. Bounds are only reported
+  // after the restore is applied (appliedReturnGeneration), never from the
+  // pre-restore layout. If the card is gone (removed/filtered) or the
+  // library is not in Grid mode, report unavailable so the controller
+  // falls back cleanly instead of holding the formed overlay.
+  var restoredReturnGeneration by remember { mutableStateOf<Long?>(null) }
+  var appliedReturnGeneration by remember { mutableStateOf<Long?>(null) }
+  val returnTargetPresent =
+    sharedCoverReturnRestore != null &&
+      uiState.books.any { it.id == sharedCoverReturnRestore.workId }
+  LaunchedEffect(
+    sharedCoverReturnRestore?.generation,
+    uiState.viewMode,
+    returnTargetPresent,
+    uiState.totalCatalogCount,
+  ) {
+    val restore = sharedCoverReturnRestore ?: return@LaunchedEffect
+    if (restoredReturnGeneration == restore.generation) return@LaunchedEffect
+    if (uiState.viewMode != LibraryViewMode.GRID) {
+      onSharedCoverReturnUnavailable?.invoke(restore.generation)
+      return@LaunchedEffect
+    }
+    val targetIndex = uiState.books.indexOfFirst { it.id == restore.workId }
+    if (targetIndex < 0) {
+      // Books still loading (empty catalog snapshot) is not proof the card
+      // is gone; only a loaded catalog without the target is.
+      if (uiState.totalCatalogCount > 0) {
+        onSharedCoverReturnUnavailable?.invoke(restore.generation)
+      }
+      return@LaunchedEffect
+    }
+    gridState.scrollToItem(
+      index = restore.firstVisibleItemIndex.coerceIn(0, uiState.books.lastIndex),
+      scrollOffset = restore.firstVisibleItemScrollOffset,
+    )
+    // Let the restored scroll lay out before judging visibility; checking
+    // stale layoutInfo would trigger an unnecessary corrective jump.
+    withFrameNanos {}
+    withFrameNanos {}
+    val corrective =
+      sharedCoverReturnCorrectiveScrollIndex(
+        targetItemIndex = targetIndex,
+        visibleItemIndices = gridState.layoutInfo.visibleItemsInfo.map { it.index },
+        itemCount = uiState.books.size,
+      )
+    if (corrective != null) {
+      gridState.scrollToItem(index = corrective)
+      withFrameNanos {}
+      withFrameNanos {}
+    }
+    // Mark restored only at the end: if this effect is cancelled midway
+    // (key change, recomposition), a later run must retry the restore.
+    restoredReturnGeneration = restore.generation
+    appliedReturnGeneration = restore.generation
+    onSharedCoverReturnRestored?.invoke(restore.generation)
+  }
 
   var showFiltersSheet by remember { mutableStateOf(false) }
   var containerWidthPx by remember { mutableIntStateOf(0) }
@@ -798,11 +870,11 @@ fun LibraryScreen(
                   horizontalArrangement = Arrangement.spacedBy(20.dp),
                   verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                  items(
+                  itemsIndexed(
                     items = uiState.books,
-                    key = { it.id },
-                    contentType = { "grid_book" },
-                  ) { book ->
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "grid_book" },
+                  ) { index, book ->
                     val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
                     val gridItemModifier =
                       if (motion.reduceMotion) {
@@ -818,8 +890,38 @@ fun LibraryScreen(
                       book = book,
                       coverProgressProvider = screenCoverProgressProvider,
                       onClick = onBookClick,
-                      onOpenGridBook = onOpenGridBook,
+                      onOpenGridBook =
+                        onOpenGridBook?.let { open ->
+                          { openedBook, bounds ->
+                            open(
+                              openedBook,
+                              bounds,
+                              index,
+                              stageGridState.firstVisibleItemIndex,
+                              stageGridState.firstVisibleItemScrollOffset,
+                            )
+                          }
+                        },
                       artworkHidden = sharedCoverHiddenWorkId == book.id,
+                      // Only report destination bounds after the scroll
+                      // restore landed; earlier bounds belong to the
+                      // pre-restore layout and would strand the flight.
+                      onArtworkBoundsChanged =
+                        if (
+                          sharedCoverReturnTargetWorkId == book.id &&
+                            appliedReturnGeneration != null &&
+                            appliedReturnGeneration == sharedCoverReturnRestore?.generation
+                        ) {
+                          { bounds ->
+                            onSharedCoverReturnCardBounds?.invoke(
+                              book.id,
+                              book.primaryEdition?.id,
+                              bounds,
+                            )
+                          }
+                        } else {
+                          null
+                        },
                       modifier = gridItemModifier,
                     )
                   }
@@ -2024,8 +2126,18 @@ private fun LibraryGridCard(
   modifier: Modifier = Modifier,
   onOpenGridBook: ((CatalogBook, Rect) -> Unit)? = null,
   artworkHidden: Boolean = false,
+  onArtworkBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
   var artworkBoundsInWindow by remember(book.id) { mutableStateOf<Rect?>(null) }
+  // Marco 3: when this card becomes the return destination after scroll
+  // restore, report the already-measured bounds even if layout does not
+  // change again; onGloballyPositioned alone might never refire.
+  val reportArtworkBounds = onArtworkBoundsChanged != null
+  LaunchedEffect(reportArtworkBounds, artworkBoundsInWindow) {
+    if (reportArtworkBounds) {
+      artworkBoundsInWindow?.let { bounds -> onArtworkBoundsChanged?.invoke(bounds) }
+    }
+  }
   val showActiveProgress =
     (book.status == ReadingStatus.READING || book.status == ReadingStatus.PAUSED) &&
       book.activeProgressPercent != null
@@ -2056,7 +2168,11 @@ private fun LibraryGridCard(
       widthHintDp = 196.dp,
       modifier =
         Modifier.fillMaxWidth()
-          .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+          .onGloballyPositioned {
+            val bounds = it.boundsInWindow()
+            artworkBoundsInWindow = bounds
+            onArtworkBoundsChanged?.invoke(bounds)
+          }
           .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
     )
   }

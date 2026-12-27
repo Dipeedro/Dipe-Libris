@@ -13,11 +13,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.components.BookStage3dPose
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
 import com.example.core.model.Work
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -244,5 +246,178 @@ class SharedCoverTransitionEffectsTest {
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     assertTrue(controller.revealedFor(8L))
+  }
+
+  // Marco 3: return -------------------------------------------------------
+
+  private val card = Rect(left = 500f, top = 700f, right = 700f, bottom = 1000f)
+
+  /** Drive a full entry to DONE/clear, then begin the return. */
+  private fun beginReturnAfterEntry(controller: SharedCoverTransitionController) {
+    assertTrue(
+      controller.start(
+        book(),
+        origin,
+        itemIndex = 5,
+        firstVisibleItemIndex = 4,
+        firstVisibleItemScrollOffset = 120,
+      ),
+    )
+    setShellEffects(controller)
+    composeTestRule.runOnIdle {}
+    controller.markNavigated()
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = 11L,
+      boundsInWindow = destination,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = bookDetailStageParams(book().work, book().primaryEdition),
+      heroSettled = true,
+    )
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.DONE, controller.phase)
+    composeTestRule.mainClock.advanceTimeBy(700)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.IDLE, controller.phase)
+    controller.onHeroPoseProvider { BookStage3dPose(yawDeg = -28f, pitchDeg = 15f) }
+    // Origin + hero snapshot retained across entry cleanup.
+    assertTrue(controller.canReturn(7L))
+    assertTrue(controller.beginReturn(7L))
+    assertEquals(SharedCoverPhase.RETURN_PREPARING, controller.phase)
+    assertEquals(1f, controller.displayedFormation, 0.0001f)
+    controller.markReturnNavigated()
+    // Let the phase-keyed timeout effect actually launch for this phase.
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    assertTrue(controller.heroHiddenFor(7L))
+    assertEquals(7L, controller.hiddenOriginWorkId)
+  }
+
+  @Test
+  fun returnClockUnformsToZeroAndHandsOffToCard() {
+    val controller = SharedCoverTransitionController()
+    beginReturnAfterEntry(controller)
+
+    // Card bounds only count after the grid scroll restore is applied.
+    controller.onReturnCardBounds(7L, 11L, card)
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+
+    controller.onReturnGridRestored(controller.request?.generation ?: -1L)
+    controller.onReturnCardBounds(7L, 11L, card)
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
+
+    composeTestRule.mainClock.advanceTimeBy(1_000)
+    assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
+    assertTrue(controller.displayedFormation in 0.01f..0.99f)
+    assertTrue(controller.displayedTravelFactor in 0.01f..0.99f)
+    assertEquals(7L, controller.hiddenOriginWorkId)
+
+    composeTestRule.mainClock.advanceTimeBy(3_200)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.RETURN_DONE, controller.phase)
+    assertEquals(0f, controller.displayedFormation, 0.0001f)
+    assertEquals(0f, controller.displayedTravelFactor, 0.0001f)
+    assertFalse(controller.isActive)
+    // Handoff: overlay gone and card revealed in the same state.
+    assertNull(controller.hiddenOriginWorkId)
+    assertFalse(controller.heroHiddenFor(7L))
+
+    composeTestRule.mainClock.advanceTimeBy(700)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.IDLE, controller.phase)
+    assertNull(controller.returnOrigin)
+    assertNull(controller.heroSnapshot)
+  }
+
+  @Test
+  fun returnHandoffNeverLeavesFrameWithoutOverlayOrCard() {
+    val controller = SharedCoverTransitionController()
+    var capturedOverlayPresent = false
+    var capturedCardAlpha = -1f
+    composeTestRule.mainClock.autoAdvance = false
+    // Compose the shell effects plus the two representations whose
+    // composed presence the user actually sees each frame.
+    assertTrue(
+      controller.start(
+        book(),
+        origin,
+        itemIndex = 5,
+        firstVisibleItemIndex = 4,
+        firstVisibleItemScrollOffset = 120,
+      ),
+    )
+    composeTestRule.setContent {
+      SharedCoverTransitionEffects(controller) {}
+      capturedOverlayPresent = controller.isActive
+      capturedCardAlpha = if (controller.hiddenOriginWorkId == 7L) 0f else 1f
+      if (capturedOverlayPresent) Text("overlay present")
+    }
+    composeTestRule.runOnIdle {}
+    controller.markNavigated()
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = 11L,
+      boundsInWindow = destination,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = bookDetailStageParams(book().work, book().primaryEdition),
+      heroSettled = true,
+    )
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.runOnIdle {}
+    composeTestRule.mainClock.advanceTimeBy(700)
+    composeTestRule.runOnIdle {}
+    controller.onHeroPoseProvider { BookStage3dPose(yawDeg = -28f, pitchDeg = 15f) }
+    assertTrue(controller.beginReturn(7L))
+    controller.markReturnNavigated()
+    controller.onReturnGridRestored(controller.request?.generation ?: -1L)
+    controller.onReturnCardBounds(7L, 11L, card)
+
+    var frames = 0
+    while (controller.phase != SharedCoverPhase.RETURN_DONE && frames < 400) {
+      composeTestRule.mainClock.advanceTimeByFrame()
+      composeTestRule.runOnIdle {}
+      assertTrue(
+        "frame $frames phase=${controller.phase} cardAlpha=$capturedCardAlpha",
+        capturedOverlayPresent || capturedCardAlpha == 1f,
+      )
+      frames++
+    }
+    assertEquals(SharedCoverPhase.RETURN_DONE, controller.phase)
+    composeTestRule.mainClock.advanceTimeByFrame()
+    composeTestRule.runOnIdle {}
+    assertFalse(capturedOverlayPresent)
+    assertEquals(1f, capturedCardAlpha, 0.0001f)
+  }
+
+  @Test
+  fun returnWaitingForMissingCardFallsBackWithoutStrandedOverlay() {
+    val controller = SharedCoverTransitionController()
+    beginReturnAfterEntry(controller)
+
+    // Exact card never re-measured (removed/filtered): destination
+    // timeout falls back cleanly to the restored library.
+    composeTestRule.mainClock.advanceTimeBy(1_600)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.FALLBACK, controller.phase)
+    assertFalse(controller.isActive)
+    assertNull(controller.hiddenOriginWorkId)
+    assertFalse(controller.heroHiddenFor(7L))
+
+    composeTestRule.mainClock.advanceTimeBy(700)
+    composeTestRule.runOnIdle {}
+    assertEquals(SharedCoverPhase.IDLE, controller.phase)
+    assertNull(controller.returnOrigin)
   }
 }

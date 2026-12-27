@@ -3,6 +3,7 @@ package com.example.feature.library
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
+import com.example.core.designsystem.components.BookStage3dPose
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
 import com.example.core.model.Work
@@ -128,5 +129,202 @@ class SharedCoverTransitionTest {
     assertEquals(SharedCoverPhase.FALLBACK, controller.phase)
     assertFalse(controller.isActive)
     assertFalse(controller.suppressesEntranceFor(7L))
+  }
+
+  // Marco 3: return -------------------------------------------------------
+
+  private val card = Rect(left = 500f, top = 700f, right = 700f, bottom = 1000f)
+
+  /** Entry completed/cleared with a settled hero snapshot retained. */
+  private fun controllerReadyToReturn(
+    heroEditionId: Long = 11L,
+    heroSettled: Boolean = true,
+  ): SharedCoverTransitionController {
+    val controller = SharedCoverTransitionController()
+    assertTrue(
+      controller.start(
+        book(),
+        origin,
+        itemIndex = 5,
+        firstVisibleItemIndex = 4,
+        firstVisibleItemScrollOffset = 120,
+      ),
+    )
+    controller.markNavigated()
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = heroEditionId,
+      boundsInWindow = destination,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = bookDetailStageParams(book().work, book().primaryEdition),
+      heroSettled = heroSettled,
+    )
+    controller.onHeroPoseProvider { BookStage3dPose(yawDeg = -28f, pitchDeg = 15f) }
+    // Entry handoff cleanup retains origin + hero snapshot for the return.
+    controller.fallback()
+    controller.clear()
+    assertEquals(SharedCoverPhase.IDLE, controller.phase)
+    return controller
+  }
+
+  @Test
+  fun returnCurvesUnformMonotonicallyFromOneToZero() {
+    assertEquals(1f, sharedCoverReturnFormationProgress(0f), 0.0001f)
+    assertEquals(0f, sharedCoverReturnFormationProgress(1f), 0.0001f)
+    assertEquals(1f, sharedCoverReturnTravelFactor(0f), 0.0001f)
+    assertEquals(0f, sharedCoverReturnTravelFactor(1f), 0.0001f)
+    var previousFormation = 1f
+    var previousTravel = 1f
+    for (step in 1..100) {
+      val clock = step / 100f
+      val formation = sharedCoverReturnFormationProgress(clock)
+      val travel = sharedCoverReturnTravelFactor(clock)
+      assertTrue(formation <= previousFormation)
+      assertTrue(travel <= previousTravel)
+      previousFormation = formation
+      previousTravel = travel
+    }
+    // Un-forming is perceptible from the start, landing accommodates.
+    assertTrue(sharedCoverReturnFormationProgress(0.1f) < 0.8f)
+    assertTrue(sharedCoverReturnFormationProgress(0.9f) < 0.05f)
+    // Displayed state by phase: formed at hero while waiting, flat at done.
+    assertEquals(
+      1f,
+      sharedCoverDisplayedFormation(SharedCoverPhase.RETURN_WAITING_GRID, 0f),
+      0.0001f,
+    )
+    assertEquals(
+      0f,
+      sharedCoverDisplayedFormation(SharedCoverPhase.RETURN_DONE, 1f),
+      0.0001f,
+    )
+    assertEquals(
+      0f,
+      sharedCoverDisplayedTravelFactor(SharedCoverPhase.RETURN_DONE, 1f),
+      0.0001f,
+    )
+  }
+
+  @Test
+  fun backActionConsumesRepeatPressesDuringReturn() {
+    assertEquals(
+      SharedCoverBackAction.IGNORE,
+      sharedCoverBackAction(isReturnActive = true, canReturn = false),
+    )
+    assertEquals(
+      SharedCoverBackAction.BEGIN_RETURN,
+      sharedCoverBackAction(isReturnActive = false, canReturn = true),
+    )
+    assertEquals(
+      SharedCoverBackAction.POP,
+      sharedCoverBackAction(isReturnActive = false, canReturn = false),
+    )
+  }
+
+  @Test
+  fun correctiveScrollOnlyWhenExactCardNotVisible() {
+    assertNull(sharedCoverReturnCorrectiveScrollIndex(5, listOf(4, 5, 6, 7), 20))
+    assertEquals(5, sharedCoverReturnCorrectiveScrollIndex(5, listOf(0, 1, 2, 3), 20))
+    assertNull(sharedCoverReturnCorrectiveScrollIndex(20, listOf(0, 1), 20))
+    assertNull(sharedCoverReturnCorrectiveScrollIndex(-1, listOf(0, 1), 20))
+  }
+
+  @Test
+  fun returnKeepsExactIdentityScrollAndWaitsForRestoreBeforeBounds() {
+    val controller = controllerReadyToReturn()
+    // Exact origin identity + scroll snapshot survived entry cleanup.
+    assertEquals(7L, controller.returnOrigin?.workId)
+    assertEquals(11L, controller.returnOrigin?.editionId)
+    assertEquals(5, controller.returnOrigin?.itemIndex)
+    assertEquals(4, controller.returnOrigin?.firstVisibleItemIndex)
+    assertEquals(120, controller.returnOrigin?.firstVisibleItemScrollOffset)
+    assertTrue(controller.canReturn(7L))
+    assertFalse(controller.canReturn(8L))
+
+    assertTrue(controller.beginReturn(7L))
+    assertEquals(SharedCoverPhase.RETURN_PREPARING, controller.phase)
+    assertEquals(1f, controller.displayedFormation, 0.0001f)
+    assertEquals(1f, controller.displayedTravelFactor, 0.0001f)
+    // Hero stays the visible representation while the overlay prepares.
+    assertFalse(controller.heroHiddenFor(7L))
+    assertNull(controller.hiddenOriginWorkId)
+    // Repeat back cannot start a second return.
+    assertFalse(controller.beginReturn(7L))
+
+    controller.markReturnNavigated()
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    assertTrue(controller.heroHiddenFor(7L))
+    assertEquals(7L, controller.hiddenOriginWorkId)
+    val restore = controller.returnGridRestore
+    assertEquals(7L, restore?.workId)
+    assertEquals(5, restore?.itemIndex)
+    assertEquals(4, restore?.firstVisibleItemIndex)
+    assertEquals(120, restore?.firstVisibleItemScrollOffset)
+
+    // Bounds measured before scroll restore are stale and rejected.
+    controller.onReturnCardBounds(7L, 11L, card)
+    assertFalse(controller.request?.cardBoundsMeasured ?: true)
+    // A stale generation cannot mark the restore applied either.
+    controller.onReturnGridRestored((restore?.generation ?: 0L) + 99L)
+    controller.onReturnCardBounds(7L, 11L, card)
+    assertFalse(controller.request?.cardBoundsMeasured ?: true)
+
+    controller.onReturnGridRestored(restore?.generation ?: -1L)
+    controller.onReturnCardBounds(7L, 11L, card)
+    assertTrue(controller.request?.cardBoundsMeasured ?: false)
+    assertEquals(card, controller.request?.originBoundsInWindow)
+    assertEquals(11L, controller.request?.editionId)
+  }
+
+  @Test
+  fun canReturnRequiresSettledHeroWithSameEdition() {
+    assertFalse(controllerReadyToReturn(heroSettled = false).canReturn(7L))
+    assertFalse(controllerReadyToReturn(heroEditionId = 999L).canReturn(7L))
+    assertTrue(controllerReadyToReturn().canReturn(7L))
+    // Primary/active edition changed in the detail: refuse before preparing.
+    assertFalse(controllerReadyToReturn().canReturn(7L, currentCardEditionId = 999L))
+    assertTrue(controllerReadyToReturn().canReturn(7L, currentCardEditionId = 11L))
+    // Hero disposed (scrolled out of the detail): no ghost-position return.
+    val disposed = controllerReadyToReturn()
+    disposed.onHeroPoseProvider(null)
+    assertFalse(disposed.canReturn(7L))
+    assertNull(disposed.heroSnapshot)
+    // No grid origin at all: normal pop.
+    assertFalse(SharedCoverTransitionController().canReturn(7L))
+  }
+
+  @Test
+  fun returnCardEditionMismatchFallsBackAndClearDropsContext() {
+    val controller = controllerReadyToReturn()
+    assertTrue(controller.beginReturn(7L))
+    controller.markReturnNavigated()
+    controller.onReturnGridRestored(controller.request?.generation ?: -1L)
+    // Primary edition changed in the detail: card no longer represents
+    // this presentation, so land by clean fallback, never swap identity.
+    controller.onReturnCardBounds(7L, 999L, card)
+    assertEquals(SharedCoverPhase.FALLBACK, controller.phase)
+    assertNull(controller.hiddenOriginWorkId)
+    assertFalse(controller.heroHiddenFor(7L))
+
+    controller.clear()
+    assertEquals(SharedCoverPhase.IDLE, controller.phase)
+    assertNull(controller.returnOrigin)
+    assertNull(controller.heroSnapshot)
+    assertFalse(controller.canReturn(7L))
+  }
+
+  @Test
+  fun returnRestoreUnavailableFallsBackWithoutInventedDestination() {
+    val controller = controllerReadyToReturn()
+    assertTrue(controller.beginReturn(7L))
+    controller.markReturnNavigated()
+    val generation = controller.request?.generation ?: -1L
+    controller.onReturnRestoreUnavailable(generation + 99L)
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    controller.onReturnRestoreUnavailable(generation)
+    assertEquals(SharedCoverPhase.FALLBACK, controller.phase)
+    assertFalse(controller.isActive)
+    assertNull(controller.hiddenOriginWorkId)
   }
 }

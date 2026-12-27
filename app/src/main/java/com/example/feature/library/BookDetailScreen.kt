@@ -47,7 +47,7 @@ import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 
 @Composable
-fun BookDetailScreen(
+internal fun BookDetailScreen(
   uiState: BookDetailUiState,
   widthClass: WindowWidthClass,
   onToggleFavorite: (Boolean) -> Unit,
@@ -85,7 +85,9 @@ fun BookDetailScreen(
   topInsetPadding: Dp = 0.dp,
   sharedCoverSuppressEntrance: Boolean = false,
   sharedCoverRevealed: Boolean = false,
-  onHeroStageBoundsChanged: ((Rect, Dp, Dp, Long?) -> Unit)? = null,
+  sharedCoverHeroHidden: Boolean = false,
+  onHeroStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean) -> Unit)? = null,
+  onHeroStagePoseProviderChanged: (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit)? = null,
 ) {
   val view = LocalView.current
   if (!view.isInEditMode && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -227,7 +229,9 @@ fun BookDetailScreen(
                 topInsetPadding = topInsetPadding,
                 sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
                 sharedCoverRevealed = sharedCoverRevealed,
+                sharedCoverHeroHidden = sharedCoverHeroHidden,
                 onStageBoundsChanged = onHeroStageBoundsChanged,
+                onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
               )
             }
 

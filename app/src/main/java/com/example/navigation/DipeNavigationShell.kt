@@ -1,5 +1,6 @@
 package com.example.navigation
 
+import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
@@ -116,7 +117,9 @@ import com.example.feature.library.BookSearchViewModel
 import com.example.feature.library.IsbnScannerScreen
 import com.example.feature.library.LibraryScreen
 import com.example.feature.library.LibraryViewModel
+import com.example.feature.library.SharedCoverBackAction
 import com.example.feature.library.SharedCoverPhase
+import com.example.feature.library.sharedCoverBackAction
 import com.example.feature.library.SharedCoverTransitionController
 import com.example.feature.library.SharedCoverTransitionEffects
 import com.example.feature.library.SharedCoverTransitionOverlay
@@ -213,50 +216,157 @@ fun DipeNavigationShell(
       TopLevelDestination.entries.any { top -> dest.hasRoute(top.route::class) }
     } ?: true
 
+  // Marco 2/3: grid <-> detail shared-element formation, owned here above
+  // the NavHost so origin, overlay and hero share one coordinate space.
+  val sharedCover = remember { SharedCoverTransitionController() }
   val openBookWithSensory: (Long) -> Unit =
     remember(navController, sensory) {
       { workId ->
+        // Openings that did not come from the grid have no card to return
+        // to; drop any retained origin from an earlier grid opening, even
+        // for the same work: the return belongs to that navigation only.
+        sharedCover.clearReturnContext()
         sensory(SensoryEvent.BookOpened)
         navController.navigate(BookDetailRoute(workId))
       }
     }
-
-  // Marco 2: grid -> detail shared-element formation, owned here above the
-  // NavHost so origin, overlay and hero share one coordinate space.
-  val sharedCover = remember { SharedCoverTransitionController() }
-  val openGridBookWithSharedCover: (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect) -> Unit =
+  val openGridBookWithSharedCover:
+    (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect, Int, Int, Int) -> Unit =
     remember(navController, sensory, motion.reduceMotion) {
-      { book, originBounds ->
+      { book, originBounds, itemIndex, firstVisibleItemIndex, firstVisibleItemScrollOffset ->
         when {
           sharedCover.isActive -> Unit // repeat taps during the transition
-          motion.reduceMotion -> openBookWithSensory(book.id)
-          sharedCover.start(book, originBounds) -> sensory(SensoryEvent.BookOpened)
+          motion.reduceMotion -> {
+            sharedCover.clearReturnContext()
+            openBookWithSensory(book.id)
+          }
+          sharedCover.start(
+            book,
+            originBounds,
+            itemIndex,
+            firstVisibleItemIndex,
+            firstVisibleItemScrollOffset,
+          ) -> sensory(SensoryEvent.BookOpened)
           else -> openBookWithSensory(book.id)
         }
       }
     }
+  // Marco 3: back from a grid-origin detail starts the cinematic return
+  // when identity/edition/hero still match; anything else pops normally.
+  val tryBeginSharedCoverReturn: (Long, Long?) -> Boolean =
+    remember(motion.reduceMotion) {
+      { workId, cardEditionId ->
+        !motion.reduceMotion && sharedCover.beginReturn(workId, cardEditionId)
+      }
+    }
+  // One back decision for the top-bar button and system back. While a
+  // return is preparing/active, repeat presses are consumed: falling
+  // through to popBackStack would pop the detail early and the overlay
+  // readiness callback would then pop a second time.
+  val sharedCoverBackActionFor: (Long, Long?) -> SharedCoverBackAction =
+    { workId, cardEditionId ->
+      sharedCoverBackAction(
+        isReturnActive = sharedCover.isReturnActive,
+        canReturn =
+          !motion.reduceMotion && sharedCover.canReturn(workId, cardEditionId),
+      )
+    }
+  val onBookDetailBack: (Long, Long?) -> Unit = { workId, cardEditionId ->
+    when (sharedCoverBackActionFor(workId, cardEditionId)) {
+      SharedCoverBackAction.IGNORE -> Unit
+      SharedCoverBackAction.BEGIN_RETURN ->
+        if (!tryBeginSharedCoverReturn(workId, cardEditionId)) {
+          navController.popBackStack()
+        }
+      SharedCoverBackAction.POP -> navController.popBackStack()
+    }
+  }
+  // Stable callbacks so hero/grid effects keyed by them do not restart on
+  // every shell recomposition.
+  val onSharedCoverReturnCardBounds:
+    (Long, Long?, androidx.compose.ui.geometry.Rect) -> Unit =
+    remember { { workId, editionId, bounds -> sharedCover.onReturnCardBounds(workId, editionId, bounds) } }
+  val onSharedCoverReturnRestored: (Long) -> Unit =
+    remember { { generation -> sharedCover.onReturnGridRestored(generation) } }
+  val onSharedCoverReturnUnavailable: (Long) -> Unit =
+    remember { { generation -> sharedCover.onReturnRestoreUnavailable(generation) } }
+  val onHeroStagePoseProviderChanged:
+    (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit) =
+    remember { { provider -> sharedCover.onHeroPoseProvider(provider) } }
+  // Expected-destination guards: readiness/timeout callbacks must never
+  // navigate/pop from wherever the user already went (double-pop to Home
+  // if back was pressed while the overlay was still preparing).
   val onSharedCoverOverlayReady: () -> Unit =
     remember(navController) {
       {
         val workId = sharedCover.request?.workId
-        if (sharedCover.phase == SharedCoverPhase.PREPARING && workId != null) {
-          navController.navigate(BookDetailRoute(workId))
-          sharedCover.markNavigated()
+        val destination = navController.currentDestination
+        when {
+          sharedCover.phase == SharedCoverPhase.PREPARING && workId != null -> {
+            if (destination?.hasRoute(LibraryRoute::class) == true) {
+              navController.navigate(BookDetailRoute(workId))
+              sharedCover.markNavigated()
+            } else {
+              sharedCover.cancel()
+            }
+          }
+          sharedCover.phase == SharedCoverPhase.RETURN_PREPARING -> {
+            if (destination?.hasRoute(BookDetailRoute::class) == true) {
+              navController.popBackStack()
+              sharedCover.markReturnNavigated()
+            } else {
+              sharedCover.cancel()
+            }
+          }
         }
       }
     }
-  SharedCoverTransitionEffects(sharedCover) { workId ->
-    // Readiness never settled: clean fallback to normal navigation.
-    if (workId != null) navController.navigate(BookDetailRoute(workId))
-  }
-  LaunchedEffect(currentDestination) {
+  SharedCoverTransitionEffects(
+    controller = sharedCover,
+    onPrepareTimeout = { workId ->
+      // Readiness never settled: clean fallback to normal navigation,
+      // only if the user is still on the library.
+      if (
+        workId != null &&
+          navController.currentDestination?.hasRoute(LibraryRoute::class) == true
+      ) {
+        navController.navigate(BookDetailRoute(workId))
+      }
+    },
+    onReturnPrepareTimeout = {
+      // Return readiness never settled: the user asked to leave, pop,
+      // only if still on the detail.
+      if (navController.currentDestination?.hasRoute(BookDetailRoute::class) == true) {
+        navController.popBackStack()
+      }
+    },
+  )
+  LaunchedEffect(currentDestination, sharedCover.phase) {
     // Back / navigation away mid-transition: never strand the overlay.
-    if (
+    val onDetail = currentDestination?.hasRoute(BookDetailRoute::class) == true
+    val onLibrary = currentDestination?.hasRoute(LibraryRoute::class) == true
+    when {
+      // Preparing on the wrong destination (back pressed during entry or
+      // return preparation): cancel instead of navigating from there.
+      currentDestination != null &&
+        sharedCover.phase == SharedCoverPhase.PREPARING && !onLibrary ->
+        sharedCover.cancel()
+      currentDestination != null &&
+        sharedCover.phase == SharedCoverPhase.RETURN_PREPARING && !onDetail ->
+        sharedCover.cancel()
+      // Entry expects to land on the detail; return expects the library.
       sharedCover.isActive &&
         sharedCover.phase != SharedCoverPhase.PREPARING &&
-        currentDestination?.hasRoute(BookDetailRoute::class) != true
-    ) {
-      sharedCover.cancel()
+        sharedCover.phase != SharedCoverPhase.RETURN_PREPARING &&
+        sharedCover.request?.direction ==
+          com.example.feature.library.SharedCoverDirection.ENTRY &&
+        !onDetail -> sharedCover.cancel()
+      sharedCover.isReturnActive &&
+        sharedCover.phase != SharedCoverPhase.RETURN_PREPARING &&
+        !onLibrary -> sharedCover.cancel()
+      // Left the detail by a non-return path (delete, normal pop after an
+      // edition switch, ...): the retained origin no longer applies.
+      onLibrary && !sharedCover.isActive -> sharedCover.clearReturnContext()
     }
   }
 
@@ -427,6 +537,11 @@ fun DipeNavigationShell(
                 onOpenBook = openBookWithSensory,
                 onOpenGridBook = openGridBookWithSharedCover,
                 sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
+                sharedCoverReturnRestore = sharedCover.returnGridRestore,
+                sharedCoverReturnTargetWorkId = sharedCover.returnTargetWorkId,
+                onSharedCoverReturnCardBounds = onSharedCoverReturnCardBounds,
+                onSharedCoverReturnRestored = onSharedCoverReturnRestored,
+                onSharedCoverReturnUnavailable = onSharedCoverReturnUnavailable,
                 onToggleFavorite = { book ->
                   sensory(SensoryEvent.FavoriteToggled(isFavorite = !book.isFavorite))
                   libraryViewModel.toggleFavorite(book)
@@ -564,6 +679,8 @@ fun DipeNavigationShell(
                   viewModel = reviewViewModel,
                   onNavigateBack = { navController.popBackStack() },
                   onSavedWork = { savedWorkId ->
+                    // Not a grid opening: no card to return to.
+                    sharedCover.clearReturnContext()
                     sensory(SensoryEvent.BookAdded)
                     navController.navigate(BookDetailRoute(savedWorkId)) {
                       popUpTo(LibraryRoute) { inclusive = false }
@@ -694,18 +811,39 @@ fun DipeNavigationShell(
                     },
                 )
               val bookDetailState by bookDetailViewModel.uiState.collectAsStateWithLifecycle()
+              // Edition the grid card represents now; if primary/active
+              // changed in the detail, the return refuses before preparing.
+              val currentCardEditionId =
+                (bookDetailState as? com.example.feature.library.BookDetailUiState.Loaded)
+                  ?.book
+                  ?.primaryEdition
+                  ?.id
+              // System back mirrors the top-bar back: cinematic return
+              // when this detail came from the grid, normal pop otherwise.
+              // Sheets/modals composed later register their own handlers
+              // and keep priority.
+              BackHandler(
+                enabled =
+                  sharedCoverBackActionFor(route.workId, currentCardEditionId) != SharedCoverBackAction.POP
+              ) {
+                onBookDetailBack(route.workId, currentCardEditionId)
+              }
               BookDetailScreen(
                 sharedCoverSuppressEntrance = sharedCover.suppressesEntranceFor(route.workId),
                 sharedCoverRevealed = sharedCover.revealedFor(route.workId),
-                onHeroStageBoundsChanged = { bounds, coverWidth, stageHeight, editionId ->
+                sharedCoverHeroHidden = sharedCover.heroHiddenFor(route.workId),
+                onHeroStageBoundsChanged = { bounds, coverWidth, stageHeight, editionId, params, settled ->
                   sharedCover.onDestinationBounds(
                     workId = route.workId,
                     editionId = editionId,
                     boundsInWindow = bounds,
                     coverWidthDp = coverWidth,
                     stageHeightDp = stageHeight,
+                    params = params,
+                    heroSettled = settled,
                   )
                 },
+                onHeroStagePoseProviderChanged = onHeroStagePoseProviderChanged,
                 uiState = bookDetailState,
                 widthClass = widthClass,
                 topInsetPadding = topSafePadding,
@@ -718,7 +856,7 @@ fun DipeNavigationShell(
                 onConfirmDelete = {
                   bookDetailViewModel.deleteBook { navController.popBackStack() }
                 },
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { onBookDetailBack(route.workId, currentCardEditionId) },
                 onSelectEdition = bookDetailViewModel::selectEdition,
                 onUpdateWorkMetadata = { newTitle, newAuthor ->
                   bookDetailViewModel.updateWorkMetadata(title = newTitle, author = newAuthor)

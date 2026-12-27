@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.components.BookStage3dPose
 import com.example.core.designsystem.components.CinematicBook3dStage
 import com.example.core.model.CatalogBook
 import kotlin.math.roundToInt
@@ -53,6 +54,15 @@ import kotlinx.coroutines.flow.first
  * floor of the brief, 4s, with an asymmetric front-loaded curve so formation
  * is perceptible from the start and the long tail is accommodation at the
  * hero. Pedro judges on device; calibrating down is a one-constant change.
+ *
+ * Marco 3 reuses this exact controller, overlay, coordinate space and
+ * formation motor for the return. The grid origin identity and scroll
+ * snapshot are retained transiently while the detail is open; on back the
+ * overlay is prepared invisibly over the hero (same C1 gate), navigation
+ * pops under it, the library restores scroll and re-measures the exact
+ * card, and one mirrored clock drives formation 1 -> 0 plus travel back
+ * to the card artwork. No second transition system, no invented bounds:
+ * if the exact card cannot be re-measured, it falls back cleanly.
  */
 internal const val SHARED_COVER_DURATION_MS = 4_000
 internal const val SHARED_COVER_PREPARE_TIMEOUT_MS = 2_500L
@@ -70,7 +80,70 @@ internal enum class SharedCoverPhase {
   DONE,
   /** Clean fallback: overlay gone, hero uses the normal E entrance. */
   FALLBACK,
+  /** Return: overlay composed invisibly over the hero, waiting for C1. */
+  RETURN_PREPARING,
+  /** Return: popped to the library, formed at hero, waiting for card bounds. */
+  RETURN_WAITING_GRID,
+  RETURN_ANIMATING,
+  /** Return handoff done: overlay gone, grid card revealed same frame. */
+  RETURN_DONE,
 }
+
+internal enum class SharedCoverDirection {
+  ENTRY,
+  RETURN,
+}
+
+/** Exact grid origin retained transiently while its detail is open. */
+internal data class SharedCoverGridOrigin(
+  val workId: Long,
+  val editionId: Long?,
+  val params: BookDetailStageParams,
+  val itemIndex: Int,
+  val firstVisibleItemIndex: Int,
+  val firstVisibleItemScrollOffset: Int,
+)
+
+/** Scroll instruction the library applies before re-measuring the card. */
+internal data class SharedCoverGridRestore(
+  val generation: Long,
+  val workId: Long,
+  val itemIndex: Int,
+  val firstVisibleItemIndex: Int,
+  val firstVisibleItemScrollOffset: Int,
+)
+
+/** Latest real hero presentation, captured for an exact return start. */
+internal data class SharedCoverHeroSnapshot(
+  val workId: Long,
+  val editionId: Long?,
+  val params: BookDetailStageParams,
+  val boundsInWindow: Rect,
+  val coverWidthDp: Dp,
+  val stageHeightDp: Dp,
+  // True only when C1 materials are final and the E layer is fully settled
+  // (alpha 1, no offset/scale). Returning earlier would jump from the
+  // still-settling hero to the formed overlay.
+  val settled: Boolean = false,
+)
+
+/** What a back press means while a shared-cover transition may own it. */
+internal enum class SharedCoverBackAction {
+  /** A return is already in flight: consume the press, never pop twice. */
+  IGNORE,
+  BEGIN_RETURN,
+  POP,
+}
+
+internal fun sharedCoverBackAction(
+  isReturnActive: Boolean,
+  canReturn: Boolean,
+): SharedCoverBackAction =
+  when {
+    isReturnActive -> SharedCoverBackAction.IGNORE
+    canReturn -> SharedCoverBackAction.BEGIN_RETURN
+    else -> SharedCoverBackAction.POP
+  }
 
 internal data class SharedCoverRequest(
   val generation: Long,
@@ -78,6 +151,9 @@ internal data class SharedCoverRequest(
   val editionId: Long?,
   val params: BookDetailStageParams,
   val originBoundsInWindow: Rect,
+  val direction: SharedCoverDirection = SharedCoverDirection.ENTRY,
+  val capturedPose: BookStage3dPose? = null,
+  val cardBoundsMeasured: Boolean = direction == SharedCoverDirection.ENTRY,
 )
 
 internal class SharedCoverTransitionController {
@@ -93,6 +169,26 @@ internal class SharedCoverTransitionController {
     private set
   var requestGeneration by mutableStateOf(0L)
     private set
+  /** Retained grid origin for Marco 3; survives entry DONE/clear. */
+  var returnOrigin by mutableStateOf<SharedCoverGridOrigin?>(null)
+    private set
+  /**
+   * Readiness/identity signal for composition (canReturn). Bounds in this
+   * snapshot may lag scroll by design: writing state on every scroll frame
+   * would recompose the detail route. The exact latest presentation lives
+   * in [heroSnapshotExact] and is what beginReturn actually uses.
+   */
+  var heroSnapshot by mutableStateOf<SharedCoverHeroSnapshot?>(null)
+    private set
+  private var heroSnapshotExact: SharedCoverHeroSnapshot? = null
+  /**
+   * Generation whose grid scroll restore has actually been applied. Card
+   * bounds reported before this are measured at the pre-restore scroll and
+   * must never become the return destination.
+   */
+  var returnRestoreAppliedGeneration by mutableStateOf<Long?>(null)
+    private set
+  private var heroPoseProvider: (() -> BookStage3dPose)? = null
 
   /** Single progress clock, 0..1 linear in time; curves map it below. */
   val progress = Animatable(0f)
@@ -112,27 +208,101 @@ internal class SharedCoverTransitionController {
     get() =
       phase == SharedCoverPhase.PREPARING ||
         phase == SharedCoverPhase.WAITING_DESTINATION ||
-        phase == SharedCoverPhase.ANIMATING
+        phase == SharedCoverPhase.ANIMATING ||
+        phase == SharedCoverPhase.RETURN_PREPARING ||
+        phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+        phase == SharedCoverPhase.RETURN_ANIMATING
 
-  /** Origin artwork hides only once the overlay is the visible representation. */
-  val hiddenOriginWorkId: Long?
+  val isReturnActive: Boolean
     get() =
-      if (phase == SharedCoverPhase.WAITING_DESTINATION || phase == SharedCoverPhase.ANIMATING) {
+      phase == SharedCoverPhase.RETURN_PREPARING ||
+        phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+        phase == SharedCoverPhase.RETURN_ANIMATING
+
+  /** Formation the overlay displays, derived from the single clock. */
+  val displayedFormation: Float
+    get() = sharedCoverDisplayedFormation(phase, progress.value)
+
+  /** Travel factor the overlay displays: 0 = card artwork, 1 = hero box. */
+  val displayedTravelFactor: Float
+    get() = sharedCoverDisplayedTravelFactor(phase, progress.value)
+
+  /** Restore instruction for the library while a return is in flight. */
+  val returnGridRestore: SharedCoverGridRestore?
+    get() {
+      val origin = returnOrigin ?: return null
+      val current = request ?: return null
+      if (current.direction != SharedCoverDirection.RETURN || !isReturnActive) return null
+      return SharedCoverGridRestore(
+        generation = current.generation,
+        workId = origin.workId,
+        itemIndex = origin.itemIndex,
+        firstVisibleItemIndex = origin.firstVisibleItemIndex,
+        firstVisibleItemScrollOffset = origin.firstVisibleItemScrollOffset,
+      )
+    }
+
+  val returnTargetWorkId: Long?
+    get() =
+      if (request?.direction == SharedCoverDirection.RETURN && isReturnActive) {
         request?.workId
       } else {
         null
       }
 
-  fun start(book: CatalogBook, originBoundsInWindow: Rect): Boolean {
+  /** Origin artwork hides only once the overlay is the visible representation. */
+  val hiddenOriginWorkId: Long?
+    get() =
+      if (
+        phase == SharedCoverPhase.WAITING_DESTINATION ||
+          phase == SharedCoverPhase.ANIMATING ||
+          phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+          phase == SharedCoverPhase.RETURN_ANIMATING
+      ) {
+        request?.workId
+      } else {
+        null
+      }
+
+  /** Hero hides only once the return overlay is the visible representation. */
+  fun heroHiddenFor(workId: Long): Boolean =
+    request?.workId == workId &&
+      request?.direction == SharedCoverDirection.RETURN &&
+      (phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+        phase == SharedCoverPhase.RETURN_ANIMATING)
+
+  fun start(
+    book: CatalogBook,
+    originBoundsInWindow: Rect,
+    itemIndex: Int = 0,
+    firstVisibleItemIndex: Int = 0,
+    firstVisibleItemScrollOffset: Int = 0,
+  ): Boolean {
     if (isActive) return false
     if (!originBoundsInWindow.isValidSharedCoverBounds()) return false
     requestGeneration += 1L
+    val params = bookDetailStageParams(book.work, book.primaryEdition)
+    // Retain the exact card identity + scroll snapshot for the Marco 3
+    // return. Transient only: cleared when the return lands/falls back or
+    // the user leaves the detail by another path.
+    returnOrigin =
+      SharedCoverGridOrigin(
+        workId = book.work.id,
+        editionId = book.primaryEdition?.id,
+        params = params,
+        itemIndex = itemIndex.coerceAtLeast(0),
+        firstVisibleItemIndex = firstVisibleItemIndex.coerceAtLeast(0),
+        firstVisibleItemScrollOffset = firstVisibleItemScrollOffset.coerceAtLeast(0),
+      )
+    heroSnapshot = null
+    heroSnapshotExact = null
+    returnRestoreAppliedGeneration = null
     request =
       SharedCoverRequest(
         generation = requestGeneration,
         workId = book.work.id,
         editionId = book.primaryEdition?.id,
-        params = bookDetailStageParams(book.work, book.primaryEdition),
+        params = params,
         originBoundsInWindow = originBoundsInWindow,
       )
     destinationBoundsInWindow = null
@@ -149,17 +319,62 @@ internal class SharedCoverTransitionController {
     }
   }
 
+  fun onHeroPoseProvider(provider: (() -> BookStage3dPose)?) {
+    heroPoseProvider = provider
+    if (provider == null && !isReturnActive) {
+      // Hero left composition (scrolled away in the detail LazyColumn or
+      // detail closing): its last bounds/pose are no longer presented, so
+      // a return must not fly in from a ghost position.
+      heroSnapshot = null
+      heroSnapshotExact = null
+    }
+  }
+
   fun onDestinationBounds(
     workId: Long,
     editionId: Long?,
     boundsInWindow: Rect,
     coverWidthDp: Dp,
     stageHeightDp: Dp,
+    params: BookDetailStageParams? = null,
+    heroSettled: Boolean = false,
   ) {
+    if (!boundsInWindow.isValidSharedCoverBounds()) return
+    // Always retain the latest real hero presentation for this work: the
+    // return must start from the book exactly as presented (edition,
+    // materials, bounds), even after the entry request has cleared.
+    if (returnOrigin?.workId == workId && params != null) {
+      val snapshot =
+        SharedCoverHeroSnapshot(
+          workId = workId,
+          editionId = editionId,
+          params = params,
+          boundsInWindow = boundsInWindow,
+          coverWidthDp = coverWidthDp,
+          stageHeightDp = stageHeightDp,
+          settled = heroSettled,
+        )
+      heroSnapshotExact = snapshot
+      // Only publish to composition when identity/readiness/visibility
+      // actually changes; pure scroll movement stays in the exact holder.
+      val previous = heroSnapshot
+      if (
+        previous == null ||
+          previous.workId != snapshot.workId ||
+          previous.editionId != snapshot.editionId ||
+          previous.params != snapshot.params ||
+          previous.coverWidthDp != snapshot.coverWidthDp ||
+          previous.stageHeightDp != snapshot.stageHeightDp ||
+          previous.settled != snapshot.settled ||
+          (previous.boundsInWindow.bottom <= 0f) != (snapshot.boundsInWindow.bottom <= 0f)
+      ) {
+        heroSnapshot = snapshot
+      }
+    }
     val current = request ?: return
     if (current.workId != workId) return
+    if (current.direction != SharedCoverDirection.ENTRY) return
     if (!isActive) return
-    if (!boundsInWindow.isValidSharedCoverBounds()) return
     // The hero must present the same edition the grid cover represented;
     // otherwise landing would swap identity, so fall back to the E entrance.
     if (current.editionId != null && editionId != null && current.editionId != editionId) {
@@ -172,12 +387,17 @@ internal class SharedCoverTransitionController {
   }
 
   suspend fun animateToHero() {
+    if (request?.direction != SharedCoverDirection.ENTRY) return
     if (phase != SharedCoverPhase.WAITING_DESTINATION) return
     if (destinationBoundsInWindow == null) return
     val generation = request?.generation ?: return
-    phase = SharedCoverPhase.ANIMATING
     try {
+      // Zero the inherited clock while WAITING still masks it; entering
+      // ANIMATING first could draw one frame at the opposite extreme.
       progress.snapTo(0f)
+      if (request?.generation != generation ||
+        phase != SharedCoverPhase.WAITING_DESTINATION) return
+      phase = SharedCoverPhase.ANIMATING
       progress.animateTo(
         targetValue = 1f,
         animationSpec = tween(durationMillis = SHARED_COVER_DURATION_MS, easing = LinearEasing),
@@ -186,7 +406,9 @@ internal class SharedCoverTransitionController {
       // A cancelled clock must never strand the overlay. Only the current
       // generation may fall back: a stale job from an earlier request must
       // not tear down a newer transition that replaced it.
-      if (request?.generation == generation && phase == SharedCoverPhase.ANIMATING) {
+      if (request?.generation == generation &&
+        (phase == SharedCoverPhase.WAITING_DESTINATION ||
+          phase == SharedCoverPhase.ANIMATING)) {
         phase = SharedCoverPhase.FALLBACK
       }
       throw cancelled
@@ -194,6 +416,176 @@ internal class SharedCoverTransitionController {
     if (request?.generation == generation && phase == SharedCoverPhase.ANIMATING) {
       phase = SharedCoverPhase.DONE
     }
+  }
+
+  /**
+   * Whether a cinematic return can start for exactly this detail.
+   * [currentCardEditionId] is the edition the grid card represents now
+   * (primary/active in the detail aggregate); when known and different
+   * from the captured origin, refuse before preparing instead of landing
+   * by fallback after the pop.
+   */
+  fun canReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
+    if (isActive) return false
+    val origin = returnOrigin ?: return false
+    if (origin.workId != workId) return false
+    // Subscribe composition to readiness/identity changes; exact bounds
+    // come from the non-state holder.
+    heroSnapshot ?: return false
+    val hero = heroSnapshotExact ?: return false
+    if (heroPoseProvider == null) return false
+    if (
+      currentCardEditionId != null &&
+        origin.editionId != null &&
+        currentCardEditionId != origin.editionId
+    ) {
+      return false
+    }
+    if (hero.workId != workId) return false
+    if (!hero.boundsInWindow.isValidSharedCoverBounds()) return false
+    // The overlay starts exactly as the hero is presented; if the E layer
+    // is still settling (or C1 has not reported final materials), taking
+    // over would jump. Back falls back to the normal pop instead.
+    if (!hero.settled) return false
+    // Hero must be at least partially on screen; a scrolled-away hero
+    // falls back to the normal pop instead of flying in from nowhere.
+    if (hero.boundsInWindow.bottom <= 0f) return false
+    // The card represents the primary edition captured at entry. If the
+    // user switched edition in the detail, landing would swap identity.
+    if (origin.editionId != null && hero.editionId != null && origin.editionId != hero.editionId) {
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Begin the return: overlay prepares invisibly over the hero until the
+   * same C1 gate reports final materials, then the caller pops navigation
+   * and calls [markReturnNavigated]. Returns false for a normal pop.
+   */
+  fun beginReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
+    if (!canReturn(workId, currentCardEditionId)) return false
+    val origin = returnOrigin ?: return false
+    val hero = heroSnapshotExact ?: return false
+    requestGeneration += 1L
+    request =
+      SharedCoverRequest(
+        generation = requestGeneration,
+        workId = workId,
+        editionId = hero.editionId ?: origin.editionId,
+        params = hero.params,
+        // Placeholder until the exact card is re-measured after scroll
+        // restore; never displayed (travel stays at the hero while waiting).
+        originBoundsInWindow = hero.boundsInWindow,
+        direction = SharedCoverDirection.RETURN,
+        capturedPose = heroPoseProvider?.invoke(),
+        cardBoundsMeasured = false,
+      )
+    destinationBoundsInWindow = hero.boundsInWindow
+    destinationCoverWidthDp = hero.coverWidthDp
+    destinationStageHeightDp = hero.stageHeightDp
+    returnRestoreAppliedGeneration = null
+    phase = SharedCoverPhase.RETURN_PREPARING
+    return true
+  }
+
+  /** C1 ready in the return overlay: caller pops, then calls this. */
+  fun markReturnNavigated() {
+    if (phase == SharedCoverPhase.RETURN_PREPARING) {
+      phase = SharedCoverPhase.RETURN_WAITING_GRID
+    }
+  }
+
+  /**
+   * The library applied the captured scroll (plus any corrective scroll).
+   * Only bounds measured from here on may become the destination.
+   */
+  fun onReturnGridRestored(generation: Long) {
+    val current = request ?: return
+    if (current.direction != SharedCoverDirection.RETURN) return
+    if (current.generation != generation) return
+    if (phase != SharedCoverPhase.RETURN_WAITING_GRID &&
+      phase != SharedCoverPhase.RETURN_ANIMATING) return
+    returnRestoreAppliedGeneration = generation
+  }
+
+  /**
+   * The exact card cannot be recovered (not in Grid mode, filtered out or
+   * removed): fall back now instead of holding the formed overlay until
+   * the destination timeout. Never animate to an invented position.
+   */
+  fun onReturnRestoreUnavailable(generation: Long) {
+    val current = request ?: return
+    if (current.direction != SharedCoverDirection.RETURN) return
+    if (current.generation != generation) return
+    if (phase == SharedCoverPhase.RETURN_WAITING_GRID) fallback()
+  }
+
+  /**
+   * Real bounds of the exact origin card, re-measured after the library
+   * restored scroll. Old entry coordinates are never reused as a target.
+   */
+  fun onReturnCardBounds(workId: Long, editionId: Long?, boundsInWindow: Rect) {
+    val current = request ?: return
+    if (current.direction != SharedCoverDirection.RETURN) return
+    if (current.workId != workId) return
+    if (phase != SharedCoverPhase.RETURN_WAITING_GRID &&
+      phase != SharedCoverPhase.RETURN_ANIMATING) return
+    // Bounds measured before the scroll restore belong to the wrong
+    // layout; accepting them would start the flight to a stale position
+    // and then jump when the restore lands.
+    if (returnRestoreAppliedGeneration != current.generation) return
+    if (!boundsInWindow.isValidSharedCoverBounds()) return
+    // Primary edition changed while in the detail: the card no longer
+    // represents this book presentation, so land by clean fallback.
+    if (current.editionId != null && editionId != null && current.editionId != editionId) {
+      fallback()
+      return
+    }
+    if (current.originBoundsInWindow != boundsInWindow || !current.cardBoundsMeasured) {
+      request = current.copy(originBoundsInWindow = boundsInWindow, cardBoundsMeasured = true)
+    }
+  }
+
+  suspend fun animateReturn() {
+    if (request?.direction != SharedCoverDirection.RETURN) return
+    if (phase != SharedCoverPhase.RETURN_WAITING_GRID) return
+    if (request?.cardBoundsMeasured != true) return
+    val generation = request?.generation ?: return
+    try {
+      progress.snapTo(0f)
+      if (request?.generation != generation ||
+        phase != SharedCoverPhase.RETURN_WAITING_GRID) return
+      phase = SharedCoverPhase.RETURN_ANIMATING
+      progress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = SHARED_COVER_DURATION_MS, easing = LinearEasing),
+      )
+    } catch (cancelled: CancellationException) {
+      if (request?.generation == generation &&
+        (phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+          phase == SharedCoverPhase.RETURN_ANIMATING)) {
+        phase = SharedCoverPhase.FALLBACK
+      }
+      throw cancelled
+    }
+    if (request?.generation == generation && phase == SharedCoverPhase.RETURN_ANIMATING) {
+      phase = SharedCoverPhase.RETURN_DONE
+    }
+  }
+
+  /** Drop the retained origin when leaving by a non-return path. */
+  fun clearReturnContext() {
+    if (isReturnActive) return
+    returnOrigin = null
+    heroSnapshot = null
+    heroSnapshotExact = null
+    returnRestoreAppliedGeneration = null
+    heroPoseProvider = null
+  }
+
+  fun clearReturnContextIfOther(workId: Long) {
+    if (returnOrigin?.workId != workId) clearReturnContext()
   }
 
   fun fallback() {
@@ -205,23 +597,36 @@ internal class SharedCoverTransitionController {
   }
 
   fun clear() {
+    // Entry completion retains the grid origin + hero snapshot so the
+    // Marco 3 return can start later; a finished/fallen return drops it.
+    val wasReturn = request?.direction == SharedCoverDirection.RETURN
     phase = SharedCoverPhase.IDLE
     request = null
     destinationBoundsInWindow = null
     destinationCoverWidthDp = null
     destinationStageHeightDp = null
+    if (wasReturn) {
+      returnOrigin = null
+      heroSnapshot = null
+      heroSnapshotExact = null
+      returnRestoreAppliedGeneration = null
+      heroPoseProvider = null
+    }
   }
 
   /** Hero entrance suppression for exactly the work this transition serves. */
   fun suppressesEntranceFor(workId: Long): Boolean =
-    request?.workId == workId &&
+    request?.direction == SharedCoverDirection.ENTRY &&
+      request?.workId == workId &&
       (phase == SharedCoverPhase.PREPARING ||
         phase == SharedCoverPhase.WAITING_DESTINATION ||
         phase == SharedCoverPhase.ANIMATING ||
         phase == SharedCoverPhase.DONE)
 
   fun revealedFor(workId: Long): Boolean =
-    request?.workId == workId && phase == SharedCoverPhase.DONE
+    request?.direction == SharedCoverDirection.ENTRY &&
+      request?.workId == workId &&
+      phase == SharedCoverPhase.DONE
 }
 
 /**
@@ -236,7 +641,8 @@ internal class SharedCoverTransitionController {
 @Composable
 internal fun SharedCoverTransitionEffects(
   controller: SharedCoverTransitionController,
-  onPrepareTimeout: (Long?) -> Unit,
+  onPrepareTimeout: (Long?) -> Unit = {},
+  onReturnPrepareTimeout: (Long?) -> Unit = {},
 ) {
   LaunchedEffect(controller.phase) {
     when (controller.phase) {
@@ -262,7 +668,32 @@ internal fun SharedCoverTransitionEffects(
           controller.fallback()
         }
       }
-      SharedCoverPhase.DONE, SharedCoverPhase.FALLBACK -> {
+      SharedCoverPhase.RETURN_PREPARING -> {
+        delay(SHARED_COVER_PREPARE_TIMEOUT_MS)
+        if (controller.phase == SharedCoverPhase.RETURN_PREPARING) {
+          val workId = controller.request?.workId
+          controller.fallback()
+          // The user already asked to leave: pop normally, no stranded
+          // detail and no overlay.
+          onReturnPrepareTimeout(workId)
+        }
+      }
+      SharedCoverPhase.RETURN_WAITING_GRID -> {
+        // Exact card never re-measured (removed, filtered out, layout
+        // gone): clean fallback to the restored library, never an
+        // invented destination.
+        delay(SHARED_COVER_DESTINATION_TIMEOUT_MS)
+        if (controller.phase == SharedCoverPhase.RETURN_WAITING_GRID) {
+          controller.fallback()
+        }
+      }
+      SharedCoverPhase.RETURN_ANIMATING -> {
+        delay(SHARED_COVER_ANIMATION_WATCHDOG_MS)
+        if (controller.phase == SharedCoverPhase.RETURN_ANIMATING) {
+          controller.fallback()
+        }
+      }
+      SharedCoverPhase.DONE, SharedCoverPhase.RETURN_DONE, SharedCoverPhase.FALLBACK -> {
         delay(600)
         controller.clear()
       }
@@ -274,11 +705,17 @@ internal fun SharedCoverTransitionEffects(
     // Phase and bounds are observed, never keys, so entering ANIMATING (or
     // a bounds refinement) cannot cancel the clock it just started.
     snapshotFlow {
-        controller.phase == SharedCoverPhase.WAITING_DESTINATION &&
-          controller.destinationBoundsInWindow != null
+        (controller.phase == SharedCoverPhase.WAITING_DESTINATION &&
+          controller.destinationBoundsInWindow != null) ||
+          (controller.phase == SharedCoverPhase.RETURN_WAITING_GRID &&
+            controller.request?.cardBoundsMeasured == true)
       }
       .first { it }
-    controller.animateToHero()
+    if (controller.request?.direction == SharedCoverDirection.RETURN) {
+      controller.animateReturn()
+    } else {
+      controller.animateToHero()
+    }
   }
 }
 
@@ -293,9 +730,13 @@ internal val SharedCoverTravelEasing = CubicBezierEasing(0.33f, 0.72f, 0.24f, 1f
 internal fun sharedCoverDisplayedProgress(phase: SharedCoverPhase, clock: Float): Float =
   when (phase) {
     SharedCoverPhase.ANIMATING, SharedCoverPhase.DONE -> clock.coerceIn(0f, 1f)
+    SharedCoverPhase.RETURN_ANIMATING -> clock.coerceIn(0f, 1f)
+    SharedCoverPhase.RETURN_DONE -> 1f
     SharedCoverPhase.IDLE,
     SharedCoverPhase.PREPARING,
     SharedCoverPhase.WAITING_DESTINATION,
+    SharedCoverPhase.RETURN_PREPARING,
+    SharedCoverPhase.RETURN_WAITING_GRID,
     SharedCoverPhase.FALLBACK -> 0f
   }
 
@@ -304,6 +745,57 @@ internal fun sharedCoverFormationProgress(clock: Float): Float =
 
 internal fun sharedCoverTravelFactor(clock: Float): Float =
   SharedCoverTravelEasing.transform(clock.coerceIn(0f, 1f))
+
+/**
+ * Return curves: the same asymmetric easings mirrored, so un-forming is
+ * perceptible from the start (formation drops decidedly) and the final
+ * flattening/landing into the grid accommodates elegantly instead of
+ * snapping flat at the end. One clock; formationProgress is derived.
+ */
+internal fun sharedCoverReturnFormationProgress(clock: Float): Float =
+  1f - SharedCoverFormationEasing.transform(clock.coerceIn(0f, 1f))
+
+internal fun sharedCoverReturnTravelFactor(clock: Float): Float =
+  1f - SharedCoverTravelEasing.transform(clock.coerceIn(0f, 1f))
+
+internal fun sharedCoverDisplayedFormation(phase: SharedCoverPhase, clock: Float): Float =
+  when (phase) {
+    SharedCoverPhase.ANIMATING, SharedCoverPhase.DONE ->
+      sharedCoverFormationProgress(clock)
+    SharedCoverPhase.RETURN_PREPARING, SharedCoverPhase.RETURN_WAITING_GRID -> 1f
+    SharedCoverPhase.RETURN_ANIMATING -> sharedCoverReturnFormationProgress(clock)
+    SharedCoverPhase.RETURN_DONE -> 0f
+    SharedCoverPhase.IDLE,
+    SharedCoverPhase.PREPARING,
+    SharedCoverPhase.WAITING_DESTINATION,
+    SharedCoverPhase.FALLBACK -> 0f
+  }
+
+internal fun sharedCoverDisplayedTravelFactor(phase: SharedCoverPhase, clock: Float): Float =
+  when (phase) {
+    SharedCoverPhase.ANIMATING, SharedCoverPhase.DONE -> sharedCoverTravelFactor(clock)
+    SharedCoverPhase.RETURN_PREPARING, SharedCoverPhase.RETURN_WAITING_GRID -> 1f
+    SharedCoverPhase.RETURN_ANIMATING -> sharedCoverReturnTravelFactor(clock)
+    SharedCoverPhase.RETURN_DONE -> 0f
+    SharedCoverPhase.IDLE,
+    SharedCoverPhase.PREPARING,
+    SharedCoverPhase.WAITING_DESTINATION,
+    SharedCoverPhase.FALLBACK -> 0f
+  }
+
+/**
+ * After restoring the captured scroll, decide whether the exact card still
+ * needs a corrective scroll (ordering changed while in the detail).
+ * Returns the item index to scroll to, or null when already visible.
+ */
+internal fun sharedCoverReturnCorrectiveScrollIndex(
+  targetItemIndex: Int,
+  visibleItemIndices: List<Int>,
+  itemCount: Int,
+): Int? {
+  if (targetItemIndex !in 0 until itemCount) return null
+  return if (targetItemIndex in visibleItemIndices) null else targetItemIndex
+}
 
 internal data class SharedCoverTransform(val scale: Float, val translation: Offset)
 
@@ -380,7 +872,12 @@ internal fun SharedCoverTransitionOverlay(
         ?: estimatedDestinationBounds(root.size.width, stageHeightPx)
     val stageWidthDp = with(density) { destinationLocal.width.toDp() }
     val formationProvider =
-      remember(controller) { { sharedCoverFormationProgress(controller.displayedProgress) } }
+      remember(controller) { { controller.displayedFormation } }
+    val capturedPose = request.capturedPose
+    val poseProvider =
+      remember(request.generation, capturedPose) {
+        capturedPose?.let { pose -> { pose } }
+      }
 
     Box(
       modifier =
@@ -398,16 +895,25 @@ internal fun SharedCoverTransitionOverlay(
                 originBounds = originLocal,
                 destinationBounds = destinationLocal,
                 coverWidthPx = coverWidthPx,
-                travelFactor = sharedCoverTravelFactor(controller.displayedProgress),
+                travelFactor = controller.displayedTravelFactor,
               )
             transformOrigin = TransformOrigin(0f, 0f)
             scaleX = transform.scale
             scaleY = transform.scale
             translationX = transform.translation.x
             translationY = transform.translation.y
-            // Invisible while preparing: the origin artwork stays the single
-            // visible representation until C1 materials are final.
-            alpha = if (controller.phase == SharedCoverPhase.PREPARING) 0f else 1f
+            // Invisible while preparing: the origin artwork (entry) or the
+            // hero itself (return) stays the single visible representation
+            // until C1 materials are final.
+            alpha =
+              if (
+                controller.phase == SharedCoverPhase.PREPARING ||
+                  controller.phase == SharedCoverPhase.RETURN_PREPARING
+              ) {
+                0f
+              } else {
+                1f
+              }
           }
           .testTag("shared_cover_stage"),
     ) {
@@ -418,6 +924,7 @@ internal fun SharedCoverTransitionOverlay(
         publisherText = request.params.publisherText,
         publicationYear = request.params.publicationYear,
         totalPages = request.params.totalPages,
+        poseProvider = poseProvider,
         coverWidthDp = coverWidthDp,
         backArtworkKey = request.params.backArtworkKey,
         onFirstFrameReadyChanged = { ready ->
