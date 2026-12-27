@@ -2161,6 +2161,11 @@ private fun LibraryGridCard(
       coverUri = book.coverUri,
       elevated = true,
       shadowElevation = 8.dp,
+      // Marco 3.2: same stable identity + page count the detail adapter
+      // gives the Stage, so the card already carries the book's patina
+      // and weave before formation starts.
+      materialIdentityKey = "work-${book.work.id}-edition-${book.primaryEdition?.id ?: 0L}",
+      materialTotalPages = book.primaryEdition?.totalPages?.takeIf { it > 0 },
       entranceKey = "lib_grid_${book.id}",
       entranceProgress = coverProgressProvider,
       bottomProgressPercent = if (showActiveProgress) book.activeProgressPercent else null,
@@ -2484,6 +2489,9 @@ private fun LibraryGalleryItem(
         coverUri = book.coverUri,
         elevated = true,
         shadowElevation = 8.dp,
+        // Marco 3.2: same material identity as the Grid card/Stage.
+        materialIdentityKey = "work-${book.work.id}-edition-${book.primaryEdition?.id ?: 0L}",
+        materialTotalPages = book.primaryEdition?.totalPages?.takeIf { it > 0 },
         entranceKey = "lib_gallery_${book.id}",
         entranceProgress = coverProgressProvider,
         widthHintDp = 196.dp,

@@ -53,6 +53,25 @@ internal data class BookStageSurfaceFinish(
 )
 
 /**
+ * Cloth relief alpha factor at a frontal pose (grazing weight 0): the base
+ * term of the Stage renderer's `clothReliefAlphaFactor`. The flat 2D cover
+ * (Marco 3.2) has no lighting, so it draws the weave at exactly this
+ * frontal factor — the same alpha the Stage front face shows head-on.
+ */
+internal const val FRONTAL_CLOTH_RELIEF_ALPHA_FACTOR: Float = 0.86f
+
+/** Typographic front cloth finish per theme; single source for Stage + 2D. */
+internal fun typographicClothFinishForTheme(themeTone: BookStageThemeTone): BookStageSurfaceFinish {
+  val isDarkTheme = themeTone == BookStageThemeTone.INK
+  return BookStageSurfaceFinish(
+    sheenScale = if (isDarkTheme) 0.20f else 0.25f,
+    microTextureAlpha = if (isDarkTheme) 210 else 228,
+    grazingReliefGain = 0.42f,
+    grazingWeaveLiftAlpha = if (isDarkTheme) 11 else 14,
+  )
+}
+
+/**
  * Cohesive physical materials derived from the cover identity, [BookCoverVisualAnalysis],
  * [DipeCoverPaletteEntry], and active Libris reading theme.
  */
@@ -243,13 +262,7 @@ internal fun resolveBookStageMaterialPalette(
   val headbandTerra = headbandResolution.accentColor
   val headbandCream = headbandResolution.companionColor
 
-  val typographicClothFinish =
-    BookStageSurfaceFinish(
-      sheenScale = if (isDarkTheme) 0.20f else 0.25f,
-      microTextureAlpha = if (isDarkTheme) 210 else 228,
-      grazingReliefGain = 0.42f,
-      grazingWeaveLiftAlpha = if (isDarkTheme) 11 else 14,
-    )
+  val typographicClothFinish = typographicClothFinishForTheme(themeTone)
   val typographicBackClothFinish =
     BookStageSurfaceFinish(
       sheenScale = if (isDarkTheme) 0.17f else 0.21f,

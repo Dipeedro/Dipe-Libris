@@ -472,6 +472,57 @@ fun calculateStageBookThicknessPx(
 }
 
 /**
+ * Spine arc length of the finished book (formation progress 1) for a cover
+ * of [coverWidthPx] and full [thicknessPx]: the same quintic half-spine
+ * profile and 128-step arc-length sum [calculateBookStage3dProjection]
+ * evaluates for `spineArcLengthFinalPx`, extracted so the flat 2D cover
+ * (Marco 3.2) can resolve the identical unwrapped-binding patina window
+ * without running a whole projection. At full formation the projection's
+ * formed arc equals this value exactly (same crown, same control points).
+ */
+internal fun resolveFinalSpineArcLengthPx(
+  coverWidthPx: Float,
+  thicknessPx: Float,
+): Float {
+  val safeW = if (coverWidthPx.isFinite()) coverWidthPx.coerceAtLeast(1f) else 1f
+  val fullD = if (thicknessPx.isFinite()) thicknessPx.coerceAtLeast(0f) else 0f
+  val maxCrown = safeW * 0.06f
+  val halfD = fullD * 0.5f
+  val minCrown = min(0.5f, maxCrown * 0.5f)
+  val crownDepth = (fullD * BookStage3dDefaults.SPINE_CROWN_RATIO).coerceIn(minCrown, maxCrown)
+  val t0 = crownDepth * 0.28f
+  val a3 = crownDepth * 0.24f
+  val t1 = halfD * 0.30f
+  val bxCtrl = floatArrayOf(0f, -t0, -2f * t0, -crownDepth + a3, -crownDepth, -crownDepth)
+  val bzCtrl = floatArrayOf(halfD, halfD, halfD, 2f * t1, t1, 0f)
+  fun evalQuintic1D(ctrl: FloatArray, s: Float): Float {
+    val t = s.coerceIn(0f, 1f)
+    val omt = 1f - t
+    val omt2 = omt * omt
+    val t2 = t * t
+    return omt2 * omt2 * omt * ctrl[0] +
+      5f * omt2 * omt2 * t * ctrl[1] +
+      10f * omt2 * omt * t2 * ctrl[2] +
+      10f * omt2 * t2 * t * ctrl[3] +
+      5f * omt * t2 * t2 * ctrl[4] +
+      t2 * t2 * t * ctrl[5]
+  }
+  val halfLutSteps = 128
+  var halfLen = 0f
+  var prevX = evalQuintic1D(bxCtrl, 0f)
+  var prevZ = evalQuintic1D(bzCtrl, 0f)
+  for (step in 1..halfLutSteps) {
+    val s = step.toFloat() / halfLutSteps.toFloat()
+    val cx = evalQuintic1D(bxCtrl, s)
+    val cz = evalQuintic1D(bzCtrl, s)
+    halfLen += sqrt((cx - prevX) * (cx - prevX) + (cz - prevZ) * (cz - prevZ))
+    prevX = cx
+    prevZ = cz
+  }
+  return max(fullD, halfLen * 2f)
+}
+
+/**
  * Computes the complete unified 3D solid projection for a closed hardcover book at arbitrary
  * [pose] (`yaw` 0°..360°, `pitch` ~±26°).
  *
@@ -2596,36 +2647,7 @@ fun calculateBookStage3dProjection(
     if (formation.thicknessFactor >= 1f) {
       formedSpineArcLengthPx
     } else {
-      val finalHalfD = fullD * 0.5f
-      val finalMinCrown = min(0.5f, maxCrown * 0.5f)
-      val finalCrownDepth =
-        (fullD * BookStage3dDefaults.SPINE_CROWN_RATIO).coerceIn(finalMinCrown, maxCrown)
-      val finalT0 = finalCrownDepth * 0.28f
-      val finalA3 = finalCrownDepth * 0.24f
-      val finalT1 = finalHalfD * 0.30f
-      val finalBxCtrl =
-        floatArrayOf(
-          0f,
-          -finalT0,
-          -2f * finalT0,
-          -finalCrownDepth + finalA3,
-          -finalCrownDepth,
-          -finalCrownDepth,
-        )
-      val finalBzCtrl =
-        floatArrayOf(finalHalfD, finalHalfD, finalHalfD, 2f * finalT1, finalT1, 0f)
-      var finalHalfLen = 0f
-      var prevFinalX = evalQuintic1D(finalBxCtrl, 0f)
-      var prevFinalZ = evalQuintic1D(finalBzCtrl, 0f)
-      for (step in 1..halfLutSteps) {
-        val s = step.toFloat() / halfLutSteps.toFloat()
-        val cx = evalQuintic1D(finalBxCtrl, s)
-        val cz = evalQuintic1D(finalBzCtrl, s)
-        finalHalfLen += sqrt((cx - prevFinalX) * (cx - prevFinalX) + (cz - prevFinalZ) * (cz - prevFinalZ))
-        prevFinalX = cx
-        prevFinalZ = cz
-      }
-      max(fullD, finalHalfLen * 2f)
+      resolveFinalSpineArcLengthPx(coverWidthPx = safeW, thicknessPx = fullD)
     }
 
   return BookStage3dProjection(

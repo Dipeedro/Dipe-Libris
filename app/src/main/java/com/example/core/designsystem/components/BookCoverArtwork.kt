@@ -41,8 +41,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -78,6 +80,7 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeCoverTokens
 import com.example.core.designsystem.LocalDipeTypography
+import com.example.core.designsystem.WindowWidthClass
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
@@ -340,6 +343,17 @@ fun BookCoverArtwork(
   prioritizeAnalysis: Boolean = false,
   lazyAnalysisStaggerMs: Long = 0L,
   showPhotoSpineShade: Boolean = false,
+  /**
+   * Marco 3.2 material continuity: stable edition identity
+   * (`work-{workId}-edition-{editionId}`, the same key the detail
+   * adapter gives the Stage) plus its page count. When present on a
+   * typographic, non-compact cover, the flat cover draws the Stage
+   * front face's patina + linen weave over the cloth ground. Null (the
+   * default) keeps the plain cloth ground; identity is never derived
+   * from title/author here, since that would change the patina seed.
+   */
+  materialIdentityKey: String? = null,
+  materialTotalPages: Int? = null,
 ) {
   val coverTokens = LocalDipeCoverTokens.current
   val typography = LocalDipeTypography.current
@@ -697,6 +711,60 @@ fun BookCoverArtwork(
                   density = density,
                 )
               }
+            // Marco 3.2: patina + linen weave between the cloth ground
+            // (background above) and the canonical frame/typography,
+            // resolved from the Stage's own caches at the hero reference
+            // width (200dp compact / 220dp otherwise, as in the detail
+            // hero) so window and thread pitch match the Stage face.
+            val colorScheme = MaterialTheme.colorScheme
+            val themeTone =
+              remember(colorScheme) { resolveBookStageThemeTone(colorScheme) }
+            val configuration = LocalConfiguration.current
+            val heroReferenceWidthPx =
+              remember(configuration.screenWidthDp, density) {
+                val heroWidthDp =
+                  if (
+                    WindowWidthClass.fromWidth(configuration.screenWidthDp.dp) ==
+                      WindowWidthClass.COMPACT
+                  ) {
+                    200.dp
+                  } else {
+                    220.dp
+                  }
+                with(density) { heroWidthDp.toPx() }
+              }
+            val coverMaterial =
+              remember(
+                materialIdentityKey,
+                title,
+                author,
+                themeTone,
+                materialTotalPages,
+                density,
+                heroReferenceWidthPx,
+              ) {
+                if (
+                  shouldDrawCanonicalCoverMaterial(
+                    materialIdentityKey = materialIdentityKey,
+                    showTypographicCloth = showTypographicCloth,
+                    renderMonogramOnly = renderMonogramOnly,
+                  )
+                ) {
+                  resolveCanonicalCoverMaterial(
+                    materialIdentityKey = materialIdentityKey,
+                    title = title,
+                    author = author,
+                    themeTone = themeTone,
+                    totalPages = materialTotalPages,
+                    density = density,
+                    referenceCoverWidthPx = heroReferenceWidthPx,
+                  )
+                } else {
+                  null
+                }
+              }
+            val materialPaint = remember { android.graphics.Paint() }
+            val materialMatrix = remember { android.graphics.Matrix() }
             // Same canonical geometry as the Stage draw, expressed as
             // layout so title/author keep real Text semantics. Paddings,
             // frame, rule and styles all come from the spec; nothing is
@@ -704,6 +772,18 @@ fun BookCoverArtwork(
             Box(
               modifier =
                 Modifier.fillMaxSize().drawBehind {
+                  // Material first (patina, then weave), frame and
+                  // typography above it: the Stage front face's order.
+                  coverMaterial?.let { material ->
+                    drawCanonicalCoverMaterial(
+                      canvas = drawContext.canvas.nativeCanvas,
+                      coverWidthPx = size.width,
+                      coverHeightPx = size.height,
+                      material = material,
+                      paint = materialPaint,
+                      matrix = materialMatrix,
+                    )
+                  }
                   if (canonicalSpec.frameInsetPx > 0f) {
                     drawRect(
                       color = palette.frameBorderColor,

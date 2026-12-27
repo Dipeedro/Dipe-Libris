@@ -561,7 +561,16 @@ internal fun DrawScope.renderCinematicBookStage(
   val safePatinaIntensity = sanitizeClothPatinaIntensity(clothPatinaIntensity)
   val activeClothPatina =
     if (isTypographicBook && safePatinaIntensity > 0.001f) clothPatina else null
-  val sharedSpineArcW = projection.spineArcLengthPx.coerceAtLeast(projection.thicknessPx).coerceAtLeast(1f)
+  // Marco 3.2: patina lives in final-arc (finished book) unwrapped-binding
+  // space at every formation progress, like the spine label. Mapping it on
+  // the formed arc made the front patina window drift while the book
+  // formed and never match the flat 2D cover at handoff. At formation 1
+  // final == formed, so the finished book renders pixel-identically.
+  val sharedSpineArcW =
+    projection.spineArcLengthFinalPx
+      .coerceAtLeast(projection.spineArcLengthPx)
+      .coerceAtLeast(projection.thicknessPx)
+      .coerceAtLeast(1f)
 
   fun drawOuterCoverFace(face: BookStage3dFace) {
     when (face.role) {
@@ -3136,7 +3145,10 @@ private fun DrawScope.renderCrownedSpine(
     }
     resetGrooveOverlayPaintDefaults(scratch.fillPaint)
 
-    // 1.5. Organic cloth patina mapped continuously onto the curved spine & corners before B1 weave
+    // 1.5. Organic cloth patina mapped continuously onto the curved spine & corners before B1 weave.
+    // Marco 3.2: final-arc space (spineLabelArcW), so the spine patina is
+    // compressed onto the forming spine exactly like the label and joins
+    // the front/back windows, which also map on the final arc.
     if (clothPatina != null) {
       drawSpineClothPatina(
         native = native,
@@ -3144,7 +3156,7 @@ private fun DrawScope.renderCrownedSpine(
         coverW = projection.widthPx,
         coverH = projection.heightPx,
         spineRadiusPx = projection.spineRadiusPx,
-        spineArcW = spineArcW,
+        spineArcW = spineLabelArcW,
         bodySegs = bodySegs,
         cols = cols,
         bodyRow = bodyRow,
@@ -4089,7 +4101,7 @@ private fun clothReliefAlphaFactor(
 ): Float {
   val grazingWeight = (1f - ((facingRatio - 0.18f) / 0.62f).coerceIn(0f, 1f))
   val lightFactor = BookStage3dLighting.directionalLuminance(normal3d).coerceIn(0.25f, 1f)
-  return (0.86f + grazingWeight * finish.grazingReliefGain * (0.45f + 0.55f * lightFactor)).coerceIn(0.80f, 1.26f)
+  return (FRONTAL_CLOTH_RELIEF_ALPHA_FACTOR + grazingWeight * finish.grazingReliefGain * (0.45f + 0.55f * lightFactor)).coerceIn(0.80f, 1.26f)
 }
 
 private fun typographicBackClothAlpha(
