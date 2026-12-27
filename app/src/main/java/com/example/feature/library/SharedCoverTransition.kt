@@ -60,14 +60,18 @@ import kotlinx.coroutines.flow.first
  * snapshot are retained transiently while the detail is open; on back the
  * overlay is prepared invisibly over the hero (same C1 gate), navigation
  * pops under it, the library restores scroll and re-measures the exact
- * card, and one mirrored clock drives formation 1 -> 0 plus travel back
+ * card, and one mirrored 800ms clock (Marco 3.1) drives formation 1 -> 0 plus travel back
  * to the card artwork. No second transition system, no invented bounds:
  * if the exact card cannot be re-measured, it falls back cleanly.
  */
+/** Marco 2 entry duration, approved on device; do not change in Marco 3.1. */
 internal const val SHARED_COVER_DURATION_MS = 4_000
+/** Marco 3.1: the return is a fast 800ms reversal of the same formation. */
+internal const val SHARED_COVER_RETURN_DURATION_MS = 800
 internal const val SHARED_COVER_PREPARE_TIMEOUT_MS = 2_500L
 internal const val SHARED_COVER_DESTINATION_TIMEOUT_MS = 1_500L
 internal const val SHARED_COVER_ANIMATION_WATCHDOG_MS = SHARED_COVER_DURATION_MS + 1_000L
+internal const val SHARED_COVER_RETURN_WATCHDOG_MS = SHARED_COVER_RETURN_DURATION_MS + 1_000L
 
 internal enum class SharedCoverPhase {
   IDLE,
@@ -559,7 +563,7 @@ internal class SharedCoverTransitionController {
       phase = SharedCoverPhase.RETURN_ANIMATING
       progress.animateTo(
         targetValue = 1f,
-        animationSpec = tween(durationMillis = SHARED_COVER_DURATION_MS, easing = LinearEasing),
+        animationSpec = tween(durationMillis = SHARED_COVER_RETURN_DURATION_MS, easing = LinearEasing),
       )
     } catch (cancelled: CancellationException) {
       if (request?.generation == generation &&
@@ -688,7 +692,7 @@ internal fun SharedCoverTransitionEffects(
         }
       }
       SharedCoverPhase.RETURN_ANIMATING -> {
-        delay(SHARED_COVER_ANIMATION_WATCHDOG_MS)
+        delay(SHARED_COVER_RETURN_WATCHDOG_MS)
         if (controller.phase == SharedCoverPhase.RETURN_ANIMATING) {
           controller.fallback()
         }

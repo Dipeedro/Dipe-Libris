@@ -3601,27 +3601,16 @@ class CinematicBook3dStageTest {
             density = density,
             textMeasurer = measurer,
           )
-        val padStart = coverWpx * 0.14f
-        val padEnd = coverWpx * 0.11f
-        val textMaxW = (coverWpx - padStart - padEnd).roundToInt().coerceAtLeast(1)
+        val canonicalSpec =
+          resolveCanonicalTypographicCoverSpec(coverWpx, coverHpx, entry, typography, density)
+        val canonicalLayouts =
+          measureCanonicalTypographicCover(canonicalSpec, activeBook.title, activeBook.author, measurer)
         val frontLayouts =
           StageTypographicFrontLayouts(
-            titleLayout =
-              measurer.measure(
-                text = AnnotatedString(activeBook.title),
-                style = typography.bookCoverTitle,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 4,
-                constraints = Constraints(maxWidth = textMaxW),
-              ),
-            authorLayout =
-              measurer.measure(
-                text = AnnotatedString(activeBook.author.uppercase()),
-                style = typography.bookCoverAuthor,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 2,
-                constraints = Constraints(maxWidth = textMaxW),
-              ),
+            canonicalSpec = canonicalSpec,
+            canonicalLayouts = canonicalLayouts,
+            titleLayout = canonicalLayouts.titleLayout,
+            authorLayout = canonicalLayouts.authorLayout,
             monogramLayout = null,
             spineTitleLayout = spineRes.titleLayout,
             spineAuthorLayout = spineRes.authorLayout,

@@ -345,7 +345,6 @@ fun BookCoverArtwork(
   val typography = LocalDipeTypography.current
   val reduceMotion = DipeTheme.motion.reduceMotion
   val coverCd = stringResource(R.string.cd_book_cover, title)
-  val borderColor = MaterialTheme.colorScheme.outlineVariant
   val context = LocalContext.current
   val palette =
     remember(title, author, coverTokens) { coverTokens.paletteFor(title = title, author = author) }
@@ -603,8 +602,10 @@ fun BookCoverArtwork(
           .clip(shape)
           .then(
             if (showTypographicCloth) {
+              // Marco 3.1: no outline border or spine shade on the flat
+              // cover; those were 2D-only extras the Stage front never
+              // had, and they read as a design swap during formation.
               Modifier.background(palette.clothColor)
-                .border(0.75.dp, borderColor, shape)
             } else {
               Modifier.drawBehind {
                 if (isPhotoLoading || (hasLoadedPhoto && photoAlpha.value < 1f)) {
@@ -647,59 +648,10 @@ fun BookCoverArtwork(
 
       if (showTypographicCloth) {
         val coverWidth = effectiveWidthDp
-        Box(
-          modifier =
-            Modifier.fillMaxSize().drawWithCache {
-            val spineX = size.width * 0.085f
-            val spineGradient =
-              Brush.horizontalGradient(
-                0.0f to palette.clothShade,
-                0.07f to palette.clothHighlight,
-                0.11f to Color.Transparent,
-                startX = 0f,
-                endX = size.width,
-              )
-            val isTiny = compact || size.width < 92.dp.toPx()
-            val primaryStroke = 1.dp.toPx()
-            val secondaryStroke = 0.75.dp.toPx()
-            val secondaryOffset = 2.5.dp.toPx()
-            val frameInset = if (isTiny) 0f else 7.dp.toPx()
-            onDrawBehind {
-              drawRect(brush = spineGradient)
-
-              drawLine(
-                color = palette.spineCreasePrimary,
-                start = Offset(spineX, 0f),
-                end = Offset(spineX, size.height),
-                strokeWidth = primaryStroke,
-              )
-              drawLine(
-                color = palette.spineCreaseSecondary,
-                start = Offset(spineX + secondaryOffset, 0f),
-                end = Offset(spineX + secondaryOffset, size.height),
-                strokeWidth = secondaryStroke,
-              )
-
-              if (frameInset > 0f) {
-                val frameLeft = spineX + frameInset
-                val frameRight = size.width - frameInset
-                val frameWidth = (frameRight - frameLeft).coerceAtLeast(0f)
-                val frameHeight = (size.height - frameInset * 2f).coerceAtLeast(0f)
-                if (frameWidth > 0f && frameHeight > 0f) {
-                  drawRect(
-                    color = palette.frameBorderColor,
-                    topLeft = Offset(frameLeft, frameInset),
-                    size = Size(frameWidth, frameHeight),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx()),
-                  )
-                }
-              }
-
-            }
-          }
-      ) {
         val renderMonogramOnly = compact || coverWidth < 96.dp
         if (renderMonogramOnly) {
+          // Compact/list identity stays a monogram; the canonical full
+          // composition below is what Biblioteca Grid and the Stage share.
           Box(
             modifier = Modifier.fillMaxSize().padding(start = 6.dp, end = 4.dp),
             contentAlignment = Alignment.Center,
@@ -727,52 +679,101 @@ fun BookCoverArtwork(
             }
           }
         } else {
-          val isMediumCover = coverWidth < 140.dp
-          val titleStyle =
-            if (isMediumCover) typography.bookCoverTitle.copy(fontSize = 13.5.sp, lineHeight = 17.sp)
-            else typography.bookCoverTitle
-          val authorStyle =
-            if (isMediumCover) typography.bookCoverAuthor.copy(fontSize = 8.5.sp, letterSpacing = 0.9.sp)
-            else typography.bookCoverAuthor
-
-          Column(
-            modifier =
-              Modifier.fillMaxSize()
-                .padding(
-                  start = if (isMediumCover) 18.dp else 24.dp,
-                  end = if (isMediumCover) 14.dp else 20.dp,
-                  top = if (isMediumCover) 16.dp else 22.dp,
-                  bottom = if (isMediumCover) 16.dp else 22.dp,
-                ),
-            verticalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = title,
-              style = titleStyle,
-              color = palette.onCloth,
-              maxLines = 4,
-              overflow = TextOverflow.Ellipsis,
-            )
-
-            Column {
-              Box(
+          // Marco 3.1 canonical typographic cover: the exact spec,
+          // measurement and draw the CinematicBook3dStage front face
+          // uses, resolved at this cover's real rendered size. The flat
+          // cover is a frontal projection of the same design; formation
+          // only adds the physical book around it.
+          BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val coverWidthPx = constraints.maxWidth.toFloat()
+            val coverHeightPx = constraints.maxHeight.toFloat()
+            val canonicalSpec =
+              remember(coverWidthPx, coverHeightPx, palette, typography, density) {
+                resolveCanonicalTypographicCoverSpec(
+                  coverWidthPx = coverWidthPx,
+                  coverHeightPx = coverHeightPx,
+                  palette = palette,
+                  typography = typography,
+                  density = density,
+                )
+              }
+            // Same canonical geometry as the Stage draw, expressed as
+            // layout so title/author keep real Text semantics. Paddings,
+            // frame, rule and styles all come from the spec; nothing is
+            // re-decided here.
+            Box(
+              modifier =
+                Modifier.fillMaxSize().drawBehind {
+                  if (canonicalSpec.frameInsetPx > 0f) {
+                    drawRect(
+                      color = palette.frameBorderColor,
+                      topLeft =
+                        androidx.compose.ui.geometry.Offset(
+                          canonicalSpec.frameLeftPx,
+                          canonicalSpec.frameTopPx,
+                        ),
+                      size =
+                        androidx.compose.ui.geometry.Size(
+                          (canonicalSpec.frameRightPx - canonicalSpec.frameLeftPx)
+                            .coerceAtLeast(0f),
+                          (canonicalSpec.frameBottomPx - canonicalSpec.frameTopPx)
+                            .coerceAtLeast(0f),
+                        ),
+                      style =
+                        androidx.compose.ui.graphics.drawscope.Stroke(
+                          width = canonicalSpec.frameStrokePx
+                        ),
+                    )
+                  }
+                }
+            ) {
+              Column(
                 modifier =
-                  Modifier.width(if (isMediumCover) 18.dp else 24.dp)
-                    .height(0.75.dp)
-                    .background(palette.ruleColor),
-              )
-              Spacer(modifier = Modifier.height(DipeSpacing.xs))
-              Text(
-                text = authorUpper,
-                style = authorStyle,
-                color = palette.authorColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
+                  Modifier.fillMaxSize()
+                    .padding(
+                      start = with(density) { canonicalSpec.padStartPx.toDp() },
+                      end = with(density) { canonicalSpec.padEndPx.toDp() },
+                      top = with(density) { canonicalSpec.padTopPx.toDp() },
+                      bottom = with(density) { canonicalSpec.padBottomPx.toDp() },
+                    ),
+                verticalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text(
+                  text = title,
+                  style = canonicalSpec.titleStyle,
+                  color = palette.onCloth,
+                  maxLines = 4,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Column {
+                  Box(
+                    modifier =
+                      Modifier.width(with(density) { canonicalSpec.ruleWidthPx.toDp() })
+                        .height(with(density) { canonicalSpec.ruleStrokePx.toDp() })
+                        .background(palette.ruleColor)
+                  )
+                  Spacer(
+                    modifier =
+                      Modifier.height(
+                        with(density) {
+                          (canonicalSpec.ruleGapPx - canonicalSpec.ruleStrokePx)
+                            .coerceAtLeast(0f)
+                            .toDp()
+                        }
+                      )
+                  )
+                  Text(
+                    text = authorUpper,
+                    style = canonicalSpec.authorStyle,
+                    color = palette.authorColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
             }
           }
         }
-      }
       }
 
       if (bottomProgressPercent != null) {

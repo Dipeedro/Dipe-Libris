@@ -234,6 +234,10 @@ internal class StageDrawScratch {
 }
 
 internal data class StageTypographicFrontLayouts(
+  // Marco 3.1 canonical front artwork, shared with the 2D Biblioteca cover.
+  // Null only on the photo path, where the typographic front is not drawn.
+  val canonicalSpec: CanonicalTypographicCoverSpec? = null,
+  val canonicalLayouts: CanonicalTypographicCoverLayouts? = null,
   val titleLayout: TextLayoutResult,
   val authorLayout: TextLayoutResult,
   val monogramLayout: TextLayoutResult?,
@@ -4933,50 +4937,16 @@ private fun DrawScope.drawStageTypographicFrontContent(
   palette: com.example.core.designsystem.DipeCoverPaletteEntry,
   layouts: StageTypographicFrontLayouts,
 ) {
-  val isTiny = coverW < 92.dp.toPx()
-
-  val spineX = coverW * 0.085f
-  val frameInset = if (isTiny) 0f else 7.dp.toPx()
-  if (frameInset > 0f) {
-    val frameLeft = spineX + frameInset
-    val frameRight = coverW - frameInset
-    val frameW = (frameRight - frameLeft).coerceAtLeast(0f)
-    val frameH = (coverH - frameInset * 2f).coerceAtLeast(0f)
-    if (frameW > 0f && frameH > 0f) {
-      drawRect(
-        color = palette.frameBorderColor,
-        topLeft = Offset(frameLeft, frameInset),
-        size = Size(frameW, frameH),
-        style = Stroke(width = 0.75.dp.toPx()),
-      )
-    }
-  }
-
-  val padStart = coverW * 0.14f
-  val padTop = coverH * 0.095f
-  val padBottom = coverH * 0.095f
-  drawText(
-    textLayoutResult = layouts.titleLayout,
-    color = palette.onCloth,
-    topLeft = Offset(padStart, padTop),
-  )
-
-  val authorTop =
-    (coverH - padBottom - layouts.authorLayout.size.height)
-      .coerceAtLeast(padTop + layouts.titleLayout.size.height + 8.dp.toPx())
-  val ruleY =
-    (authorTop - 6.dp.toPx())
-      .coerceAtLeast(padTop + layouts.titleLayout.size.height + 2.dp.toPx())
-  val ruleW = if (coverW < 140.dp.toPx()) 18.dp.toPx() else 24.dp.toPx()
-  drawRect(
-    color = palette.ruleColor,
-    topLeft = Offset(padStart, ruleY),
-    size = Size(ruleW, 0.75.dp.toPx()),
-  )
-  drawText(
-    textLayoutResult = layouts.authorLayout,
-    color = palette.authorColor,
-    topLeft = Offset(padStart, authorTop),
+  // Marco 3.1: the front artwork is the canonical typographic cover, the
+  // exact same definition the 2D Biblioteca cover draws. The board
+  // renderer already laid cloth ground/patina/weave/lighting underneath,
+  // so only frame/title/rule/author are drawn here. No second composition.
+  val spec = layouts.canonicalSpec ?: return
+  val canonicalLayouts = layouts.canonicalLayouts ?: return
+  drawCanonicalTypographicCover(
+    spec = spec.copy(coverWidthPx = coverW, coverHeightPx = coverH, palette = palette),
+    layouts = canonicalLayouts,
+    drawGround = false,
   )
 }
 

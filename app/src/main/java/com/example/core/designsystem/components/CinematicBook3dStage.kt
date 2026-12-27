@@ -776,6 +776,7 @@ fun CinematicBook3dStage(
         spineRadiusPx,
         typography,
         density,
+        coverPaletteEntry,
       ) {
         val spineResolution =
           resolveSpineTypography(
@@ -800,38 +801,29 @@ fun CinematicBook3dStage(
             spineAuthorText = spineResolution.authorText,
           )
         } else {
-          val padStart = coverW * 0.14f
-          val padEnd = coverW * 0.11f
-          val textMaxW = (coverW - padStart - padEnd).roundToInt().coerceAtLeast(1)
-          val titleStyle =
-            if (coverW < with(density) { 140.dp.toPx() }) {
-              typography.bookCoverTitle.copy(fontSize = 13.5.sp, lineHeight = 17.sp)
-            } else {
-              typography.bookCoverTitle
-            }
-          val authorStyle =
-            if (coverW < with(density) { 140.dp.toPx() }) {
-              typography.bookCoverAuthor.copy(fontSize = 8.5.sp, letterSpacing = 0.9.sp)
-            } else {
-              typography.bookCoverAuthor
-            }
+          // Marco 3.1: canonical typographic front, shared verbatim with
+          // the 2D Biblioteca cover. Same spec, same measurement, same
+          // draw; the Stage adds only the physical book around it.
+          val canonicalSpec =
+            resolveCanonicalTypographicCoverSpec(
+              coverWidthPx = coverW,
+              coverHeightPx = coverH,
+              palette = coverPaletteEntry,
+              typography = typography,
+              density = density,
+            )
+          val canonicalLayouts =
+            measureCanonicalTypographicCover(
+              spec = canonicalSpec,
+              title = title,
+              author = author,
+              textMeasurer = textMeasurer,
+            )
           StageTypographicFrontLayouts(
-            titleLayout =
-              textMeasurer.measure(
-                text = AnnotatedString(title),
-                style = titleStyle,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 4,
-                constraints = Constraints(maxWidth = textMaxW),
-              ),
-            authorLayout =
-              textMeasurer.measure(
-                text = AnnotatedString(author.uppercase()),
-                style = authorStyle,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 2,
-                constraints = Constraints(maxWidth = textMaxW),
-              ),
+            canonicalSpec = canonicalSpec,
+            canonicalLayouts = canonicalLayouts,
+            titleLayout = canonicalLayouts.titleLayout,
+            authorLayout = canonicalLayouts.authorLayout,
             monogramLayout = null,
             spineTitleLayout = spineResolution.titleLayout,
             spineAuthorLayout = spineResolution.authorLayout,

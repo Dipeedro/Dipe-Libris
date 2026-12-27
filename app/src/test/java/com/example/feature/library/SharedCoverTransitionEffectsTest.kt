@@ -315,13 +315,16 @@ class SharedCoverTransitionEffectsTest {
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
 
-    composeTestRule.mainClock.advanceTimeBy(1_000)
+    // Marco 3.1: return clock is exactly 800ms; entry stays 4s.
+    assertEquals(800, SHARED_COVER_RETURN_DURATION_MS)
+    assertEquals(4_000, SHARED_COVER_DURATION_MS)
+    composeTestRule.mainClock.advanceTimeBy(400)
     assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
     assertTrue(controller.displayedFormation in 0.01f..0.99f)
     assertTrue(controller.displayedTravelFactor in 0.01f..0.99f)
     assertEquals(7L, controller.hiddenOriginWorkId)
 
-    composeTestRule.mainClock.advanceTimeBy(3_200)
+    composeTestRule.mainClock.advanceTimeBy(500)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.RETURN_DONE, controller.phase)
     assertEquals(0f, controller.displayedFormation, 0.0001f)
