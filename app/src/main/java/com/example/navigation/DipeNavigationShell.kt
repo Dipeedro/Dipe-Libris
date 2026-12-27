@@ -252,6 +252,31 @@ fun DipeNavigationShell(
         }
       }
     }
+  // Marco 4B: Gallery enlarged cover, same controller/overlay/clock as
+  // the grid entry; the typed GALLERY origin arms the cinematic return
+  // to the Gallery mode (scroll snapshot retained like the grid's).
+  val openGalleryBookWithSharedCover:
+    (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect, Int, Int, Int) -> Unit =
+    remember(navController, sensory, motion.reduceMotion) {
+      { book, originBounds, itemIndex, firstVisibleItemIndex, firstVisibleItemScrollOffset ->
+        when {
+          sharedCover.isActive -> Unit // repeat taps during the transition
+          motion.reduceMotion -> {
+            sharedCover.clearReturnContext()
+            openBookWithSensory(book.id)
+          }
+          sharedCover.start(
+            book,
+            originBounds,
+            itemIndex,
+            firstVisibleItemIndex,
+            firstVisibleItemScrollOffset,
+            origin = SharedCoverOrigin.GALLERY,
+          ) -> sensory(SensoryEvent.BookOpened)
+          else -> openBookWithSensory(book.id)
+        }
+      }
+    }
   // Marco 4A: Home featured cover, same controller/overlay/clock as the
   // grid entry; only the typed origin differs, so back pops normally to
   // Home instead of arming the Marco 3 grid return.
@@ -574,6 +599,7 @@ fun DipeNavigationShell(
                 onOpenAddBook = { navController.navigate(BookSearchRoute()) },
                 onOpenBook = openBookWithSensory,
                 onOpenGridBook = openGridBookWithSharedCover,
+                onOpenGalleryBook = openGalleryBookWithSharedCover,
                 sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
                 sharedCoverReturnRestore = sharedCover.returnGridRestore,
                 sharedCoverReturnTargetWorkId = sharedCover.returnTargetWorkId,

@@ -308,6 +308,9 @@ internal fun LibraryScreen(
   // Args: book, artwork bounds, item index, first visible index/offset
   // (scroll snapshot retained for the Marco 3 return).
   onOpenGridBook: ((CatalogBook, Rect, Int, Int, Int) -> Unit)? = null,
+  // Marco 4B: gallery-only shared-element origin, same contract as the
+  // grid one. Null keeps the normal open. List/Spine never receive it.
+  onOpenGalleryBook: ((CatalogBook, Rect, Int, Int, Int) -> Unit)? = null,
   sharedCoverHiddenWorkId: Long? = null,
   // Marco 3 return: restore scroll, then re-measure the exact origin card.
   sharedCoverReturnRestore: SharedCoverGridRestore? = null,
@@ -366,16 +369,17 @@ internal fun LibraryScreen(
       LibraryViewMode.GRID -> listModeState
     }
 
-  // Marco 3: before the return overlay may travel, restore the grid scroll
-  // captured at entry so the exact origin card composes and can be
-  // re-measured. Filters/sort/view mode live in the ViewModel and are
-  // already restored; this only repositions the lazy grid. If ordering
-  // changed in the detail and the card is not visible after the captured
-  // scroll, scroll minimally to the card itself. Bounds are only reported
-  // after the restore is applied (appliedReturnGeneration), never from the
+  // Marco 3/4B: before the return overlay may travel, restore the scroll
+  // captured at entry (Grid or Gallery, per the typed origin) so the exact
+  // origin card composes and can be re-measured. Filters/sort/view mode
+  // live in the ViewModel and are already restored; this only repositions
+  // the lazy container of the origin mode. If ordering changed in the
+  // detail and the card is not visible after the captured scroll, scroll
+  // minimally to the card itself. Bounds are only reported after the
+  // restore is applied (appliedReturnGeneration), never from the
   // pre-restore layout. If the card is gone (removed/filtered) or the
-  // library is not in Grid mode, report unavailable so the controller
-  // falls back cleanly instead of holding the formed overlay.
+  // library is not in the origin mode, report unavailable so the
+  // controller falls back cleanly instead of holding the formed overlay.
   var restoredReturnGeneration by remember { mutableStateOf<Long?>(null) }
   var appliedReturnGeneration by remember { mutableStateOf<Long?>(null) }
   val returnTargetPresent =
@@ -389,7 +393,13 @@ internal fun LibraryScreen(
   ) {
     val restore = sharedCoverReturnRestore ?: return@LaunchedEffect
     if (restoredReturnGeneration == restore.generation) return@LaunchedEffect
-    if (uiState.viewMode != LibraryViewMode.GRID) {
+    val expectedMode =
+      if (restore.origin == SharedCoverOrigin.GALLERY) {
+        LibraryViewMode.GALLERY
+      } else {
+        LibraryViewMode.GRID
+      }
+    if (uiState.viewMode != expectedMode) {
       onSharedCoverReturnUnavailable?.invoke(restore.generation)
       return@LaunchedEffect
     }
@@ -402,9 +412,24 @@ internal fun LibraryScreen(
       }
       return@LaunchedEffect
     }
-    gridState.scrollToItem(
-      index = restore.firstVisibleItemIndex.coerceIn(0, uiState.books.lastIndex),
-      scrollOffset = restore.firstVisibleItemScrollOffset,
+    // Same restore contract for both containers; only the state differs.
+    val scrollToCaptured: suspend (Int, Int) -> Unit = { index, offset ->
+      if (expectedMode == LibraryViewMode.GALLERY) {
+        galleryModeState.scrollToItem(index = index, scrollOffset = offset)
+      } else {
+        gridState.scrollToItem(index = index, scrollOffset = offset)
+      }
+    }
+    val visibleItemIndices: () -> List<Int> = {
+      if (expectedMode == LibraryViewMode.GALLERY) {
+        galleryModeState.layoutInfo.visibleItemsInfo.map { it.index }
+      } else {
+        gridState.layoutInfo.visibleItemsInfo.map { it.index }
+      }
+    }
+    scrollToCaptured(
+      restore.firstVisibleItemIndex.coerceIn(0, uiState.books.lastIndex),
+      restore.firstVisibleItemScrollOffset,
     )
     // Let the restored scroll lay out before judging visibility; checking
     // stale layoutInfo would trigger an unnecessary corrective jump.
@@ -413,11 +438,11 @@ internal fun LibraryScreen(
     val corrective =
       sharedCoverReturnCorrectiveScrollIndex(
         targetItemIndex = targetIndex,
-        visibleItemIndices = gridState.layoutInfo.visibleItemsInfo.map { it.index },
+        visibleItemIndices = visibleItemIndices(),
         itemCount = uiState.books.size,
       )
     if (corrective != null) {
-      gridState.scrollToItem(index = corrective)
+      scrollToCaptured(corrective, 0)
       withFrameNanos {}
       withFrameNanos {}
     }
@@ -459,6 +484,13 @@ internal fun LibraryScreen(
   }
   val screenCoverProgressProvider: () -> Float =
     remember(screenCoverProgress) { { screenCoverProgress.value } }
+  // Marco 4B gate: the cascade's own Animatable is the settled contract
+  // (no arbitrary delay). While it runs, artwork bounds do not include
+  // the entrance scale/translation, so Gallery taps open normally.
+  val screenCoverSettledProvider: () -> Boolean =
+    remember(screenCoverProgress) {
+      { !screenCoverProgress.isRunning && screenCoverProgress.value >= 1f }
+    }
 
   LaunchedEffect(uiState.viewMode) {
     if (pendingUserViewModeChange) {
@@ -1066,11 +1098,11 @@ internal fun LibraryScreen(
                     ),
                   verticalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
                 ) {
-                  items(
+                  itemsIndexed(
                     items = uiState.books,
-                    key = { it.id },
-                    contentType = { "gallery_book" },
-                  ) { book ->
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "gallery_book" },
+                  ) { index, book ->
                     val onBookClick = remember(book.id, onOpenBook) { { onOpenBook(book.id) } }
                     val galleryItemModifier =
                       if (motion.reduceMotion) {
@@ -1085,7 +1117,39 @@ internal fun LibraryScreen(
                     LibraryGalleryItem(
                       book = book,
                       coverProgressProvider = screenCoverProgressProvider,
+                      coverSettledProvider = screenCoverSettledProvider,
                       onClick = onBookClick,
+                      onOpenGalleryBook =
+                        onOpenGalleryBook?.let { open ->
+                          { openedBook, bounds ->
+                            open(
+                              openedBook,
+                              bounds,
+                              index,
+                              stageGalleryState.firstVisibleItemIndex,
+                              stageGalleryState.firstVisibleItemScrollOffset,
+                            )
+                          }
+                        },
+                      artworkHidden = sharedCoverHiddenWorkId == book.id,
+                      // Only report destination bounds after the scroll
+                      // restore landed, exactly like the Grid card.
+                      onArtworkBoundsChanged =
+                        if (
+                          sharedCoverReturnTargetWorkId == book.id &&
+                            appliedReturnGeneration != null &&
+                            appliedReturnGeneration == sharedCoverReturnRestore?.generation
+                        ) {
+                          { bounds ->
+                            onSharedCoverReturnCardBounds?.invoke(
+                              book.id,
+                              book.primaryEdition?.id,
+                              bounds,
+                            )
+                          }
+                        } else {
+                          null
+                        },
                       modifier = galleryItemModifier,
                     )
                   }
@@ -2461,8 +2525,29 @@ private fun LibraryGalleryItem(
   coverProgressProvider: () -> Float,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  coverSettledProvider: () -> Boolean = { true },
+  onOpenGalleryBook: ((CatalogBook, Rect) -> Unit)? = null,
+  artworkHidden: Boolean = false,
+  onArtworkBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
   val language = LocalAppLanguage.current
+  var artworkBoundsInWindow by remember(book.id) { mutableStateOf<Rect?>(null) }
+  // Marco 4B: when this item becomes the return destination after scroll
+  // restore, report the already-measured bounds even if layout does not
+  // change again; onGloballyPositioned alone might never refire.
+  val reportArtworkBounds = onArtworkBoundsChanged != null
+  LaunchedEffect(reportArtworkBounds, artworkBoundsInWindow) {
+    if (reportArtworkBounds) {
+      artworkBoundsInWindow?.let { bounds -> onArtworkBoundsChanged?.invoke(bounds) }
+    }
+  }
+  // Window size for the visibility gate (this Compose version has no
+  // WindowInfo.containerSize); boundsInWindow shares this coordinate
+  // space, and the gate only needs the effectively-visible fraction.
+  val configuration = LocalConfiguration.current
+  val density = LocalDensity.current
+  val windowWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }.toInt()
+  val windowHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }.toInt()
   val pagesValue =
     book.totalPages?.let { LocaleManager.formatInteger(it, language) }
       ?: stringResource(R.string.book_detail_unspecified)
@@ -2476,7 +2561,24 @@ private fun LibraryGalleryItem(
     modifier = modifier.testTag("library_gallery_book_${book.id}"),
     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
     contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = DipeSpacing.xl),
-    onClick = onClick,
+    onClick = {
+      // Marco 4B: the whole card is clickable, so the shared opening
+      // needs both gates: entrance cascade settled (real Animatable
+      // state, no delay) and the artwork effectively visible in the
+      // window. A metadata tap with the cover off-screen, or any tap
+      // during the cascade, opens normally without capturing bounds.
+      val bounds = artworkBoundsInWindow
+      if (
+        onOpenGalleryBook != null &&
+          bounds != null &&
+          coverSettledProvider() &&
+          sharedCoverBoundsVisibleInWindow(bounds, windowWidthPx, windowHeightPx)
+      ) {
+        onOpenGalleryBook(book, bounds)
+      } else {
+        onClick()
+      }
+    },
   ) {
     Column(
       modifier = Modifier.fillMaxWidth(),
@@ -2495,7 +2597,14 @@ private fun LibraryGalleryItem(
         entranceKey = "lib_gallery_${book.id}",
         entranceProgress = coverProgressProvider,
         widthHintDp = 196.dp,
-        modifier = Modifier.width(196.dp),
+        modifier =
+          Modifier.width(196.dp)
+            .onGloballyPositioned {
+              val bounds = it.boundsInWindow()
+              artworkBoundsInWindow = bounds
+              onArtworkBoundsChanged?.invoke(bounds)
+            }
+            .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
       )
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,

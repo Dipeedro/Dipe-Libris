@@ -99,13 +99,15 @@ internal enum class SharedCoverDirection {
 }
 
 /**
- * Marco 4A: explicit typed entry origin. The request carries it; back
+ * Marco 4A/4B: explicit typed entry origin. The request carries it; back
  * consults it instead of inferring from the previous route or the book.
- * GRID keeps the Marco 3 cinematic return; HOME pops normally.
+ * GRID and GALLERY keep the Marco 3 cinematic return to their own mode;
+ * HOME pops normally.
  */
 internal enum class SharedCoverOrigin {
   GRID,
   HOME,
+  GALLERY,
 }
 
 /**
@@ -122,7 +124,12 @@ internal fun sharedCoverAspectCompatible(width: Float, height: Float): Boolean {
   return kotlin.math.abs(ratio - target) / target <= 0.03f
 }
 
-/** Exact grid origin retained transiently while its detail is open. */
+/**
+ * Exact library origin retained transiently while its detail is open.
+ * [origin] says which mode the scroll snapshot belongs to (Marco 4B:
+ * GRID or GALLERY), so the return restores that mode's state and never
+ * lands in the other one.
+ */
 internal data class SharedCoverGridOrigin(
   val workId: Long,
   val editionId: Long?,
@@ -130,6 +137,7 @@ internal data class SharedCoverGridOrigin(
   val itemIndex: Int,
   val firstVisibleItemIndex: Int,
   val firstVisibleItemScrollOffset: Int,
+  val origin: SharedCoverOrigin = SharedCoverOrigin.GRID,
 )
 
 /** Scroll instruction the library applies before re-measuring the card. */
@@ -139,7 +147,33 @@ internal data class SharedCoverGridRestore(
   val itemIndex: Int,
   val firstVisibleItemIndex: Int,
   val firstVisibleItemScrollOffset: Int,
+  val origin: SharedCoverOrigin = SharedCoverOrigin.GRID,
 )
+
+/**
+ * Marco 4B gate: the Gallery card is clickable as a whole, so a tap on
+ * the metadata must not launch a flight from a cover that is off-screen.
+ * The artwork counts as effectively visible only when at least half of
+ * its area intersects the window; otherwise the opening is normal.
+ * `boundsInWindow()` clips the rect to the window, so a partially
+ * off-screen cover reports a squashed rect that looks fully visible;
+ * the 2:3 aspect check rejects those clipped bounds, which could never
+ * seed a faithful flight anyway.
+ */
+internal fun sharedCoverBoundsVisibleInWindow(
+  bounds: Rect,
+  windowWidthPx: Int,
+  windowHeightPx: Int,
+): Boolean {
+  if (!bounds.isValidSharedCoverBounds()) return false
+  if (!sharedCoverAspectCompatible(bounds.width, bounds.height)) return false
+  if (windowWidthPx <= 0 || windowHeightPx <= 0) return false
+  val visibleWidth =
+    (minOf(bounds.right, windowWidthPx.toFloat()) - maxOf(bounds.left, 0f)).coerceAtLeast(0f)
+  val visibleHeight =
+    (minOf(bounds.bottom, windowHeightPx.toFloat()) - maxOf(bounds.top, 0f)).coerceAtLeast(0f)
+  return visibleWidth * visibleHeight >= 0.5f * bounds.width * bounds.height
+}
 
 /** Latest real hero presentation, captured for an exact return start. */
 internal data class SharedCoverHeroSnapshot(
@@ -276,6 +310,7 @@ internal class SharedCoverTransitionController {
         itemIndex = origin.itemIndex,
         firstVisibleItemIndex = origin.firstVisibleItemIndex,
         firstVisibleItemScrollOffset = origin.firstVisibleItemScrollOffset,
+        origin = origin.origin,
       )
     }
 
@@ -324,10 +359,11 @@ internal class SharedCoverTransitionController {
     // return. Transient only: cleared when the return lands/falls back or
     // the user leaves the detail by another path.
     entryOrigin = origin
-    // Only a grid entry retains a card to return to. A Home entry must
-    // never arm the Marco 3 return, even for the same work.
+    // Only a library entry (Grid or Gallery) retains a card to return
+    // to, tagged with its mode. A Home entry must never arm the Marco 3
+    // return, even for the same work.
     returnOrigin =
-      if (origin == SharedCoverOrigin.GRID) {
+      if (origin == SharedCoverOrigin.GRID || origin == SharedCoverOrigin.GALLERY) {
         SharedCoverGridOrigin(
           workId = book.work.id,
           editionId = book.primaryEdition?.id,
@@ -335,6 +371,7 @@ internal class SharedCoverTransitionController {
           itemIndex = itemIndex.coerceAtLeast(0),
           firstVisibleItemIndex = firstVisibleItemIndex.coerceAtLeast(0),
           firstVisibleItemScrollOffset = firstVisibleItemScrollOffset.coerceAtLeast(0),
+          origin = origin,
         )
       } else {
         null
@@ -473,9 +510,12 @@ internal class SharedCoverTransitionController {
    */
   fun canReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
     if (isActive) return false
-    // Marco 4A: only a grid entry returns cinematographically; a Home
-    // entry pops normally, by explicit typed origin, never by heuristic.
-    if (entryOrigin != SharedCoverOrigin.GRID) return false
+    // Marco 4A/4B: only a library entry (Grid or Gallery) returns
+    // cinematographically, each to its own mode; a Home entry pops
+    // normally, by explicit typed origin, never by heuristic.
+    if (entryOrigin != SharedCoverOrigin.GRID && entryOrigin != SharedCoverOrigin.GALLERY) {
+      return false
+    }
     val origin = returnOrigin ?: return false
     if (origin.workId != workId) return false
     // Subscribe composition to readiness/identity changes; exact bounds
@@ -527,7 +567,9 @@ internal class SharedCoverTransitionController {
         // restore; never displayed (travel stays at the hero while waiting).
         originBoundsInWindow = hero.boundsInWindow,
         direction = SharedCoverDirection.RETURN,
-        origin = SharedCoverOrigin.GRID,
+        // The return request carries the retained mode (GRID/GALLERY),
+        // never a fixed one, so restore targets the origin mode.
+        origin = origin.origin,
         capturedPose = heroPoseProvider?.invoke(),
         cardBoundsMeasured = false,
       )

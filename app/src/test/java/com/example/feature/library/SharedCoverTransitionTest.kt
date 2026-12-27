@@ -139,6 +139,7 @@ class SharedCoverTransitionTest {
   private fun controllerReadyToReturn(
     heroEditionId: Long = 11L,
     heroSettled: Boolean = true,
+    entryOrigin: SharedCoverOrigin = SharedCoverOrigin.GRID,
   ): SharedCoverTransitionController {
     val controller = SharedCoverTransitionController()
     assertTrue(
@@ -148,6 +149,7 @@ class SharedCoverTransitionTest {
         itemIndex = 5,
         firstVisibleItemIndex = 4,
         firstVisibleItemScrollOffset = 120,
+        origin = entryOrigin,
       ),
     )
     controller.markNavigated()
@@ -370,6 +372,88 @@ class SharedCoverTransitionTest {
       SharedCoverBackAction.BEGIN_RETURN,
       sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
     )
+  }
+
+  // Marco 4B: Gallery origin ----------------------------------------------
+
+  @Test
+  fun galleryOriginIsTypedArmsReturnAndPropagatesMode() {
+    val controller = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.GALLERY)
+    assertEquals(SharedCoverOrigin.GALLERY, controller.entryOrigin)
+    // Exact identity + scroll snapshot retained, tagged GALLERY.
+    assertEquals(SharedCoverOrigin.GALLERY, controller.returnOrigin?.origin)
+    assertEquals(7L, controller.returnOrigin?.workId)
+    assertEquals(11L, controller.returnOrigin?.editionId)
+    assertEquals(5, controller.returnOrigin?.itemIndex)
+    assertEquals(4, controller.returnOrigin?.firstVisibleItemIndex)
+    assertEquals(120, controller.returnOrigin?.firstVisibleItemScrollOffset)
+    assertTrue(controller.canReturn(7L))
+    assertEquals(
+      SharedCoverBackAction.BEGIN_RETURN,
+      sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
+    )
+
+    assertTrue(controller.beginReturn(7L))
+    // The return request carries GALLERY, never a fixed GRID.
+    assertEquals(SharedCoverOrigin.GALLERY, controller.request?.origin)
+    assertEquals(11L, controller.request?.editionId)
+    controller.markReturnNavigated()
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    assertTrue(controller.heroHiddenFor(7L))
+    assertEquals(7L, controller.hiddenOriginWorkId)
+    // Restore instruction tells the library to reposition the Gallery.
+    val restore = controller.returnGridRestore
+    assertEquals(SharedCoverOrigin.GALLERY, restore?.origin)
+    assertEquals(5, restore?.itemIndex)
+    assertEquals(4, restore?.firstVisibleItemIndex)
+    assertEquals(120, restore?.firstVisibleItemScrollOffset)
+
+    // Bounds before restore are stale; after restore the exact card
+    // bounds become the destination (re-measured, never entry coords).
+    controller.onReturnCardBounds(7L, 11L, card)
+    assertFalse(controller.request?.cardBoundsMeasured ?: true)
+    controller.onReturnGridRestored(restore?.generation ?: -1L)
+    controller.onReturnCardBounds(7L, 11L, card)
+    assertTrue(controller.request?.cardBoundsMeasured ?: false)
+    assertEquals(card, controller.request?.originBoundsInWindow)
+  }
+
+  @Test
+  fun galleryReturnUnavailableOrEditionMismatchFallsBackCleanly() {
+    // Origin item gone / mode changed: unavailable -> clean fallback,
+    // never an invented destination.
+    val unavailable = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.GALLERY)
+    assertTrue(unavailable.beginReturn(7L))
+    unavailable.markReturnNavigated()
+    unavailable.onReturnRestoreUnavailable(unavailable.request?.generation ?: -1L)
+    assertEquals(SharedCoverPhase.FALLBACK, unavailable.phase)
+    assertFalse(unavailable.isActive)
+    assertNull(unavailable.hiddenOriginWorkId)
+
+    // Primary edition changed in the detail: refuse before preparing.
+    val switched = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.GALLERY)
+    assertFalse(switched.canReturn(7L, currentCardEditionId = 999L))
+    assertFalse(switched.beginReturn(7L, currentCardEditionId = 999L))
+  }
+
+  @Test
+  fun galleryVisibilityGateRequiresEffectivelyVisibleArtwork() {
+    // Fully inside a 1080x2400 window.
+    assertTrue(sharedCoverBoundsVisibleInWindow(Rect(100f, 200f, 688f, 1082f), 1080, 2400))
+    // Metadata tap with the cover scrolled above the fold: normal open.
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(100f, -900f, 688f, -18f), 1080, 2400))
+    // Only a sliver at the top edge: not effectively visible.
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(100f, -800f, 688f, 82f), 1080, 2400))
+    // More than half below the fold still counts as visible.
+    assertTrue(sharedCoverBoundsVisibleInWindow(Rect(100f, 1900f, 688f, 2782f), 1080, 2400))
+    // Mostly below the fold: normal open.
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(100f, 2200f, 688f, 3082f), 1080, 2400))
+    // boundsInWindow() clips to the window: a cover mostly above the
+    // fold reports a squashed rect at the top edge, rejected by aspect.
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(324f, 0f, 912f, 231f), 1236, 2745))
+    // Degenerate inputs never fly.
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(0f, 0f, 0f, 0f), 1080, 2400))
+    assertFalse(sharedCoverBoundsVisibleInWindow(Rect(100f, 200f, 688f, 1082f), 0, 2400))
   }
 
   @Test
