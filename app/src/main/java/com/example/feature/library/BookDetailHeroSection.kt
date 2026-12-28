@@ -46,14 +46,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -815,6 +816,9 @@ internal fun bookDetailStageInertiaReleaseAllowed(
 
 internal const val INERTIA_PHANTOM_GUARD_MILLIS: Long = 80L
 
+// OptIn: PointerInputChange.historical (real between-event samples) is
+// still experimental in this Compose version; the Lab already uses it.
+@OptIn(ExperimentalComposeUiApi::class)
 private fun Modifier.bookDetailStageRotationGesture(
   camera: BookStage3dCameraState,
   reduceMotion: Boolean,
@@ -829,8 +833,18 @@ private fun Modifier.bookDetailStageRotationGesture(
       camera.stopInertia()
       var lock = BookDetailStageGestureLock.UNDECIDED
       var previousPosition = down.position
-      val velocityTracker = VelocityTracker()
-      velocityTracker.addPosition(down.uptimeMillis, down.position)
+      // Marco 6D.1: release velocity goes through the consistency gate in
+      // BookDetailStageReleaseVelocityTracker; historical samples are fed
+      // with their real timestamps so the fit and the gate both see where
+      // the finger actually was between delivered events.
+      val releaseVelocityTracker = BookDetailStageReleaseVelocityTracker()
+      fun feedVelocitySamples(change: PointerInputChange) {
+        for (historical in change.historical) {
+          releaseVelocityTracker.addSample(historical.uptimeMillis, historical.position)
+        }
+        releaseVelocityTracker.addSample(change.uptimeMillis, change.position)
+      }
+      feedVelocitySamples(down)
       var significantAnchor = down.position
       var lastSignificantMoveUptimeMillis = down.uptimeMillis
       val significantMoveThresholdPx = 4f * density
@@ -853,11 +867,21 @@ private fun Modifier.bookDetailStageRotationGesture(
                   change.uptimeMillis - lastSignificantMoveUptimeMillis,
               )
             ) {
-              velocityTracker.addPosition(change.uptimeMillis, change.position)
-              val velocity = velocityTracker.calculateVelocity()
+              // Historical samples of the release event are real final
+              // travel; the release position itself is only fed when it
+              // moved, so ACTION_UP cannot bend the estimate (6D.1).
+              for (historical in change.historical) {
+                releaseVelocityTracker.addSample(historical.uptimeMillis, historical.position)
+              }
+              val velocity =
+                releaseVelocityTracker.releaseVelocityPxPerSec(
+                  releaseUptimeMillis = change.uptimeMillis,
+                  releasePosition = change.position,
+                  density = density,
+                )
               val angular =
                 camera.angularVelocityDegPerSec(
-                  velocityPxPerSec = Offset(velocity.x, velocity.y),
+                  velocityPxPerSec = velocity,
                   density = density,
                 )
               camera.startInertia(
@@ -867,7 +891,7 @@ private fun Modifier.bookDetailStageRotationGesture(
             }
             break
           }
-          velocityTracker.addPosition(change.uptimeMillis, change.position)
+          feedVelocitySamples(change)
           if ((change.position - significantAnchor).getDistance() >= significantMoveThresholdPx) {
             significantAnchor = change.position
             lastSignificantMoveUptimeMillis = change.uptimeMillis
@@ -910,6 +934,9 @@ private fun Modifier.bookDetailStageRotationGesture(
           previousPosition = change.position
         }
       } finally {
+        // Every exit (release, scroll, second finger, cancel) closes the
+        // tracker with the gesture; no samples leak into the next contact.
+        releaseVelocityTracker.reset()
         camera.isInteracting = false
       }
     }
