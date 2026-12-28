@@ -279,9 +279,9 @@ fun DipeNavigationShell(
         }
       }
     }
-  // Marco 4A: Home featured cover, same controller/overlay/clock as the
-  // grid entry; only the typed origin differs, so back pops normally to
-  // Home instead of arming the Marco 3 grid return.
+  // Marco 4A/4C: Home featured cover, same controller/overlay/clock as
+  // the grid entry; only the typed origin differs, so back returns
+  // cinematographically to the featured highlight (Marco 4C).
   val openHomeBookWithSharedCover:
     (com.example.core.model.CatalogBook, androidx.compose.ui.geometry.Rect) -> Unit =
     remember(navController, sensory, motion.reduceMotion) {
@@ -298,7 +298,7 @@ fun DipeNavigationShell(
         }
       }
     }
-  // Marco 3: back from a grid-origin detail starts the cinematic return
+  // Marco 3/4C: back from a shared-cover detail starts the cinematic return
   // when identity/edition/hero still match; anything else pops normally.
   val tryBeginSharedCoverReturn: (Long, Long?) -> Boolean =
     remember(motion.reduceMotion) {
@@ -508,9 +508,13 @@ fun DipeNavigationShell(
       sharedCover.phase == SharedCoverPhase.ENTRY_CANCELLING &&
         currentDestination != null &&
         !onEntryOriginRoute -> sharedCover.cancel()
+      // Marco 4C: the return lands on its typed origin route (Home
+      // highlight vs library mode); guarding a Home return by the
+      // library route would cancel it on the first frame after the pop.
       sharedCover.isReturnActive &&
         sharedCover.phase != SharedCoverPhase.RETURN_PREPARING &&
-        !onLibrary -> sharedCover.cancel()
+        !(if (sharedCover.request?.origin == SharedCoverOrigin.HOME) onHome else onLibrary) ->
+        sharedCover.cancel()
       // Left the detail by a non-return path (delete, normal pop after an
       // edition switch, ...): the retained origin no longer applies.
       (onLibrary || onHome) && !sharedCover.isActive -> sharedCover.clearReturnContext()
@@ -639,6 +643,15 @@ fun DipeNavigationShell(
                 onOpenBook = openBookWithSensory,
                 onOpenFeaturedBook = openHomeBookWithSharedCover,
                 sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
+                // Marco 4C: only a HOME restore reaches Home; a library
+                // restore must never be validated against the highlight.
+                sharedCoverReturnRestore =
+                  sharedCover.returnGridRestore?.takeIf {
+                    it.origin == SharedCoverOrigin.HOME
+                  },
+                onSharedCoverReturnCardBounds = onSharedCoverReturnCardBounds,
+                onSharedCoverReturnRestored = onSharedCoverReturnRestored,
+                onSharedCoverReturnUnavailable = onSharedCoverReturnUnavailable,
                 onChooseFromLibrary = { navigateToTopLevel(TopLevelDestination.LIBRARY) },
                 onCatalogBook = { navController.navigate(BookSearchRoute()) },
                 onUpdateProgressByPage = { book, page, note ->
@@ -687,7 +700,12 @@ fun DipeNavigationShell(
                 onOpenGridBook = openGridBookWithSharedCover,
                 onOpenGalleryBook = openGalleryBookWithSharedCover,
                 sharedCoverHiddenWorkId = sharedCover.hiddenOriginWorkId,
-                sharedCoverReturnRestore = sharedCover.returnGridRestore,
+                // Marco 4C: only a library (Grid/Gallery) restore reaches
+                // the library; a HOME restore belongs to the highlight.
+                sharedCoverReturnRestore =
+                  sharedCover.returnGridRestore?.takeIf {
+                    it.origin != SharedCoverOrigin.HOME
+                  },
                 sharedCoverReturnTargetWorkId = sharedCover.returnTargetWorkId,
                 onSharedCoverReturnCardBounds = onSharedCoverReturnCardBounds,
                 onSharedCoverReturnRestored = onSharedCoverReturnRestored,

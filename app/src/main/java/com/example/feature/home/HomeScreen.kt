@@ -78,12 +78,14 @@ import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.CatalogBook
 import com.example.feature.library.QuickProgressSheet
+import com.example.feature.library.SharedCoverGridRestore
+import com.example.feature.library.SharedCoverOrigin
 import com.example.feature.library.sharedCoverAspectCompatible
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
   uiState: HomeUiState,
   widthClass: WindowWidthClass,
   onOpenBook: (Long) -> Unit,
@@ -97,6 +99,19 @@ fun HomeScreen(
   onOpenFeaturedBook: ((CatalogBook, Rect) -> Unit)? = null,
   /** Work whose featured artwork the transition overlay now represents. */
   sharedCoverHiddenWorkId: Long? = null,
+  /**
+   * Marco 4C: cinematic return to the featured highlight. Present only
+   * while a HOME-origin return (or entry cancel landing on Home) is in
+   * flight; Home validates the featured identity/edition, reports the
+   * restore applied, then reports the real artwork bounds re-measured
+   * where the highlight is. Any identity/edition/aspect mismatch reports
+   * unavailable instead: the overlay falls back cleanly and never flies
+   * to another book or a re-cropped cover.
+   */
+  sharedCoverReturnRestore: SharedCoverGridRestore? = null,
+  onSharedCoverReturnCardBounds: ((Long, Long?, Rect) -> Unit)? = null,
+  onSharedCoverReturnRestored: ((Long) -> Unit)? = null,
+  onSharedCoverReturnUnavailable: ((Long) -> Unit)? = null,
   onChooseFromLibrary: () -> Unit = {},
   onCatalogBook: () -> Unit = {},
   onUpdateProgressByPage: (book: CatalogBook, page: Int, note: String?) -> Unit = { _, _, _ -> },
@@ -112,8 +127,79 @@ fun HomeScreen(
   val listState = rememberLazyListState()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
   val featuredReading = uiState.featuredBook ?: uiState.currentlyReading.firstOrNull()
+  val featuredBookId = featuredReading?.id
   var progressSheetBook by remember { mutableStateOf<CatalogBook?>(null) }
   var progressSheetFocusTotal by remember { mutableStateOf(false) }
+
+  // Marco 4C return restore, mirroring the library contract without
+  // scroll: the single-item LazyColumn recomposes at the top and the
+  // highlight bounds are re-measured where it actually is. Only a HOME
+  // restore belongs here; anything else is inert.
+  val homeReturnRestore =
+    sharedCoverReturnRestore?.takeIf { it.origin == SharedCoverOrigin.HOME }
+  var handledReturnGeneration by remember { mutableStateOf<Long?>(null) }
+  var appliedReturnGeneration by remember { mutableStateOf<Long?>(null) }
+  var latestFeaturedArtworkBounds by
+    remember(featuredBookId) { mutableStateOf<Rect?>(null) }
+  // Cascade suppression latch: once a return targets this featured book,
+  // the entrance cascade stays settled for this composition, including
+  // after the restore clears at the landing (no replay under/after the
+  // overlay). A different featured book later cascades normally.
+  var cascadeSuppressedForWorkId by remember { mutableStateOf<Long?>(null) }
+  val returnTargetsFeatured =
+    homeReturnRestore != null &&
+      featuredReading != null &&
+      featuredReading.id == homeReturnRestore.workId
+  val suppressCascade =
+    returnTargetsFeatured ||
+      (featuredBookId != null && cascadeSuppressedForWorkId == featuredBookId)
+  LaunchedEffect(returnTargetsFeatured, featuredBookId) {
+    if (returnTargetsFeatured) cascadeSuppressedForWorkId = featuredBookId
+  }
+  // Bounds only after the restore is reported applied (the controller
+  // enforces the same gate); a Fit/clipped artwork outside the 2:3 Crop
+  // contract reports unavailable instead of bounds that would land
+  // re-cropped or squashed.
+  val reportReturnBounds: (SharedCoverGridRestore, Long?, Rect) -> Unit =
+    { restore, editionId, bounds ->
+      if (sharedCoverAspectCompatible(bounds.width, bounds.height)) {
+        onSharedCoverReturnCardBounds?.invoke(restore.workId, editionId, bounds)
+      } else {
+        onSharedCoverReturnUnavailable?.invoke(restore.generation)
+      }
+    }
+  LaunchedEffect(
+    homeReturnRestore?.generation,
+    uiState.isLoading,
+    featuredReading?.id,
+    featuredReading?.primaryEdition?.id,
+  ) {
+    val restore = homeReturnRestore ?: return@LaunchedEffect
+    if (handledReturnGeneration == restore.generation) return@LaunchedEffect
+    // Still loading is not proof the highlight is gone; wait for data.
+    if (uiState.isLoading) return@LaunchedEffect
+    val featured = featuredReading
+    if (
+      featured == null ||
+        featured.id != restore.workId ||
+        (restore.editionId != null && featured.primaryEdition?.id != restore.editionId)
+    ) {
+      // Featured changed/absent (e.g. finished in the detail) or its
+      // primary edition was switched: clean fallback, never fly to a
+      // different book or presentation.
+      handledReturnGeneration = restore.generation
+      onSharedCoverReturnUnavailable?.invoke(restore.generation)
+      return@LaunchedEffect
+    }
+    handledReturnGeneration = restore.generation
+    appliedReturnGeneration = restore.generation
+    onSharedCoverReturnRestored?.invoke(restore.generation)
+    // Layout may have positioned the artwork before this effect ran;
+    // flush the buffered real bounds now that the restore is applied.
+    latestFeaturedArtworkBounds?.let { bounds ->
+      reportReturnBounds(restore, featured.primaryEdition?.id, bounds)
+    }
+  }
 
   if (uiState.isLoading) {
     Box(modifier = modifier.fillMaxSize())
@@ -121,27 +207,26 @@ fun HomeScreen(
   }
 
   val reduceMotion = DipeTheme.motion.reduceMotion
-  val featuredBookId = featuredReading?.id
   val hasAnyReadingBooks = featuredReading != null
   val coverCascadeProgress =
     remember(featuredBookId, hasAnyReadingBooks, reduceMotion) {
-      Animatable(if (reduceMotion || !hasAnyReadingBooks) 1f else 0f)
+      Animatable(if (reduceMotion || !hasAnyReadingBooks || suppressCascade) 1f else 0f)
     }
   val titleMetaProgress =
     remember(featuredBookId, reduceMotion) {
-      Animatable(if (reduceMotion || featuredBookId == null) 1f else 0f)
+      Animatable(if (reduceMotion || featuredBookId == null || suppressCascade) 1f else 0f)
     }
   val progressStageProgress =
     remember(featuredBookId, reduceMotion) {
-      Animatable(if (reduceMotion || featuredBookId == null) 1f else 0f)
+      Animatable(if (reduceMotion || featuredBookId == null || suppressCascade) 1f else 0f)
     }
   val homeShadowProgress =
     remember(featuredBookId, hasAnyReadingBooks, reduceMotion) {
-      Animatable(if (reduceMotion || !hasAnyReadingBooks) 1f else 0f)
+      Animatable(if (reduceMotion || !hasAnyReadingBooks || suppressCascade) 1f else 0f)
     }
 
-  LaunchedEffect(featuredBookId, hasAnyReadingBooks, reduceMotion) {
-    if (reduceMotion || !hasAnyReadingBooks) {
+  LaunchedEffect(featuredBookId, hasAnyReadingBooks, reduceMotion, suppressCascade) {
+    if (reduceMotion || !hasAnyReadingBooks || suppressCascade) {
       coverCascadeProgress.snapTo(1f)
       titleMetaProgress.snapTo(1f)
       progressStageProgress.snapTo(1f)
@@ -286,6 +371,24 @@ fun HomeScreen(
               onOpenFeaturedBook = onOpenFeaturedBook,
               artworkHidden = sharedCoverHiddenWorkId == featuredReading.id,
               coverSettledProvider = coverSettledProvider,
+              // Marco 4C: real artwork bounds for the return landing,
+              // buffered until the restore is applied, then reported
+              // (and refined on every reposition, e.g. rotation).
+              onArtworkBoundsChanged =
+                if (returnTargetsFeatured) {
+                  { workId, editionId, bounds ->
+                    latestFeaturedArtworkBounds = bounds
+                    val restore = homeReturnRestore!!
+                    if (
+                      appliedReturnGeneration == restore.generation &&
+                        workId == restore.workId
+                    ) {
+                      reportReturnBounds(restore, editionId, bounds)
+                    }
+                  }
+                } else {
+                  null
+                },
               onUpdateProgress = {
                 progressSheetFocusTotal = false
                 progressSheetBook = featuredReading
@@ -351,6 +454,8 @@ private fun FeaturedReadingShowcase(
   onOpenFeaturedBook: ((CatalogBook, Rect) -> Unit)? = null,
   artworkHidden: Boolean = false,
   coverSettledProvider: () -> Boolean = { true },
+  /** Marco 4C: real artwork bounds (work, edition, bounds) for the return. */
+  onArtworkBoundsChanged: ((Long, Long?, Rect) -> Unit)? = null,
   onUpdateProgress: () -> Unit,
   onDefineTotal: () -> Unit,
 ) {
@@ -466,7 +571,11 @@ private fun FeaturedReadingShowcase(
           modifier =
             Modifier.heightIn(max = maxCoverHeight)
               .widthIn(max = 260.dp)
-              .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+              .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                artworkBoundsInWindow = bounds
+                onArtworkBoundsChanged?.invoke(book.id, book.primaryEdition?.id, bounds)
+              }
               .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
         )
       }
@@ -542,7 +651,11 @@ private fun FeaturedReadingShowcase(
             materialTotalPages = materialTotalPages,
             modifier =
               Modifier.width(featuredWidth)
-                .onGloballyPositioned { artworkBoundsInWindow = it.boundsInWindow() }
+                .onGloballyPositioned {
+                  val bounds = it.boundsInWindow()
+                  artworkBoundsInWindow = bounds
+                  onArtworkBoundsChanged?.invoke(book.id, book.primaryEdition?.id, bounds)
+                }
                 .graphicsLayer { alpha = if (artworkHidden) 0f else 1f },
           )
         }

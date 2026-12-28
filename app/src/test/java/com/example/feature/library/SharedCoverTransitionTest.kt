@@ -379,21 +379,23 @@ class SharedCoverTransitionTest {
   // Marco 4A: Home origin -------------------------------------------------
 
   @Test
-  fun homeOriginIsTypedAndNeverArmsGridReturn() {
+  fun homeOriginIsTypedAndArmsCinematicReturnToHighlight() {
+    // Marco 4C: a Home entry retains the featured identity (dummy scroll
+    // indices) and arms the cinematic return to the highlight.
     val controller = SharedCoverTransitionController()
     assertTrue(controller.start(book(), origin, origin = SharedCoverOrigin.HOME))
     assertEquals(SharedCoverOrigin.HOME, controller.request?.origin)
     assertEquals(SharedCoverOrigin.HOME, controller.entryOrigin)
-    // No grid card was captured, so no Marco 3 return can ever arm.
-    assertNull(controller.returnOrigin)
-    assertFalse(controller.canReturn(7L))
-    assertEquals(
-      SharedCoverBackAction.POP,
-      sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
-    )
+    assertEquals(SharedCoverOrigin.HOME, controller.returnOrigin?.origin)
+    assertEquals(7L, controller.returnOrigin?.workId)
+    assertEquals(11L, controller.returnOrigin?.editionId)
+    assertEquals(0, controller.returnOrigin?.itemIndex)
+    assertEquals(0, controller.returnOrigin?.firstVisibleItemIndex)
+    assertEquals(0, controller.returnOrigin?.firstVisibleItemScrollOffset)
 
-    // Entry lands and clears; the typed origin survives for the back
-    // decision, and back still pops normally to Home.
+    // Entry lands and clears; typed origin + retained identity survive
+    // for the back decision. Without a settled hero snapshot the return
+    // still refuses (normal pop), exactly like Grid/Gallery.
     controller.markNavigated()
     assertEquals(7L, controller.hiddenOriginWorkId)
     controller.onDestinationBounds(7L, 11L, destination, 200.dp, 360.dp)
@@ -401,12 +403,71 @@ class SharedCoverTransitionTest {
     controller.fallback()
     controller.clear()
     assertEquals(SharedCoverOrigin.HOME, controller.entryOrigin)
+    assertEquals(7L, controller.returnOrigin?.workId)
     assertFalse(controller.canReturn(7L))
-    assertFalse(controller.beginReturn(7L))
 
     // Leaving the detail drops the typed origin with the return context.
     controller.clearReturnContext()
     assertNull(controller.entryOrigin)
+    assertNull(controller.returnOrigin)
+  }
+
+  @Test
+  fun homeReturnRequiresMatchingIdentityAndPropagatesOrigin() {
+    val controller = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.HOME)
+    assertEquals(SharedCoverOrigin.HOME, controller.entryOrigin)
+    assertTrue(controller.canReturn(7L))
+    assertTrue(controller.canReturn(7L, currentCardEditionId = 11L))
+    // Primary edition switched in the detail: refuse before preparing.
+    assertFalse(controller.canReturn(7L, currentCardEditionId = 999L))
+    assertFalse(controller.beginReturn(7L, currentCardEditionId = 999L))
+    assertEquals(
+      SharedCoverBackAction.BEGIN_RETURN,
+      sharedCoverBackAction(isReturnActive = false, canReturn = controller.canReturn(7L)),
+    )
+
+    assertTrue(controller.beginReturn(7L, currentCardEditionId = 11L))
+    // The return request carries HOME, never a fixed library mode.
+    assertEquals(SharedCoverOrigin.HOME, controller.request?.origin)
+    assertEquals(11L, controller.request?.editionId)
+    controller.markReturnNavigated()
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    assertTrue(controller.heroHiddenFor(7L))
+    assertEquals(7L, controller.hiddenOriginWorkId)
+    // Restore instruction tells Home which identity/edition to validate.
+    val restore = controller.returnGridRestore
+    assertEquals(SharedCoverOrigin.HOME, restore?.origin)
+    assertEquals(7L, restore?.workId)
+    assertEquals(11L, restore?.editionId)
+
+    // Bounds before the restore is applied are rejected, and bounds
+    // carrying a stale generation are inert even after it.
+    controller.onReturnCardBounds(7L, 11L, card, generation = restore?.generation)
+    assertFalse(controller.request?.cardBoundsMeasured ?: true)
+    controller.onReturnGridRestored(restore?.generation ?: -1L)
+    controller.onReturnCardBounds(7L, 11L, card, generation = (restore?.generation ?: 0L) + 99L)
+    assertFalse(controller.request?.cardBoundsMeasured ?: true)
+    // Re-measured highlight bounds become the landing destination.
+    controller.onReturnCardBounds(7L, 11L, card, generation = restore?.generation)
+    assertTrue(controller.request?.cardBoundsMeasured ?: false)
+    assertEquals(card, controller.request?.originBoundsInWindow)
+  }
+
+  @Test
+  fun homeReturnUnavailableFallsBackWithoutInventedDestination() {
+    val controller = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.HOME)
+    assertTrue(controller.beginReturn(7L))
+    controller.markReturnNavigated()
+    val generation = controller.request?.generation ?: -1L
+    // Stale generation inert; current generation (featured changed,
+    // absent, edition switched or Fit outside 2:3) falls back cleanly.
+    controller.onReturnRestoreUnavailable(generation + 99L)
+    assertEquals(SharedCoverPhase.RETURN_WAITING_GRID, controller.phase)
+    controller.onReturnRestoreUnavailable(generation)
+    assertEquals(SharedCoverPhase.FALLBACK, controller.phase)
+    assertFalse(controller.isActive)
+    assertNull(controller.hiddenOriginWorkId)
+    assertFalse(controller.heroHiddenFor(7L))
   }
 
   @Test

@@ -130,10 +130,10 @@ internal enum class SharedCoverDirection {
 }
 
 /**
- * Marco 4A/4B: explicit typed entry origin. The request carries it; back
- * consults it instead of inferring from the previous route or the book.
- * GRID and GALLERY keep the Marco 3 cinematic return to their own mode;
- * HOME pops normally.
+ * Marco 4A/4B/4C: explicit typed entry origin. The request carries it;
+ * back consults it instead of inferring from the previous route or the
+ * book. GRID and GALLERY return cinematographically to their own mode;
+ * HOME returns cinematographically to the featured highlight (Marco 4C).
  */
 internal enum class SharedCoverOrigin {
   GRID,
@@ -156,10 +156,11 @@ internal fun sharedCoverAspectCompatible(width: Float, height: Float): Boolean {
 }
 
 /**
- * Exact library origin retained transiently while its detail is open.
- * [origin] says which mode the scroll snapshot belongs to (Marco 4B:
- * GRID or GALLERY), so the return restores that mode's state and never
- * lands in the other one.
+ * Exact origin retained transiently while its detail is open. [origin]
+ * says which surface the snapshot belongs to (Marco 4B: GRID or GALLERY
+ * scroll; Marco 4C: the HOME featured highlight, whose scroll indices
+ * are dummy zeros because Home re-measures the highlight where it is),
+ * so the return restores that surface's state and never lands elsewhere.
  */
 internal data class SharedCoverGridOrigin(
   val workId: Long,
@@ -171,10 +172,16 @@ internal data class SharedCoverGridOrigin(
   val origin: SharedCoverOrigin = SharedCoverOrigin.GRID,
 )
 
-/** Scroll instruction the library applies before re-measuring the card. */
+/**
+ * Restore instruction the origin surface applies before re-measuring the
+ * exact artwork: scroll for GRID/GALLERY, identity validation for HOME
+ * (Marco 4C: [editionId] is the retained primary edition the featured
+ * highlight must still represent, or the return falls back cleanly).
+ */
 internal data class SharedCoverGridRestore(
   val generation: Long,
   val workId: Long,
+  val editionId: Long? = null,
   val itemIndex: Int,
   val firstVisibleItemIndex: Int,
   val firstVisibleItemScrollOffset: Int,
@@ -425,12 +432,13 @@ internal class SharedCoverTransitionController {
     get() = sharedCoverDisplayedTravelFactor(phase, progress.value)
 
   /**
-   * Restore instruction for the library while a return is in flight, and
-   * while an entry cancel is landing back on a Grid/Gallery card: popping
-   * the detail recomposes the library at scroll 0, so the exact card must
-   * be restored and re-measured before the cover can land on it. The
-   * ENTRY_CANCEL_DONE window keeps the instruction alive long enough for
-   * the synchronous (still-flat) cancel to restore scroll too.
+   * Restore instruction for the origin surface while a return is in
+   * flight, and while an entry cancel is landing back on a Grid/Gallery
+   * card or the Home highlight: popping the detail recomposes the origin
+   * at scroll 0, so the exact artwork must be restored/validated and
+   * re-measured before the cover can land on it. The ENTRY_CANCEL_DONE
+   * window keeps the instruction alive long enough for the synchronous
+   * (still-flat) cancel to restore/validate too.
    */
   val returnGridRestore: SharedCoverGridRestore?
     get() {
@@ -444,6 +452,7 @@ internal class SharedCoverTransitionController {
       return SharedCoverGridRestore(
         generation = current.generation,
         workId = origin.workId,
+        editionId = origin.editionId,
         itemIndex = origin.itemIndex,
         firstVisibleItemIndex = origin.firstVisibleItemIndex,
         firstVisibleItemScrollOffset = origin.firstVisibleItemScrollOffset,
@@ -510,23 +519,20 @@ internal class SharedCoverTransitionController {
     // return. Transient only: cleared when the return lands/falls back or
     // the user leaves the detail by another path.
     entryOrigin = origin
-    // Only a library entry (Grid or Gallery) retains a card to return
-    // to, tagged with its mode. A Home entry must never arm the Marco 3
-    // return, even for the same work.
+    // Every typed origin retains its exact artwork identity to return
+    // to, tagged with its surface. Marco 4C: a Home entry retains the
+    // featured identity too (scroll indices stay dummy zeros; Home has
+    // no scroll to restore and re-measures the highlight where it is).
     returnOrigin =
-      if (origin == SharedCoverOrigin.GRID || origin == SharedCoverOrigin.GALLERY) {
-        SharedCoverGridOrigin(
-          workId = book.work.id,
-          editionId = book.primaryEdition?.id,
-          params = params,
-          itemIndex = itemIndex.coerceAtLeast(0),
-          firstVisibleItemIndex = firstVisibleItemIndex.coerceAtLeast(0),
-          firstVisibleItemScrollOffset = firstVisibleItemScrollOffset.coerceAtLeast(0),
-          origin = origin,
-        )
-      } else {
-        null
-      }
+      SharedCoverGridOrigin(
+        workId = book.work.id,
+        editionId = book.primaryEdition?.id,
+        params = params,
+        itemIndex = itemIndex.coerceAtLeast(0),
+        firstVisibleItemIndex = firstVisibleItemIndex.coerceAtLeast(0),
+        firstVisibleItemScrollOffset = firstVisibleItemScrollOffset.coerceAtLeast(0),
+        origin = origin,
+      )
     heroSnapshot = null
     heroSnapshotExact = null
     returnRestoreAppliedGeneration = null
@@ -738,19 +744,17 @@ internal class SharedCoverTransitionController {
 
   /**
    * Whether a cinematic return can start for exactly this detail.
-   * [currentCardEditionId] is the edition the grid card represents now
+   * [currentCardEditionId] is the edition the origin artwork represents now
    * (primary/active in the detail aggregate); when known and different
    * from the captured origin, refuse before preparing instead of landing
    * by fallback after the pop.
    */
   fun canReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
     if (isActive) return false
-    // Marco 4A/4B: only a library entry (Grid or Gallery) returns
-    // cinematographically, each to its own mode; a Home entry pops
-    // normally, by explicit typed origin, never by heuristic.
-    if (entryOrigin != SharedCoverOrigin.GRID && entryOrigin != SharedCoverOrigin.GALLERY) {
-      return false
-    }
+    // Marco 4A/4B/4C: Grid, Gallery and Home entries all return
+    // cinematographically, each to its own surface, by explicit typed
+    // origin, never by heuristic. No typed origin, no return.
+    if (entryOrigin == null) return false
     val origin = returnOrigin ?: return false
     if (origin.workId != workId) return false
     // Subscribe composition to readiness/identity changes; exact bounds
@@ -802,8 +806,8 @@ internal class SharedCoverTransitionController {
         // restore; never displayed (travel stays at the hero while waiting).
         originBoundsInWindow = hero.boundsInWindow,
         direction = SharedCoverDirection.RETURN,
-        // The return request carries the retained mode (GRID/GALLERY),
-        // never a fixed one, so restore targets the origin mode.
+        // The return request carries the retained origin (GRID/GALLERY/
+        // HOME), never a fixed one, so restore targets that surface.
         origin = origin.origin,
         capturedPose = heroPoseProvider?.invoke(),
         cardBoundsMeasured = false,
@@ -842,15 +846,22 @@ internal class SharedCoverTransitionController {
   }
 
   /**
-   * The exact card cannot be recovered (not in Grid mode, filtered out or
-   * removed): fall back now instead of holding the formed overlay until
-   * the destination timeout. Never animate to an invented position.
+   * The exact origin artwork cannot be recovered (not in the origin
+   * mode, filtered out, removed, featured changed or outside the 2:3
+   * contract): fall back now instead of holding the formed overlay
+   * until the destination timeout. Never animate to an invented or
+   * re-cropped position.
    */
   fun onReturnRestoreUnavailable(generation: Long) {
     val current = request ?: return
     if (current.generation != generation) return
     if (phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+      phase == SharedCoverPhase.RETURN_ANIMATING ||
       phase == SharedCoverPhase.ENTRY_CANCELLING) {
+      // Marco 4C: also mid-flight (e.g. the Home Fit artwork leaves the
+      // 2:3 contract when its photo finishes loading after the flight
+      // started toward the placeholder bounds): overlay goes away and
+      // the highlight reveals, never lands re-cropped.
       fallback(generation)
     } else if (phase == SharedCoverPhase.ENTRY_CANCEL_DONE) {
       // Card cannot be recovered; stop holding it hidden.

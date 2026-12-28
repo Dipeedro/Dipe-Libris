@@ -493,10 +493,11 @@ class SharedCoverMarco5Test {
   }
 
   @Test
-  fun backDuringHomeFlightReturnsToHighlightWithoutArmingReturn() {
+  fun backDuringHomeFlightReturnsToHighlightAndReportsRestore() {
     val controller = SharedCoverTransitionController()
     assertTrue(controller.start(book(), origin, origin = SharedCoverOrigin.HOME))
-    assertNull(controller.returnOrigin)
+    // Marco 4C: the featured identity is retained for the return.
+    assertEquals(SharedCoverOrigin.HOME, controller.returnOrigin?.origin)
     setEffects(controller)
     controller.markNavigated()
     controller.onDestinationBounds(7L, 11L, destination, 200.dp, 360.dp)
@@ -507,9 +508,17 @@ class SharedCoverMarco5Test {
       SharedCoverEntryCancelAction.POP_AND_RETURN,
       controller.beginEntryCancel(),
     )
-    // No library restore is invented for Home; it lands on the highlight.
-    assertNull(controller.returnGridRestore)
+    // Marco 4C: Home validates the highlight and re-measures its bounds
+    // through the same restore contract; no scroll is invented.
+    val restore = controller.returnGridRestore
+    assertEquals(SharedCoverOrigin.HOME, restore?.origin)
+    assertEquals(7L, restore?.workId)
+    assertEquals(11L, restore?.editionId)
     assertEquals(7L, controller.hiddenOriginWorkId)
+    val generation = controller.requestGeneration
+    controller.onReturnGridRestored(generation)
+    controller.onReturnCardBounds(7L, 11L, card, generation = generation)
+    assertEquals(card, controller.request?.originBoundsInWindow)
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
     composeTestRule.mainClock.advanceTimeBy(900)
