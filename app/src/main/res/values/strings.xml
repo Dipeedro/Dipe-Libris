@@ -575,4 +575,17 @@
     <string name="cd_illustration_empty_library">Editorial illustration of an open book and library shelf</string>
     <string name="cd_illustration_catalogue_book">Editorial illustration of a cataloged book volume</string>
     <string name="cd_illustration_book_search">Editorial illustration of searching among book volumes</string>
+
+    <!-- Version history (public) -->
+    <string name="version_history_title">Version history</string>
+    <string name="version_history_current">Version %1$s</string>
+    <string name="version_history_intro">How Libris grew, version by version.</string>
+    <string name="version_history_loading">Loading history…</string>
+    <string name="version_history_error">History could not be loaded.</string>
+    <string name="version_item_new">New</string>
+    <string name="version_item_improvement">Improvements</string>
+    <string name="version_item_fix">Fixes</string>
+    <string name="version_item_removal">Removals</string>
+    <string name="settings_about_history">Version history</string>
+    <string name="settings_about_history_desc">What changed in each version.</string>
 </resources>

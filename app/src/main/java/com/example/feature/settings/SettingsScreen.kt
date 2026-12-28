@@ -78,6 +78,7 @@ fun SettingsScreen(
   onToggleSoundEffects: (Boolean) -> Unit = {},
   onToggleHapticFeedback: (Boolean) -> Unit = {},
   onOpen3dLab: (() -> Unit)? = null,
+  onOpenVersionHistory: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val sensory = rememberSensoryDispatcher()
@@ -391,6 +392,40 @@ fun SettingsScreen(
                 style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+              if (onOpenVersionHistory != null) {
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .defaultMinSize(minHeight = 52.dp)
+                      .clickable { onOpenVersionHistory() }
+                      .padding(vertical = DipeSpacing.xs)
+                      .testTag("settings_open_version_history"),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(
+                    modifier = Modifier.weight(1f).padding(end = DipeSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+                  ) {
+                    Text(
+                      text = stringResource(R.string.settings_about_history),
+                      style =
+                        DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = stringResource(R.string.settings_about_history_desc),
+                      style = DipeTheme.typography.uiBodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
             }
           }
         }

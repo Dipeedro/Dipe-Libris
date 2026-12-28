@@ -19,6 +19,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Full history: the embedded historical package is regenerated
+          # from the exact commit being built (official builds only).
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -81,10 +85,37 @@ jobs:
           echo "CI_VERSION_CODE=$CI_VERSION_CODE" >> "$GITHUB_ENV"
           echo "Using monotonic CI versionCode: $CI_VERSION_CODE (run_number=${{ github.run_number }})"
 
+      - name: Regenerate embedded history package for this commit
+        run: |
+          set -euo pipefail
+          BUILD_TIME_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "BUILD_TIME_UTC=$BUILD_TIME_UTC" >> "$GITHUB_ENV"
+          # Curated origin data (11 versions / 113 items / 145 analyzed
+          # commits) is preserved; newer commits enter uncatalogued.
+          # No local-build records are ever fabricated here.
+          python3 tools/history/generate.py --ref HEAD --generated-at "$BUILD_TIME_UTC"
+          python3 - <<'PYEOF'
+          import json, os
+          meta = json.load(open("app/src/main/assets/history/meta.json"))
+          assert meta["commit_fonte"] == os.environ["GITHUB_SHA"], meta
+          assert meta["total_versoes_publicas"] == 11 and meta["total_itens_publicos"] == 113
+          assert meta["total_commits_curados"] == 145 and meta["total_commits"] >= 145
+          print("History package source:", meta["commit_fonte"], meta["total_commits"], "commits")
+          PYEOF
+
       - name: Build Debug APK
         env:
           GOOGLE_BOOKS_API_KEY: ${{ secrets.GOOGLE_BOOKS_API_KEY }}
           DIPE_VERSION_CODE: ${{ env.CI_VERSION_CODE }}
+          DIPE_GIT_SHA: ${{ github.sha }}
+          DIPE_GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+          DIPE_CI_RUN_NUMBER: ${{ github.run_number }}
+          DIPE_CI_RUN_ATTEMPT: ${{ github.run_attempt }}
+          DIPE_CI_EVENT: ${{ github.event_name }}
+          DIPE_BUILD_ORIGIN: ${{ format('ci-{0}', github.event_name) }}
+          DIPE_BUILD_TIME_UTC: ${{ env.BUILD_TIME_UTC }}
+          DIPE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DIPE_GIT_DIRTY: 'false'
         run: |
           set -euo pipefail
           if [ -n "$GOOGLE_BOOKS_API_KEY" ]; then
@@ -153,6 +184,33 @@ jobs:
               exit 1
               ;;
           esac
+
+          # Build identity embedded in BuildConfig must match this run,
+          # so re-runs of the same commit stay distinguishable by
+          # run_attempt + timestamp.
+          GENERATED_BUILD_CONFIG="$(find app/build/generated -name BuildConfig.java -path '*debug*' | head -n 1)"
+          if [ -z "$GENERATED_BUILD_CONFIG" ]; then
+            echo "ERROR: generated BuildConfig.java not found" >&2
+            exit 1
+          fi
+          for EXPECTED_FIELD in \
+            "GIT_SHA = \"${{ github.sha }}\"" \
+            "CI_RUN_NUMBER = \"${{ github.run_number }}\"" \
+            "CI_RUN_ATTEMPT = \"${{ github.run_attempt }}\"" \
+            "BUILD_TIME_UTC = \"$BUILD_TIME_UTC\""; do
+            if ! grep -qF "$EXPECTED_FIELD" "$GENERATED_BUILD_CONFIG"; then
+              echo "ERROR: BuildConfig missing expected identity: $EXPECTED_FIELD" >&2
+              exit 1
+            fi
+          done
+          python3 - <<'PYEOF'
+          import json, os, zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(apk) as z:
+              meta = json.loads(z.read("assets/history/meta.json"))
+          assert meta["commit_fonte"] == os.environ["GITHUB_SHA"], meta
+          print("APK history package verified:", meta["total_commits"], "commits")
+          PYEOF
 
           FINAL_APK_PATH="app/build/outputs/apk/debug/Dipe Libris v${ACTUAL_VERSION_NAME}.apk"
           mv "$APK_PATH" "$FINAL_APK_PATH"

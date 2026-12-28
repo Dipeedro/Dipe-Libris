@@ -1,0 +1,32 @@
+{
+ "registros": [
+  {
+   "id": "push-146-indisponivel",
+   "rotulo": "146º push",
+   "estado": "indisponivel",
+   "descricao": "Sem commit correspondente na main e sem fonte primária de eventos acessível. Hipótese registrada: o número 146 pode ser o run_number do último build do Actions, não um push. Nunca exibido como fato.",
+   "fonte": "Prestação de contas do histórico reconstruído (28/12/2026)"
+  },
+  {
+   "id": "runs-134-138",
+   "rotulo": "Runs #134–#138 do Actions",
+   "estado": "observado_sem_mapeamento",
+   "descricao": "Runs já estavam em #134–#138 em 24/12/2026. O mapeamento exato run → commit não é recuperável do repositório e não é inventado aqui.",
+   "fonte": "Relatório do histórico git (28/12/2026)"
+  },
+  {
+   "id": "regra-versioncode",
+   "rotulo": "Regra do versionCode de CI",
+   "estado": "reconstruido",
+   "descricao": "A partir do commit #68, builds de CI usam versionCode = 1000 + run_number; o run_number exato por commit antigo não é recuperável. Antes disso, versionCode 1/3 indistinguível entre builds.",
+   "fonte": "Workflow build-apk.yml e histórico de versões técnicas"
+  },
+  {
+   "id": "identidade-futura",
+   "rotulo": "Builds a partir do Dev Mode",
+   "estado": "confirmado_por_construcao",
+   "descricao": "Cada build oficial passa a embutir versão pública, versionCode, run_number, run_attempt, hash completo, branch, timestamp UTC e origem. Reexecuções do mesmo commit diferem por attempt e timestamp.",
+   "fonte": "BuildConfig injetado pelo CI"
+  }
+ ]
+}

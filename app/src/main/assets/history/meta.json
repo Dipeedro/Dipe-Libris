@@ -1,0 +1,18 @@
+{
+ "schema": 1,
+ "gerado_em": "2026-12-26T02:56:15-03:00",
+ "commit_fonte": "899099b48089a936ffda4a70326048e92a407ba0",
+ "total_commits": 145,
+ "total_commits_curados": 145,
+ "total_versoes_publicas": 11,
+ "total_itens_publicos": 113,
+ "pushes": {
+  "reconstruidos_alta": 138,
+  "reconstruidos_media": 7,
+  "nao_reconstruidos": 0,
+  "confirmados_por_eventos": 0,
+  "indisponiveis": 1
+ },
+ "origem_curadoria": "Análise e changelog retrospectivo aprovados em 28/12/2026 (145 commits até 899099b). Dados de origem preservados; commits posteriores entram sem análise curada.",
+ "commit_fonte_curadoria": "899099b48089a936ffda4a70326048e92a407ba0"
+}

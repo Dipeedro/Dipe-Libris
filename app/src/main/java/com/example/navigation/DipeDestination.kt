@@ -29,6 +29,16 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object IsbnScannerRoute
 
+@Serializable data object VersionInfoRoute
+
+@Serializable data object DevModeRoute
+
+@Serializable data object DevCommitListRoute
+
+@Serializable data class DevCommitDetailRoute(val seq: Int)
+
+@Serializable data object DevBuildsRoute
+
 @Serializable
 data class BookReviewRoute(
   val mode: String = "manual",

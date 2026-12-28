@@ -31,6 +31,59 @@ android {
     versionCode = resolvedVersionCode
     versionName = "1.2"
 
+    // Build identity (Dev Mode): injected by CI so every compilation is
+    // uniquely identifiable, including re-runs of the same commit
+    // (run_attempt + timestamp differ when sha/run_number do not).
+    // Local/AI Studio builds fall back to honest "unknown"/"local"
+    // defaults instead of inventing provenance. These fields exist in
+    // every build type, including release/production.
+    fun identityField(property: String, environment: String, fallback: String): String {
+      val raw =
+        providers.gradleProperty(property).orNull
+          ?: providers.environmentVariable(environment).orNull
+      val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+      require(value.none { it == '"' || it == '\\' || it == '\n' }) {
+        "Invalid build identity value for $property"
+      }
+      return "\"$value\""
+    }
+    buildConfigField("String", "GIT_SHA", identityField("gitSha", "DIPE_GIT_SHA", "unknown"))
+    buildConfigField(
+      "String",
+      "GIT_BRANCH",
+      identityField("gitBranch", "DIPE_GIT_BRANCH", "unknown"),
+    )
+    buildConfigField(
+      "String",
+      "CI_RUN_NUMBER",
+      identityField("ciRunNumber", "DIPE_CI_RUN_NUMBER", ""),
+    )
+    buildConfigField(
+      "String",
+      "CI_RUN_ATTEMPT",
+      identityField("ciRunAttempt", "DIPE_CI_RUN_ATTEMPT", ""),
+    )
+    buildConfigField("String", "CI_EVENT", identityField("ciEvent", "DIPE_CI_EVENT", "local"))
+    buildConfigField(
+      "String",
+      "BUILD_ORIGIN",
+      identityField("buildOrigin", "DIPE_BUILD_ORIGIN", "local"),
+    )
+    buildConfigField(
+      "String",
+      "BUILD_TIME_UTC",
+      identityField("buildTimeUtc", "DIPE_BUILD_TIME_UTC", ""),
+    )
+    buildConfigField(
+      "String",
+      "PR_HEAD_SHA",
+      identityField("prHeadSha", "DIPE_PR_HEAD_SHA", ""),
+    )
+    val gitDirty =
+      providers.gradleProperty("gitDirty").orNull
+        ?: providers.environmentVariable("DIPE_GIT_DIRTY").orNull
+    buildConfigField("boolean", "GIT_DIRTY", if (gitDirty?.trim() == "true") "true" else "false")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
