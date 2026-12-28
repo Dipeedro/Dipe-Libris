@@ -12,6 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 
@@ -193,6 +195,133 @@ class BookStage3dCameraState(
     pendingOpCount = 0
   }
 
+  /**
+   * Angular momentum after a flick (Marco 6D). Viscous exponential decay,
+   * integrated analytically over real elapsed time:
+   *
+   * ```
+   * v(t) = v0 * e^(-t/tau)
+   * delta in a frame = v * tau * (1 - e^(-dt/tau))
+   * ```
+   *
+   * Splitting the same interval at 60/90/120/144 Hz yields the same total
+   * displacement (up to float error), the initial velocity is exactly the
+   * gesture's angular velocity (no jump on release), and the total residual
+   * travel is `v0 * tau`, which is what the parameters below calibrate.
+   * Pitch settles faster and is capped lower: its range is only +/-26 deg
+   * and the gesture is horizontal-dominant, so the vertical component is
+   * secondary. Hitting the pitch clamp zeroes pitch velocity (no bounce, no
+   * stored energy). Plain primitive fields: no allocation, no new cache.
+   */
+  private var inertiaYawVelDegPerSec: Float = 0f
+  private var inertiaPitchVelDegPerSec: Float = 0f
+
+  val isInertiaActive: Boolean
+    get() = inertiaYawVelDegPerSec != 0f || inertiaPitchVelDegPerSec != 0f
+
+  /** Diagnostic/test view of the current angular velocity, deg/s. */
+  internal val inertiaVelocityDegPerSec: Offset
+    get() = Offset(inertiaYawVelDegPerSec, inertiaPitchVelDegPerSec)
+
+  /**
+   * Converts a linear finger velocity (px/s) to angular velocity (deg/s)
+   * with exactly the orbit-drag mapping, zoom damping included, so the
+   * book leaves the finger at the speed it had under it.
+   */
+  fun angularVelocityDegPerSec(
+    velocityPxPerSec: Offset,
+    density: Float,
+  ): Offset {
+    if (!velocityPxPerSec.x.isFinite() || !velocityPxPerSec.y.isFinite()) return Offset.Zero
+    val safeDensity = density.coerceAtLeast(1f)
+    val zoomDamping = 1f + (zoom - 1f).coerceAtLeast(0f) * 0.28f
+    return Offset(
+      x = -(velocityPxPerSec.x / safeDensity) * (ORBIT_YAW_DEG_PER_DP / zoomDamping),
+      y = (velocityPxPerSec.y / safeDensity) * (ORBIT_PITCH_DEG_PER_DP / zoomDamping),
+    )
+  }
+
+  /**
+   * Starts momentum from an angular velocity. Axes below their minimum do
+   * not start (residual travel would be a few degrees of autonomous drift);
+   * axes above their cap are clamped so an extreme flick cannot spin the
+   * book through a full turn on its own. Wakes the frame loop.
+   */
+  fun startInertia(
+    yawVelDegPerSec: Float,
+    pitchVelDegPerSec: Float,
+  ) {
+    inertiaYawVelDegPerSec =
+      if (yawVelDegPerSec.isFinite() && abs(yawVelDegPerSec) >= INERTIA_YAW_MIN_START_DEG_PER_SEC) {
+        yawVelDegPerSec.coerceIn(-INERTIA_YAW_MAX_DEG_PER_SEC, INERTIA_YAW_MAX_DEG_PER_SEC)
+      } else {
+        0f
+      }
+    inertiaPitchVelDegPerSec =
+      if (
+        pitchVelDegPerSec.isFinite() &&
+          abs(pitchVelDegPerSec) >= INERTIA_PITCH_MIN_START_DEG_PER_SEC
+      ) {
+        pitchVelDegPerSec.coerceIn(
+          -INERTIA_PITCH_MAX_DEG_PER_SEC,
+          INERTIA_PITCH_MAX_DEG_PER_SEC,
+        )
+      } else {
+        0f
+      }
+    if (isInertiaActive) frameWakeupChannel.trySend(Unit)
+  }
+
+  /** Immediate brake: velocity dies, pose is preserved exactly. */
+  fun stopInertia() {
+    inertiaYawVelDegPerSec = 0f
+    inertiaPitchVelDegPerSec = 0f
+  }
+
+  /**
+   * Advances momentum by [dtSeconds] of real elapsed time. Returns true
+   * while motion remains. A non-positive or non-finite dt is a no-op; a gap
+   * longer than [INERTIA_MAX_FRAME_GAP_SECONDS] (background return, long
+   * stall) cancels instead of integrating a jump: the book stays exactly
+   * where it was presented. Axes stop below their velocity threshold by
+   * zeroing velocity only, never by correcting the pose, so there is no
+   * snap at rest and no imperceptible residual consuming frames.
+   */
+  fun advanceInertia(dtSeconds: Float): Boolean {
+    if (!isInertiaActive) return false
+    if (!dtSeconds.isFinite() || dtSeconds <= 0f) return true
+    if (dtSeconds > INERTIA_MAX_FRAME_GAP_SECONDS) {
+      stopInertia()
+      return false
+    }
+    if (inertiaYawVelDegPerSec != 0f) {
+      val decay = exp(-dtSeconds / INERTIA_YAW_TAU_SECONDS)
+      val deltaDeg = inertiaYawVelDegPerSec * INERTIA_YAW_TAU_SECONDS * (1f - decay)
+      yawDeg = normalizeStageAngleDeg(yawDeg + deltaDeg)
+      inertiaYawVelDegPerSec *= decay
+      if (abs(inertiaYawVelDegPerSec) < INERTIA_YAW_STOP_DEG_PER_SEC) {
+        inertiaYawVelDegPerSec = 0f
+      }
+    }
+    if (inertiaPitchVelDegPerSec != 0f) {
+      val decay = exp(-dtSeconds / INERTIA_PITCH_TAU_SECONDS)
+      val deltaDeg = inertiaPitchVelDegPerSec * INERTIA_PITCH_TAU_SECONDS * (1f - decay)
+      val unclamped = pitchDeg + deltaDeg
+      pitchDeg =
+        unclamped.coerceIn(BookStage3dPose.MIN_PITCH_DEG, BookStage3dPose.MAX_PITCH_DEG)
+      inertiaPitchVelDegPerSec *= decay
+      if (
+        pitchDeg != unclamped ||
+          abs(inertiaPitchVelDegPerSec) < INERTIA_PITCH_STOP_DEG_PER_SEC
+      ) {
+        // Clamp hit: no bounce and no stored energy pushing against the
+        // limit. Threshold stop: same zero-velocity-only rule as yaw.
+        inertiaPitchVelDegPerSec = 0f
+      }
+    }
+    return isInertiaActive
+  }
+
   fun applyOrbitDrag(
     deltaPx: Offset,
     density: Float,
@@ -247,6 +376,7 @@ class BookStage3dCameraState(
   }
 
   fun snapReset() {
+    stopInertia()
     clearPendingCameraUpdates()
     yawDeg = DEFAULT_YAW_DEG
     pitchDeg = DEFAULT_PITCH_DEG
@@ -259,6 +389,7 @@ class BookStage3dCameraState(
     // Any not-yet-flushed touch delta belongs to the pre-reset pose; the screen
     // flushes before triggering reset, and clearing here keeps a stale delta
     // from landing on top of the reset animation.
+    stopInertia()
     clearPendingCameraUpdates()
     if (reduceMotion) {
       snapReset()
@@ -309,6 +440,19 @@ class BookStage3dCameraState(
     private const val OP_PINCH: Int = 1
     private const val PENDING_OP_STRIDE: Int = 7
     private const val INITIAL_PENDING_CAPACITY: Int = 16
+
+    // Marco 6D inertia parameters (audit-approved). Residual travel is
+    // v0 * tau: a strong flick at the yaw cap travels 540 * 0.24 = ~130 deg,
+    // showing spine and part of the back without completing a turn alone.
+    internal const val INERTIA_YAW_TAU_SECONDS: Float = 0.24f
+    internal const val INERTIA_YAW_MAX_DEG_PER_SEC: Float = 540f
+    internal const val INERTIA_YAW_MIN_START_DEG_PER_SEC: Float = 45f
+    internal const val INERTIA_YAW_STOP_DEG_PER_SEC: Float = 10f
+    internal const val INERTIA_PITCH_TAU_SECONDS: Float = 0.16f
+    internal const val INERTIA_PITCH_MAX_DEG_PER_SEC: Float = 75f
+    internal const val INERTIA_PITCH_MIN_START_DEG_PER_SEC: Float = 25f
+    internal const val INERTIA_PITCH_STOP_DEG_PER_SEC: Float = 8f
+    internal const val INERTIA_MAX_FRAME_GAP_SECONDS: Float = 0.25f
   }
 }
 

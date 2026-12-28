@@ -51,7 +51,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -215,7 +217,20 @@ internal fun BookDetailHeroSection(
       val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
       LaunchedEffect(stageCamera) {
         for (ignored in stageCamera.frameWakeups) {
-          withFrameNanos { stageCamera.flushPendingCameraUpdates() }
+          // Marco 6D: while momentum remains, keep waking per frame and
+          // integrate it by real elapsed time; when neither deltas nor
+          // inertia are active the loop suspends again, as before.
+          var lastFrameNanos: Long? = null
+          while (stageCamera.hasPendingCameraUpdates || stageCamera.isInertiaActive) {
+            withFrameNanos { frameNanos ->
+              stageCamera.flushPendingCameraUpdates()
+              val previous = lastFrameNanos
+              if (previous != null && stageCamera.isInertiaActive) {
+                stageCamera.advanceInertia((frameNanos - previous) / 1_000_000_000f)
+              }
+              lastFrameNanos = frameNanos
+            }
+          }
         }
       }
       val stageParams =
@@ -232,12 +247,19 @@ internal fun BookDetailHeroSection(
         remember(stageCamera) {
           {
             stageCamera.flushPendingCameraUpdates()
+            // Marco 6D: back during momentum freezes the exact presented
+            // pose; the hero must not keep turning behind the return
+            // overlay and reappear elsewhere on a fallback.
+            stageCamera.stopInertia()
             stageCamera.pose
           }
         }
       DisposableEffect(stageCamera) {
         latestOnStagePoseProviderChanged?.invoke(capturePoseProvider)
-        onDispose { latestOnStagePoseProviderChanged?.invoke(null) }
+        onDispose {
+          stageCamera.stopInertia()
+          latestOnStagePoseProviderChanged?.invoke(null)
+        }
       }
       // Latest stage bounds in a plain holder, not snapshot state: writing
       // state on every detail-scroll frame would recompose the hero.
@@ -332,6 +354,8 @@ internal fun BookDetailHeroSection(
       }
 
       fun requestEditionTransition(delta: Int) {
+        // Marco 6D: the outgoing edition must not keep turning under the fade.
+        stageCamera.stopInertia()
         val targetIndex =
           bookDetailEditionTransitionTarget(
             focusedIndex = focusedIndex,
@@ -384,7 +408,7 @@ internal fun BookDetailHeroSection(
               stageBoundsHolder.bounds = bounds
               reportStageBounds(bounds)
             }
-            .bookDetailStageRotationGesture(stageCamera)
+            .bookDetailStageRotationGesture(stageCamera, motion.reduceMotion)
             .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
         contentAlignment = Alignment.Center,
       ) {
@@ -771,14 +795,45 @@ internal fun bookDetailStageGestureLock(
   }
 }
 
+/**
+ * Marco 6D release gate for momentum. Only a normal release of a
+ * rotation-locked contact starts inertia: scroll, a second finger, a
+ * cancelled contact and reduce-motion never do, and a finger held still
+ * before release must not resurrect old velocity samples as phantom
+ * momentum.
+ */
+internal fun bookDetailStageInertiaReleaseAllowed(
+  lock: BookDetailStageGestureLock,
+  reduceMotion: Boolean,
+  cancelled: Boolean,
+  millisSinceLastSignificantMove: Long,
+): Boolean =
+  lock == BookDetailStageGestureLock.ROTATE &&
+    !reduceMotion &&
+    !cancelled &&
+    millisSinceLastSignificantMove <= INERTIA_PHANTOM_GUARD_MILLIS
+
+internal const val INERTIA_PHANTOM_GUARD_MILLIS: Long = 80L
+
 private fun Modifier.bookDetailStageRotationGesture(
-  camera: BookStage3dCameraState
+  camera: BookStage3dCameraState,
+  reduceMotion: Boolean,
 ): Modifier =
-  pointerInput(camera) {
+  pointerInput(camera, reduceMotion) {
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+      // Marco 6D: a new touch is a physical brake. Velocity dies before the
+      // direction lock is even decided (touching to scroll also brakes);
+      // the pose is preserved exactly, so there is no jump and no velocity
+      // accumulates between independent gestures.
+      camera.stopInertia()
       var lock = BookDetailStageGestureLock.UNDECIDED
       var previousPosition = down.position
+      val velocityTracker = VelocityTracker()
+      velocityTracker.addPosition(down.uptimeMillis, down.position)
+      var significantAnchor = down.position
+      var lastSignificantMoveUptimeMillis = down.uptimeMillis
+      val significantMoveThresholdPx = 4f * density
       camera.isInteracting = true
       try {
         while (true) {
@@ -786,10 +841,40 @@ private fun Modifier.bookDetailStageRotationGesture(
           val change = event.changes.firstOrNull { it.id == down.id } ?: break
           if (!change.pressed) {
             if (lock == BookDetailStageGestureLock.ROTATE) change.consume()
+            if (
+              bookDetailStageInertiaReleaseAllowed(
+                lock = lock,
+                reduceMotion = reduceMotion,
+                // This Compose version has no public isCanceled on the
+                // change; only a genuine Release event may start momentum,
+                // anything else ending the contact is treated as cancel.
+                cancelled = event.type != PointerEventType.Release,
+                millisSinceLastSignificantMove =
+                  change.uptimeMillis - lastSignificantMoveUptimeMillis,
+              )
+            ) {
+              velocityTracker.addPosition(change.uptimeMillis, change.position)
+              val velocity = velocityTracker.calculateVelocity()
+              val angular =
+                camera.angularVelocityDegPerSec(
+                  velocityPxPerSec = Offset(velocity.x, velocity.y),
+                  density = density,
+                )
+              camera.startInertia(
+                yawVelDegPerSec = angular.x,
+                pitchVelDegPerSec = angular.y,
+              )
+            }
             break
+          }
+          velocityTracker.addPosition(change.uptimeMillis, change.position)
+          if ((change.position - significantAnchor).getDistance() >= significantMoveThresholdPx) {
+            significantAnchor = change.position
+            lastSignificantMoveUptimeMillis = change.uptimeMillis
           }
           // A second finger is not zoom in this stage; abandon rotation and
           // leave the contact to the parent instead of inventing a gesture.
+          // It also never starts inertia: the lock leaves ROTATE here.
           if (event.changes.count { it.pressed } > 1) {
             lock = BookDetailStageGestureLock.SCROLL
             break
