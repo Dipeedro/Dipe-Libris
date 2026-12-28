@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination
@@ -118,6 +119,7 @@ import com.example.feature.library.IsbnScannerScreen
 import com.example.feature.library.LibraryScreen
 import com.example.feature.library.LibraryViewModel
 import com.example.feature.library.SharedCoverBackAction
+import com.example.feature.library.SharedCoverEntryCancelAction
 import com.example.feature.library.SharedCoverOrigin
 import com.example.feature.library.SharedCoverPhase
 import com.example.feature.library.sharedCoverBackAction
@@ -314,11 +316,35 @@ fun DipeNavigationShell(
         isReturnActive = sharedCover.isReturnActive,
         canReturn =
           !motion.reduceMotion && sharedCover.canReturn(workId, cardEditionId),
+        isEntryActive = sharedCover.isEntryActive,
+        isEntryCancelling = sharedCover.isEntryCancelling,
       )
     }
+  // Marco 5: back during the entry flight cancels it onto the origin
+  // (Grid/Gallery card or Home highlight) instead of snapping. The
+  // controller decides per phase; navigation pops exactly once, under
+  // the overlay, only when the flight had already navigated. Before the
+  // overlay is visible (PREPARING) the opening is simply prevented and
+  // the user stays on the origin. One owner: the overlay cover.
+  val onSharedCoverEntryCancelBack: () -> Unit = {
+    when (sharedCover.beginEntryCancel()) {
+      SharedCoverEntryCancelAction.PREVENT_OPENING,
+      SharedCoverEntryCancelAction.IGNORE,
+      SharedCoverEntryCancelAction.NONE -> Unit
+      SharedCoverEntryCancelAction.POP_AND_FINISH,
+      SharedCoverEntryCancelAction.POP_AND_RETURN -> {
+        if (!navController.popBackStack()) {
+          // Nothing to pop (route already changed): never strand the
+          // overlay over a screen it does not belong to.
+          sharedCover.fallback(sharedCover.request?.generation)
+        }
+      }
+    }
+  }
   val onBookDetailBack: (Long, Long?) -> Unit = { workId, cardEditionId ->
     when (sharedCoverBackActionFor(workId, cardEditionId)) {
       SharedCoverBackAction.IGNORE -> Unit
+      SharedCoverBackAction.CANCEL_ENTRY -> onSharedCoverEntryCancelBack()
       SharedCoverBackAction.BEGIN_RETURN ->
         if (!tryBeginSharedCoverReturn(workId, cardEditionId)) {
           navController.popBackStack()
@@ -330,7 +356,16 @@ fun DipeNavigationShell(
   // every shell recomposition.
   val onSharedCoverReturnCardBounds:
     (Long, Long?, androidx.compose.ui.geometry.Rect) -> Unit =
-    remember { { workId, editionId, bounds -> sharedCover.onReturnCardBounds(workId, editionId, bounds) } }
+    remember {
+      { workId, editionId, bounds ->
+        sharedCover.onReturnCardBounds(
+          workId,
+          editionId,
+          bounds,
+          generation = sharedCover.returnGridRestore?.generation,
+        )
+      }
+    }
   val onSharedCoverReturnRestored: (Long) -> Unit =
     remember { { generation -> sharedCover.onReturnGridRestored(generation) } }
   val onSharedCoverReturnUnavailable: (Long) -> Unit =
@@ -338,65 +373,111 @@ fun DipeNavigationShell(
   val onHeroStagePoseProviderChanged:
     (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit) =
     remember { { provider -> sharedCover.onHeroPoseProvider(provider) } }
+  // Marco 5 lifecycle: readiness is an async callback and must not
+  // navigate/pop while backgrounded. A ready signal that arrives below
+  // RESUMED is parked with its generation and revalidated on foreground
+  // (generation, phase and route) before it may navigate exactly once.
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var pendingOverlayReadyGeneration by remember { mutableStateOf<Long?>(null) }
+  var resumeTick by remember { mutableStateOf(0) }
   // Expected-destination guards: readiness/timeout callbacks must never
   // navigate/pop from wherever the user already went (double-pop to Home
-  // if back was pressed while the overlay was still preparing).
-  val onSharedCoverOverlayReady: () -> Unit =
+  // if back was pressed while the overlay was still preparing), and
+  // Marco 5 adds the generation guard: a late callback from an earlier
+  // request is inert even if phase and route happen to match again.
+  val executeOverlayReady: (Long) -> Unit =
     remember(navController) {
-      {
-        val workId = sharedCover.request?.workId
-        val destination = navController.currentDestination
-        when {
-          sharedCover.phase == SharedCoverPhase.PREPARING && workId != null -> {
-            // Expected origin route by typed origin: never navigate from
-            // wherever the user already went.
-            val onOriginRoute =
-              when (sharedCover.request?.origin) {
-                SharedCoverOrigin.HOME -> destination?.hasRoute(HomeRoute::class) == true
-                else -> destination?.hasRoute(LibraryRoute::class) == true
+      { generation ->
+        if (sharedCover.isCurrentGeneration(generation)) {
+          val workId = sharedCover.request?.workId
+          val destination = navController.currentDestination
+          when {
+            sharedCover.phase == SharedCoverPhase.PREPARING && workId != null -> {
+              // Expected origin route by typed origin: never navigate from
+              // wherever the user already went.
+              val onOriginRoute =
+                when (sharedCover.request?.origin) {
+                  SharedCoverOrigin.HOME -> destination?.hasRoute(HomeRoute::class) == true
+                  else -> destination?.hasRoute(LibraryRoute::class) == true
+                }
+              if (onOriginRoute) {
+                navController.navigate(BookDetailRoute(workId))
+                sharedCover.markNavigated(generation)
+              } else {
+                sharedCover.cancel(generation)
               }
-            if (onOriginRoute) {
-              navController.navigate(BookDetailRoute(workId))
-              sharedCover.markNavigated()
-            } else {
-              sharedCover.cancel()
             }
-          }
-          sharedCover.phase == SharedCoverPhase.RETURN_PREPARING -> {
-            if (destination?.hasRoute(BookDetailRoute::class) == true) {
-              navController.popBackStack()
-              sharedCover.markReturnNavigated()
-            } else {
-              sharedCover.cancel()
+            sharedCover.phase == SharedCoverPhase.RETURN_PREPARING -> {
+              if (destination?.hasRoute(BookDetailRoute::class) == true) {
+                navController.popBackStack()
+                sharedCover.markReturnNavigated(generation)
+              } else {
+                sharedCover.cancel(generation)
+              }
             }
           }
         }
       }
     }
+  val onSharedCoverOverlayReady: (Long) -> Unit =
+    remember(navController, lifecycleOwner) {
+      { generation ->
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+          executeOverlayReady(generation)
+        } else {
+          pendingOverlayReadyGeneration = generation
+        }
+      }
+    }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        // Foreground revalidation: parked readiness first (it may
+        // navigate/pop once, fully revalidated), then the route/phase
+        // reconciliation below re-runs via resumeTick.
+        pendingOverlayReadyGeneration?.let { generation ->
+          pendingOverlayReadyGeneration = null
+          executeOverlayReady(generation)
+        }
+        resumeTick += 1
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
   SharedCoverTransitionEffects(
     controller = sharedCover,
+    lifecycle = lifecycleOwner.lifecycle,
     onPrepareTimeout = { workId ->
       // Readiness never settled: clean fallback to normal navigation,
-      // only if the user is still on the typed origin route.
+      // only if the user is still on the typed origin route and this
+      // timeout still belongs to the current request (the effects layer
+      // already revalidated generation+phase before invoking).
       val onOriginRoute =
         when (sharedCover.request?.origin) {
           SharedCoverOrigin.HOME ->
             navController.currentDestination?.hasRoute(HomeRoute::class) == true
           else -> navController.currentDestination?.hasRoute(LibraryRoute::class) == true
         }
-      if (workId != null && onOriginRoute) {
+      if (workId != null &&
+        sharedCover.request?.workId == workId &&
+        sharedCover.phase == SharedCoverPhase.FALLBACK &&
+        onOriginRoute) {
         navController.navigate(BookDetailRoute(workId))
       }
     },
-    onReturnPrepareTimeout = {
+    onReturnPrepareTimeout = { workId ->
       // Return readiness never settled: the user asked to leave, pop,
-      // only if still on the detail.
-      if (navController.currentDestination?.hasRoute(BookDetailRoute::class) == true) {
+      // only if still on the detail of the same work.
+      if (workId != null &&
+        sharedCover.request?.workId == workId &&
+        sharedCover.phase == SharedCoverPhase.FALLBACK &&
+        navController.currentDestination?.hasRoute(BookDetailRoute::class) == true) {
         navController.popBackStack()
       }
     },
   )
-  LaunchedEffect(currentDestination, sharedCover.phase) {
+  LaunchedEffect(currentDestination, sharedCover.phase, resumeTick) {
     // Back / navigation away mid-transition: never strand the overlay.
     val onDetail = currentDestination?.hasRoute(BookDetailRoute::class) == true
     val onLibrary = currentDestination?.hasRoute(LibraryRoute::class) == true
@@ -415,13 +496,18 @@ fun DipeNavigationShell(
       currentDestination != null &&
         sharedCover.phase == SharedCoverPhase.RETURN_PREPARING && !onDetail ->
         sharedCover.cancel()
-      // Entry expects to land on the detail; return expects the library.
+      // Entry expects to land on the detail; return and entry-cancel
+      // expect the origin route (library or Home highlight).
       sharedCover.isActive &&
         sharedCover.phase != SharedCoverPhase.PREPARING &&
         sharedCover.phase != SharedCoverPhase.RETURN_PREPARING &&
+        sharedCover.phase != SharedCoverPhase.ENTRY_CANCELLING &&
         sharedCover.request?.direction ==
           com.example.feature.library.SharedCoverDirection.ENTRY &&
         !onDetail -> sharedCover.cancel()
+      sharedCover.phase == SharedCoverPhase.ENTRY_CANCELLING &&
+        currentDestination != null &&
+        !onEntryOriginRoute -> sharedCover.cancel()
       sharedCover.isReturnActive &&
         sharedCover.phase != SharedCoverPhase.RETURN_PREPARING &&
         !onLibrary -> sharedCover.cancel()
@@ -1053,6 +1139,16 @@ fun DipeNavigationShell(
       }
     }
 
+    // Marco 5: while the entry flight owns the screen, system back is
+    // consumed here (composed after the NavHost, so it wins over the
+    // detail handler during the flight; sheets cannot be open under the
+    // touch-consuming overlay). PREPARING prevents the opening, the
+    // flight reverses onto the origin, and a second press while
+    // cancelling is consumed. Once the detail has landed this handler
+    // disables and back is the normal origin-dependent return/pop.
+    BackHandler(enabled = sharedCover.isEntryActive || sharedCover.isEntryCancelling) {
+      onSharedCoverEntryCancelBack()
+    }
     SharedCoverTransitionOverlay(
       controller = sharedCover,
       widthClass = widthClass,

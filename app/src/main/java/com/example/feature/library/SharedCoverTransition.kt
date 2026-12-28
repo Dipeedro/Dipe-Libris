@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +23,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -31,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookStage3dPose
 import com.example.core.designsystem.components.CinematicBook3dStage
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.core.model.CatalogBook
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -72,6 +79,12 @@ internal const val SHARED_COVER_PREPARE_TIMEOUT_MS = 2_500L
 internal const val SHARED_COVER_DESTINATION_TIMEOUT_MS = 1_500L
 internal const val SHARED_COVER_ANIMATION_WATCHDOG_MS = SHARED_COVER_DURATION_MS + 1_000L
 internal const val SHARED_COVER_RETURN_WATCHDOG_MS = SHARED_COVER_RETURN_DURATION_MS + 1_000L
+/** Marco 5: cancelling the entry flight reverses in the return regime. */
+internal const val SHARED_COVER_ENTRY_CANCEL_DURATION_MS = SHARED_COVER_RETURN_DURATION_MS
+internal const val SHARED_COVER_ENTRY_CANCEL_WATCHDOG_MS =
+  SHARED_COVER_ENTRY_CANCEL_DURATION_MS + 1_000L
+/** Marco 5 Grid gate: cinema only when >=70% of the real cover is visible. */
+internal const val SHARED_COVER_GRID_MIN_VISIBLE_FRACTION = 0.70f
 
 internal enum class SharedCoverPhase {
   IDLE,
@@ -91,6 +104,14 @@ internal enum class SharedCoverPhase {
   RETURN_ANIMATING,
   /** Return handoff done: overlay gone, grid card revealed same frame. */
   RETURN_DONE,
+  /**
+   * Marco 5: back during the entry flight. Navigation already popped to
+   * the origin under the overlay; the single clock reverses to 0 in the
+   * 800ms return regime, un-forming onto the origin card/highlight.
+   */
+  ENTRY_CANCELLING,
+  /** Entry-cancel handoff done: overlay gone, origin cover revealed. */
+  ENTRY_CANCEL_DONE,
 }
 
 internal enum class SharedCoverDirection {
@@ -160,6 +181,66 @@ internal data class SharedCoverGridRestore(
  * the 2:3 aspect check rejects those clipped bounds, which could never
  * seed a faithful flight anyway.
  */
+/** Real (unclipped) artwork bounds in window coordinates. */
+internal fun LayoutCoordinates.sharedCoverRealBoundsInWindow(): Rect =
+  Rect(
+    offset = positionInWindow(),
+    size = Size(size.width.toFloat(), size.height.toFloat()),
+  )
+
+/**
+ * Marco 5: fraction of the real cover area that is actually visible:
+ * intersection of the unclipped bounds with the window and, when given,
+ * the clipping viewport (grid bounds below the occluding header). Area,
+ * not a single dimension: lateral and vertical clipping multiply.
+ * `boundsInWindow()` cannot feed this: it pre-clips the rect, so a
+ * half-off-screen cover looks like a smaller fully-visible one.
+ */
+internal fun sharedCoverVisibleAreaFraction(
+  realBounds: Rect,
+  windowWidthPx: Int,
+  windowHeightPx: Int,
+  viewportBoundsInWindow: Rect? = null,
+): Float {
+  if (!realBounds.isValidSharedCoverBounds()) return 0f
+  if (windowWidthPx <= 0 || windowHeightPx <= 0) return 0f
+  var visibleLeft = maxOf(realBounds.left, 0f)
+  var visibleTop = maxOf(realBounds.top, 0f)
+  var visibleRight = minOf(realBounds.right, windowWidthPx.toFloat())
+  var visibleBottom = minOf(realBounds.bottom, windowHeightPx.toFloat())
+  if (viewportBoundsInWindow != null) {
+    visibleLeft = maxOf(visibleLeft, viewportBoundsInWindow.left)
+    visibleTop = maxOf(visibleTop, viewportBoundsInWindow.top)
+    visibleRight = minOf(visibleRight, viewportBoundsInWindow.right)
+    visibleBottom = minOf(visibleBottom, viewportBoundsInWindow.bottom)
+  }
+  val visibleWidth = (visibleRight - visibleLeft).coerceAtLeast(0f)
+  val visibleHeight = (visibleBottom - visibleTop).coerceAtLeast(0f)
+  return (visibleWidth * visibleHeight) / (realBounds.width * realBounds.height)
+}
+
+/**
+ * Marco 5 Grid gate (Grid only; Gallery/Home/List/Spine gates are
+ * untouched): the cinematic entry needs at least 70% of the real cover
+ * area visible. Below that the tap opens naturally, with no overlay,
+ * formation, flash or delay, and back is the normal pop. The small
+ * tolerance only absorbs float area arithmetic at exactly 70%.
+ */
+internal fun sharedCoverGridEntryAllowed(
+  realBounds: Rect,
+  windowWidthPx: Int,
+  windowHeightPx: Int,
+  viewportBoundsInWindow: Rect? = null,
+): Boolean {
+  if (!sharedCoverAspectCompatible(realBounds.width, realBounds.height)) return false
+  return sharedCoverVisibleAreaFraction(
+    realBounds,
+    windowWidthPx,
+    windowHeightPx,
+    viewportBoundsInWindow,
+  ) >= SHARED_COVER_GRID_MIN_VISIBLE_FRACTION - 0.0001f
+}
+
 internal fun sharedCoverBoundsVisibleInWindow(
   bounds: Rect,
   windowWidthPx: Int,
@@ -191,21 +272,40 @@ internal data class SharedCoverHeroSnapshot(
 
 /** What a back press means while a shared-cover transition may own it. */
 internal enum class SharedCoverBackAction {
-  /** A return is already in flight: consume the press, never pop twice. */
+  /** A return/cancel is already in flight: consume, never pop twice. */
   IGNORE,
   BEGIN_RETURN,
+  /** Marco 5: entry still flying; back cancels it onto the origin. */
+  CANCEL_ENTRY,
   POP,
 }
 
 internal fun sharedCoverBackAction(
   isReturnActive: Boolean,
   canReturn: Boolean,
+  isEntryActive: Boolean = false,
+  isEntryCancelling: Boolean = false,
 ): SharedCoverBackAction =
   when {
-    isReturnActive -> SharedCoverBackAction.IGNORE
+    isReturnActive || isEntryCancelling -> SharedCoverBackAction.IGNORE
+    isEntryActive -> SharedCoverBackAction.CANCEL_ENTRY
     canReturn -> SharedCoverBackAction.BEGIN_RETURN
     else -> SharedCoverBackAction.POP
   }
+
+/** What the shell must do with navigation for an entry-cancel request. */
+internal enum class SharedCoverEntryCancelAction {
+  /** No entry flight owns this back press. */
+  NONE,
+  /** Still preparing (overlay invisible, not navigated): just do not open. */
+  PREVENT_OPENING,
+  /** Navigated but still flat at the origin: pop, handoff is synchronous. */
+  POP_AND_FINISH,
+  /** Flying: pop under the overlay and reverse the clock to the origin. */
+  POP_AND_RETURN,
+  /** A cancel is already reversing: consume the press, change nothing. */
+  IGNORE,
+}
 
 internal data class SharedCoverRequest(
   val generation: Long,
@@ -282,7 +382,23 @@ internal class SharedCoverTransitionController {
         phase == SharedCoverPhase.ANIMATING ||
         phase == SharedCoverPhase.RETURN_PREPARING ||
         phase == SharedCoverPhase.RETURN_WAITING_GRID ||
-        phase == SharedCoverPhase.RETURN_ANIMATING
+        phase == SharedCoverPhase.RETURN_ANIMATING ||
+        phase == SharedCoverPhase.ENTRY_CANCELLING
+
+  /** Entry flight that a back press can still cancel (Marco 5). */
+  val isEntryActive: Boolean
+    get() =
+      request?.direction == SharedCoverDirection.ENTRY &&
+        (phase == SharedCoverPhase.PREPARING ||
+          phase == SharedCoverPhase.WAITING_DESTINATION ||
+          phase == SharedCoverPhase.ANIMATING)
+
+  val isEntryCancelling: Boolean
+    get() = phase == SharedCoverPhase.ENTRY_CANCELLING
+
+  /** Marco 5: async callbacks carry their generation; stale is inert. */
+  fun isCurrentGeneration(generation: Long): Boolean =
+    request?.generation == generation
 
   val isReturnActive: Boolean
     get() =
@@ -298,12 +414,23 @@ internal class SharedCoverTransitionController {
   val displayedTravelFactor: Float
     get() = sharedCoverDisplayedTravelFactor(phase, progress.value)
 
-  /** Restore instruction for the library while a return is in flight. */
+  /**
+   * Restore instruction for the library while a return is in flight, and
+   * while an entry cancel is landing back on a Grid/Gallery card: popping
+   * the detail recomposes the library at scroll 0, so the exact card must
+   * be restored and re-measured before the cover can land on it. The
+   * ENTRY_CANCEL_DONE window keeps the instruction alive long enough for
+   * the synchronous (still-flat) cancel to restore scroll too.
+   */
   val returnGridRestore: SharedCoverGridRestore?
     get() {
       val origin = returnOrigin ?: return null
       val current = request ?: return null
-      if (current.direction != SharedCoverDirection.RETURN || !isReturnActive) return null
+      val restoring =
+        (current.direction == SharedCoverDirection.RETURN && isReturnActive) ||
+          phase == SharedCoverPhase.ENTRY_CANCELLING ||
+          phase == SharedCoverPhase.ENTRY_CANCEL_DONE
+      if (!restoring) return null
       return SharedCoverGridRestore(
         generation = current.generation,
         workId = origin.workId,
@@ -322,14 +449,23 @@ internal class SharedCoverTransitionController {
         null
       }
 
-  /** Origin artwork hides only once the overlay is the visible representation. */
+  /**
+   * Origin artwork hides only once the overlay is the visible
+   * representation. After an entry cancel lands on a Grid/Gallery card it
+   * stays hidden until the scroll restore is applied, so the card never
+   * flashes at the pre-restore scroll position; cleanup bounds the wait.
+   */
   val hiddenOriginWorkId: Long?
     get() =
       if (
         phase == SharedCoverPhase.WAITING_DESTINATION ||
           phase == SharedCoverPhase.ANIMATING ||
           phase == SharedCoverPhase.RETURN_WAITING_GRID ||
-          phase == SharedCoverPhase.RETURN_ANIMATING
+          phase == SharedCoverPhase.RETURN_ANIMATING ||
+          phase == SharedCoverPhase.ENTRY_CANCELLING ||
+          (phase == SharedCoverPhase.ENTRY_CANCEL_DONE &&
+            returnOrigin != null &&
+            returnRestoreAppliedGeneration != request?.generation)
       ) {
         request?.workId
       } else {
@@ -353,6 +489,11 @@ internal class SharedCoverTransitionController {
   ): Boolean {
     if (isActive) return false
     if (!originBoundsInWindow.isValidSharedCoverBounds()) return false
+    // Defense in depth behind the origin gates: a clipped/non-2:3 rect can
+    // never seed a faithful flight; the caller opens naturally instead.
+    if (!sharedCoverAspectCompatible(originBoundsInWindow.width, originBoundsInWindow.height)) {
+      return false
+    }
     requestGeneration += 1L
     val params = bookDetailStageParams(book.work, book.primaryEdition)
     // Retain the exact card identity + scroll snapshot for the Marco 3
@@ -395,10 +536,86 @@ internal class SharedCoverTransitionController {
     return true
   }
 
-  /** C1 ready in the overlay: caller navigates, then calls [markNavigated]. */
-  fun markNavigated() {
-    if (phase == SharedCoverPhase.PREPARING) {
-      phase = SharedCoverPhase.WAITING_DESTINATION
+  /**
+   * C1 ready in the overlay: caller navigates, then calls [markNavigated].
+   * Marco 5: the readiness callback carries its request generation; a late
+   * callback from an earlier request must not navigate/advance the current
+   * one. Returns whether this generation owned the transition.
+   */
+  fun markNavigated(generation: Long? = null): Boolean {
+    if (generation != null && !isCurrentGeneration(generation)) return false
+    if (phase != SharedCoverPhase.PREPARING) return false
+    phase = SharedCoverPhase.WAITING_DESTINATION
+    return true
+  }
+
+  /**
+   * Marco 5: back during the entry flight. Deterministic per phase:
+   * PREPARING never opens; WAITING_DESTINATION is still flat on the
+   * origin cover, so the caller pops and the handoff is synchronous;
+   * ANIMATING pops under the overlay and [animateEntryCancel] reverses
+   * the single clock to the origin card/highlight in 800ms. A second
+   * press while cancelling is consumed with no state change. After the
+   * detail has landed (DONE) this is NONE and back is the normal
+   * origin-dependent return/pop.
+   */
+  fun beginEntryCancel(): SharedCoverEntryCancelAction {
+    val current = request ?: return SharedCoverEntryCancelAction.NONE
+    if (current.direction != SharedCoverDirection.ENTRY) {
+      return SharedCoverEntryCancelAction.NONE
+    }
+    return when (phase) {
+      SharedCoverPhase.PREPARING -> {
+        // Overlay still invisible and navigation never happened: abandon
+        // the preparation. Late readiness/timeout for this generation is
+        // inert (phase + generation guards), and the shell drops the
+        // retained origin because the user stayed on the origin route.
+        phase = SharedCoverPhase.FALLBACK
+        SharedCoverEntryCancelAction.PREVENT_OPENING
+      }
+      SharedCoverPhase.WAITING_DESTINATION -> {
+        phase = SharedCoverPhase.ENTRY_CANCEL_DONE
+        SharedCoverEntryCancelAction.POP_AND_FINISH
+      }
+      SharedCoverPhase.ANIMATING -> {
+        if (progress.value <= 0f) {
+          phase = SharedCoverPhase.ENTRY_CANCEL_DONE
+          SharedCoverEntryCancelAction.POP_AND_FINISH
+        } else {
+          phase = SharedCoverPhase.ENTRY_CANCELLING
+          SharedCoverEntryCancelAction.POP_AND_RETURN
+        }
+      }
+      SharedCoverPhase.ENTRY_CANCELLING -> SharedCoverEntryCancelAction.IGNORE
+      else -> SharedCoverEntryCancelAction.NONE
+    }
+  }
+
+  /**
+   * Reverse the entry clock to the origin. Taking the shared Animatable
+   * cancels the forward job; its CancellationException sees
+   * ENTRY_CANCELLING (not WAITING/ANIMATING) and must not fall back.
+   * Completion is generation+phase guarded, so a stale cancel can never
+   * finish or clear a newer request.
+   */
+  suspend fun animateEntryCancel() {
+    if (phase != SharedCoverPhase.ENTRY_CANCELLING) return
+    val generation = request?.generation ?: return
+    try {
+      progress.animateTo(
+        targetValue = 0f,
+        animationSpec =
+          tween(durationMillis = SHARED_COVER_ENTRY_CANCEL_DURATION_MS, easing = LinearEasing),
+      )
+    } catch (cancelled: CancellationException) {
+      if (isCurrentGeneration(generation) &&
+        phase == SharedCoverPhase.ENTRY_CANCELLING) {
+        phase = SharedCoverPhase.FALLBACK
+      }
+      throw cancelled
+    }
+    if (isCurrentGeneration(generation) && phase == SharedCoverPhase.ENTRY_CANCELLING) {
+      phase = SharedCoverPhase.ENTRY_CANCEL_DONE
     }
   }
 
@@ -421,8 +638,12 @@ internal class SharedCoverTransitionController {
     stageHeightDp: Dp,
     params: BookDetailStageParams? = null,
     heroSettled: Boolean = false,
+    generation: Long? = null,
   ) {
     if (!boundsInWindow.isValidSharedCoverBounds()) return
+    // Marco 5: bounds reported for an earlier generation (delayed layout
+    // callback after a newer request started) are inert, snapshot included.
+    if (generation != null && request != null && !isCurrentGeneration(generation)) return
     // Always retain the latest real hero presentation for this work: the
     // return must start from the book exactly as presented (edition,
     // materials, bounds), even after the entry request has cleared.
@@ -582,10 +803,11 @@ internal class SharedCoverTransitionController {
   }
 
   /** C1 ready in the return overlay: caller pops, then calls this. */
-  fun markReturnNavigated() {
-    if (phase == SharedCoverPhase.RETURN_PREPARING) {
-      phase = SharedCoverPhase.RETURN_WAITING_GRID
-    }
+  fun markReturnNavigated(generation: Long? = null): Boolean {
+    if (generation != null && !isCurrentGeneration(generation)) return false
+    if (phase != SharedCoverPhase.RETURN_PREPARING) return false
+    phase = SharedCoverPhase.RETURN_WAITING_GRID
+    return true
   }
 
   /**
@@ -594,10 +816,14 @@ internal class SharedCoverTransitionController {
    */
   fun onReturnGridRestored(generation: Long) {
     val current = request ?: return
-    if (current.direction != SharedCoverDirection.RETURN) return
     if (current.generation != generation) return
-    if (phase != SharedCoverPhase.RETURN_WAITING_GRID &&
-      phase != SharedCoverPhase.RETURN_ANIMATING) return
+    val restoring =
+      (current.direction == SharedCoverDirection.RETURN &&
+        (phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+          phase == SharedCoverPhase.RETURN_ANIMATING)) ||
+        phase == SharedCoverPhase.ENTRY_CANCELLING ||
+        phase == SharedCoverPhase.ENTRY_CANCEL_DONE
+    if (!restoring) return
     returnRestoreAppliedGeneration = generation
   }
 
@@ -608,21 +834,36 @@ internal class SharedCoverTransitionController {
    */
   fun onReturnRestoreUnavailable(generation: Long) {
     val current = request ?: return
-    if (current.direction != SharedCoverDirection.RETURN) return
     if (current.generation != generation) return
-    if (phase == SharedCoverPhase.RETURN_WAITING_GRID) fallback()
+    if (phase == SharedCoverPhase.RETURN_WAITING_GRID ||
+      phase == SharedCoverPhase.ENTRY_CANCELLING) {
+      fallback(generation)
+    } else if (phase == SharedCoverPhase.ENTRY_CANCEL_DONE) {
+      // Card cannot be recovered; stop holding it hidden.
+      returnRestoreAppliedGeneration = generation
+    }
   }
 
   /**
    * Real bounds of the exact origin card, re-measured after the library
    * restored scroll. Old entry coordinates are never reused as a target.
    */
-  fun onReturnCardBounds(workId: Long, editionId: Long?, boundsInWindow: Rect) {
+  fun onReturnCardBounds(
+    workId: Long,
+    editionId: Long?,
+    boundsInWindow: Rect,
+    generation: Long? = null,
+  ) {
     val current = request ?: return
-    if (current.direction != SharedCoverDirection.RETURN) return
+    if (generation != null && current.generation != generation) return
+    // Return landing and entry-cancel landing share this re-measured card
+    // contract; both update the single origin rect the overlay flies to.
+    if (current.direction != SharedCoverDirection.RETURN &&
+      phase != SharedCoverPhase.ENTRY_CANCELLING) return
     if (current.workId != workId) return
     if (phase != SharedCoverPhase.RETURN_WAITING_GRID &&
-      phase != SharedCoverPhase.RETURN_ANIMATING) return
+      phase != SharedCoverPhase.RETURN_ANIMATING &&
+      phase != SharedCoverPhase.ENTRY_CANCELLING) return
     // Bounds measured before the scroll restore belong to the wrong
     // layout; accepting them would start the flight to a stale position
     // and then jump when the restore lands.
@@ -631,7 +872,7 @@ internal class SharedCoverTransitionController {
     // Primary edition changed while in the detail: the card no longer
     // represents this book presentation, so land by clean fallback.
     if (current.editionId != null && editionId != null && current.editionId != editionId) {
-      fallback()
+      fallback(current.generation)
       return
     }
     if (current.originBoundsInWindow != boundsInWindow || !current.cardBoundsMeasured) {
@@ -681,24 +922,35 @@ internal class SharedCoverTransitionController {
     if (returnOrigin?.workId != workId) clearReturnContext()
   }
 
-  fun fallback() {
-    if (isActive) phase = SharedCoverPhase.FALLBACK
+  /**
+   * Clean fallback. Marco 5: generation-guarded and idempotent — a stale
+   * watchdog/callback for an earlier request can never tear down the
+   * current one, and repeating it changes nothing.
+   */
+  fun fallback(generation: Long? = null): Boolean {
+    if (generation != null && !isCurrentGeneration(generation)) return false
+    if (!isActive) return false
+    phase = SharedCoverPhase.FALLBACK
+    return true
   }
 
-  fun cancel() {
-    if (isActive) phase = SharedCoverPhase.FALLBACK
-  }
+  fun cancel(generation: Long? = null): Boolean = fallback(generation)
 
-  fun clear() {
+  fun clear(generation: Long? = null) {
+    // Marco 5: the delayed cleanup of a finished transition must not
+    // clear a newer request that started inside the cleanup window.
+    if (generation != null && request != null && !isCurrentGeneration(generation)) return
     // Entry completion retains the grid origin + hero snapshot so the
     // Marco 3 return can start later; a finished/fallen return drops it.
+    // A cancelled entry also drops it: no detail is open to return from.
     val wasReturn = request?.direction == SharedCoverDirection.RETURN
+    val wasEntryCancel = phase == SharedCoverPhase.ENTRY_CANCEL_DONE
     phase = SharedCoverPhase.IDLE
     request = null
     destinationBoundsInWindow = null
     destinationCoverWidthDp = null
     destinationStageHeightDp = null
-    if (wasReturn) {
+    if (wasReturn || wasEntryCancel) {
       entryOrigin = null
       returnOrigin = null
       heroSnapshot = null
@@ -715,6 +967,7 @@ internal class SharedCoverTransitionController {
       (phase == SharedCoverPhase.PREPARING ||
         phase == SharedCoverPhase.WAITING_DESTINATION ||
         phase == SharedCoverPhase.ANIMATING ||
+        phase == SharedCoverPhase.ENTRY_CANCELLING ||
         phase == SharedCoverPhase.DONE)
 
   fun revealedFor(workId: Long): Boolean =
@@ -735,38 +988,74 @@ internal class SharedCoverTransitionController {
 @Composable
 internal fun SharedCoverTransitionEffects(
   controller: SharedCoverTransitionController,
+  lifecycle: Lifecycle? = null,
   onPrepareTimeout: (Long?) -> Unit = {},
   onReturnPrepareTimeout: (Long?) -> Unit = {},
 ) {
-  LaunchedEffect(controller.phase) {
+  // Marco 5 lifecycle policy: every wall-clock timeout/watchdog/cleanup
+  // below counts foreground time only. The animation clock is frame
+  // driven and already pauses in background; a plain delay() does not,
+  // which let a backgrounded prepare/return timeout navigate or pop
+  // unseen. While below RESUMED the timeout effect is not running at
+  // all; on foreground it restarts the full timeout for the current
+  // phase+generation and revalidates both before firing, so recovery is
+  // deterministic: continue the transition, or fall back cleanly, never
+  // an orphan overlay and never persisted progress. A null lifecycle
+  // (tests/previews without an owner) keeps the plain foreground policy.
+  var isResumed by
+    remember(lifecycle) {
+      mutableStateOf(lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) ?: true)
+    }
+  DisposableEffect(lifecycle) {
+    if (lifecycle == null) {
+      isResumed = true
+      onDispose {}
+    } else {
+      val observer = LifecycleEventObserver { _, _ ->
+        isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+      }
+      lifecycle.addObserver(observer)
+      isResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+      onDispose { lifecycle.removeObserver(observer) }
+    }
+  }
+  // Marco 5: keyed by phase AND generation. Phase alone let an earlier
+  // request's deadline fire inside a later request that happened to be
+  // in the same phase; the captured generation is revalidated at fire
+  // time as well, so stale watchdogs are inert.
+  LaunchedEffect(controller.phase, controller.requestGeneration, isResumed) {
+    if (!isResumed) return@LaunchedEffect
+    val generation = controller.requestGeneration
+    fun stillCurrent(phase: SharedCoverPhase): Boolean =
+      controller.phase == phase && controller.isCurrentGeneration(generation)
     when (controller.phase) {
       SharedCoverPhase.PREPARING -> {
         delay(SHARED_COVER_PREPARE_TIMEOUT_MS)
-        if (controller.phase == SharedCoverPhase.PREPARING) {
+        if (stillCurrent(SharedCoverPhase.PREPARING)) {
           val workId = controller.request?.workId
-          controller.fallback()
+          controller.fallback(generation)
           onPrepareTimeout(workId)
         }
       }
       SharedCoverPhase.WAITING_DESTINATION -> {
         delay(SHARED_COVER_DESTINATION_TIMEOUT_MS)
-        if (controller.phase == SharedCoverPhase.WAITING_DESTINATION) {
-          controller.fallback()
+        if (stillCurrent(SharedCoverPhase.WAITING_DESTINATION)) {
+          controller.fallback(generation)
         }
       }
       SharedCoverPhase.ANIMATING -> {
         // Watchdog: if the clock somehow never lands, release the overlay
         // and let the normal E entrance take over instead of stranding it.
         delay(SHARED_COVER_ANIMATION_WATCHDOG_MS)
-        if (controller.phase == SharedCoverPhase.ANIMATING) {
-          controller.fallback()
+        if (stillCurrent(SharedCoverPhase.ANIMATING)) {
+          controller.fallback(generation)
         }
       }
       SharedCoverPhase.RETURN_PREPARING -> {
         delay(SHARED_COVER_PREPARE_TIMEOUT_MS)
-        if (controller.phase == SharedCoverPhase.RETURN_PREPARING) {
+        if (stillCurrent(SharedCoverPhase.RETURN_PREPARING)) {
           val workId = controller.request?.workId
-          controller.fallback()
+          controller.fallback(generation)
           // The user already asked to leave: pop normally, no stranded
           // detail and no overlay.
           onReturnPrepareTimeout(workId)
@@ -777,19 +1066,39 @@ internal fun SharedCoverTransitionEffects(
         // gone): clean fallback to the restored library, never an
         // invented destination.
         delay(SHARED_COVER_DESTINATION_TIMEOUT_MS)
-        if (controller.phase == SharedCoverPhase.RETURN_WAITING_GRID) {
-          controller.fallback()
+        if (stillCurrent(SharedCoverPhase.RETURN_WAITING_GRID)) {
+          controller.fallback(generation)
         }
       }
       SharedCoverPhase.RETURN_ANIMATING -> {
         delay(SHARED_COVER_RETURN_WATCHDOG_MS)
-        if (controller.phase == SharedCoverPhase.RETURN_ANIMATING) {
-          controller.fallback()
+        if (stillCurrent(SharedCoverPhase.RETURN_ANIMATING)) {
+          controller.fallback(generation)
         }
       }
-      SharedCoverPhase.DONE, SharedCoverPhase.RETURN_DONE, SharedCoverPhase.FALLBACK -> {
+      SharedCoverPhase.ENTRY_CANCELLING -> {
+        delay(SHARED_COVER_ENTRY_CANCEL_WATCHDOG_MS)
+        if (stillCurrent(SharedCoverPhase.ENTRY_CANCELLING)) {
+          controller.fallback(generation)
+        }
+      }
+      SharedCoverPhase.ENTRY_CANCEL_DONE -> {
         delay(600)
-        controller.clear()
+        // Keep the restore instruction alive until the library applied
+        // it (bounded), so a slow restore is not cut mid-scroll.
+        if (controller.returnOrigin != null &&
+          controller.returnRestoreAppliedGeneration != generation) {
+          delay(SHARED_COVER_DESTINATION_TIMEOUT_MS)
+        }
+        controller.clear(generation)
+      }
+      SharedCoverPhase.DONE,
+      SharedCoverPhase.RETURN_DONE,
+      SharedCoverPhase.FALLBACK -> {
+        delay(600)
+        // Generation-guarded: a newer request started inside this window
+        // keeps its overlay; this cleanup becomes a no-op.
+        controller.clear(generation)
       }
       SharedCoverPhase.IDLE -> Unit
     }
@@ -797,7 +1106,10 @@ internal fun SharedCoverTransitionEffects(
   LaunchedEffect(controller.requestGeneration) {
     // Wait for navigation + destination inside one generation-keyed job.
     // Phase and bounds are observed, never keys, so entering ANIMATING (or
-    // a bounds refinement) cannot cancel the clock it just started.
+    // a bounds refinement) cannot cancel the clock it just started. The
+    // clock itself is frame driven, so backgrounding pauses it in place
+    // and foreground resumes from the same progress; only the wall-clock
+    // watchdogs above needed the lifecycle gate.
     snapshotFlow {
         (controller.phase == SharedCoverPhase.WAITING_DESTINATION &&
           controller.destinationBoundsInWindow != null) ||
@@ -809,6 +1121,14 @@ internal fun SharedCoverTransitionEffects(
       controller.animateReturn()
     } else {
       controller.animateToHero()
+    }
+  }
+  // Marco 5: entry-cancel reversal, keyed by generation + cancelling
+  // phase. Starting it takes the shared Animatable, which cancels the
+  // forward job above without falling back (see animateEntryCancel).
+  LaunchedEffect(controller.requestGeneration, controller.phase) {
+    if (controller.phase == SharedCoverPhase.ENTRY_CANCELLING) {
+      controller.animateEntryCancel()
     }
   }
 }
@@ -826,6 +1146,9 @@ internal fun sharedCoverDisplayedProgress(phase: SharedCoverPhase, clock: Float)
     SharedCoverPhase.ANIMATING, SharedCoverPhase.DONE -> clock.coerceIn(0f, 1f)
     SharedCoverPhase.RETURN_ANIMATING -> clock.coerceIn(0f, 1f)
     SharedCoverPhase.RETURN_DONE -> 1f
+    // Entry cancel retraces the entry curves as the clock reverses.
+    SharedCoverPhase.ENTRY_CANCELLING -> clock.coerceIn(0f, 1f)
+    SharedCoverPhase.ENTRY_CANCEL_DONE -> 0f
     SharedCoverPhase.IDLE,
     SharedCoverPhase.PREPARING,
     SharedCoverPhase.WAITING_DESTINATION,
@@ -859,6 +1182,8 @@ internal fun sharedCoverDisplayedFormation(phase: SharedCoverPhase, clock: Float
     SharedCoverPhase.RETURN_PREPARING, SharedCoverPhase.RETURN_WAITING_GRID -> 1f
     SharedCoverPhase.RETURN_ANIMATING -> sharedCoverReturnFormationProgress(clock)
     SharedCoverPhase.RETURN_DONE -> 0f
+    SharedCoverPhase.ENTRY_CANCELLING -> sharedCoverFormationProgress(clock)
+    SharedCoverPhase.ENTRY_CANCEL_DONE -> 0f
     SharedCoverPhase.IDLE,
     SharedCoverPhase.PREPARING,
     SharedCoverPhase.WAITING_DESTINATION,
@@ -871,6 +1196,8 @@ internal fun sharedCoverDisplayedTravelFactor(phase: SharedCoverPhase, clock: Fl
     SharedCoverPhase.RETURN_PREPARING, SharedCoverPhase.RETURN_WAITING_GRID -> 1f
     SharedCoverPhase.RETURN_ANIMATING -> sharedCoverReturnTravelFactor(clock)
     SharedCoverPhase.RETURN_DONE -> 0f
+    SharedCoverPhase.ENTRY_CANCELLING -> sharedCoverTravelFactor(clock)
+    SharedCoverPhase.ENTRY_CANCEL_DONE -> 0f
     SharedCoverPhase.IDLE,
     SharedCoverPhase.PREPARING,
     SharedCoverPhase.WAITING_DESTINATION,
@@ -926,7 +1253,7 @@ internal fun Rect.toOverlayLocal(overlayRootBoundsInWindow: Rect): Rect =
 internal fun SharedCoverTransitionOverlay(
   controller: SharedCoverTransitionController,
   widthClass: WindowWidthClass,
-  onOverlayReady: () -> Unit,
+  onOverlayReady: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val request = controller.request ?: return
@@ -973,6 +1300,11 @@ internal fun SharedCoverTransitionOverlay(
         capturedPose?.let { pose -> { pose } }
       }
 
+    // Marco 5: one stage instance per request generation, so the C1
+    // readiness callback always belongs to the request that composed it
+    // and a late callback from an earlier stage reports its own (stale)
+    // generation instead of advancing the current request.
+    key(request.generation) {
     Box(
       modifier =
         Modifier
@@ -1022,11 +1354,12 @@ internal fun SharedCoverTransitionOverlay(
         coverWidthDp = coverWidthDp,
         backArtworkKey = request.params.backArtworkKey,
         onFirstFrameReadyChanged = { ready ->
-          if (ready) onOverlayReady()
+          if (ready) onOverlayReady(request.generation)
         },
         formationProgressProvider = formationProvider,
         modifier = Modifier.fillMaxSize(),
       )
+    }
     }
   }
 }

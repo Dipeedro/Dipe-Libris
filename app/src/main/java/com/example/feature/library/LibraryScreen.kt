@@ -885,12 +885,21 @@ internal fun LibraryScreen(
                   }
                 }
 
+                // Marco 5 Grid gate viewport: the grid extends behind the
+                // occluding header (body is full-size, header placed over
+                // it), so the effectively visible region starts below the
+                // reserved header height, not at the grid/window top.
+                var gridViewportBounds by remember { mutableStateOf<Rect?>(null) }
+                val reservedHeaderPx = with(density) { reservedTopHeight.toPx() }
                 LazyVerticalGrid(
                   state = stageGridState,
                   columns = GridCells.Fixed(columns),
                   modifier =
                     Modifier.fillMaxSize()
                       .nestedScroll(headerNestedScrollConnection)
+                      .onGloballyPositioned {
+                        gridViewportBounds = it.sharedCoverRealBoundsInWindow()
+                      }
                       .testTag("library_grid"),
                   contentPadding =
                     PaddingValues(
@@ -921,6 +930,12 @@ internal fun LibraryScreen(
                     LibraryGridCard(
                       book = book,
                       coverProgressProvider = screenCoverProgressProvider,
+                      coverSettledProvider = screenCoverSettledProvider,
+                      visibleViewportProvider = {
+                        gridViewportBounds?.let { viewport ->
+                          viewport.copy(top = viewport.top + reservedHeaderPx)
+                        }
+                      },
                       onClick = onBookClick,
                       onOpenGridBook =
                         onOpenGridBook?.let { open ->
@@ -2191,6 +2206,8 @@ private fun LibraryGridCard(
   onOpenGridBook: ((CatalogBook, Rect) -> Unit)? = null,
   artworkHidden: Boolean = false,
   onArtworkBoundsChanged: ((Rect) -> Unit)? = null,
+  coverSettledProvider: () -> Boolean = { true },
+  visibleViewportProvider: () -> Rect? = { null },
 ) {
   var artworkBoundsInWindow by remember(book.id) { mutableStateOf<Rect?>(null) }
   // Marco 3: when this card becomes the return destination after scroll
@@ -2206,12 +2223,33 @@ private fun LibraryGridCard(
     (book.status == ReadingStatus.READING || book.status == ReadingStatus.PAUSED) &&
       book.activeProgressPercent != null
 
+  // Window size for the Marco 5 visibility gate, same coordinate space
+  // as the real artwork bounds (see Gallery item).
+  val configuration = LocalConfiguration.current
+  val density = LocalDensity.current
+  val windowWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }.toInt()
+  val windowHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }.toInt()
   Box(
     modifier =
       modifier
         .clickable {
+          // Marco 5 Grid gate: cinema only with the entrance cascade
+          // settled (bounds exclude its scale/translation) and at least
+          // 70% of the real cover area visible in window+viewport.
+          // Below that, natural opening: no overlay, formation, flash
+          // or delay, and back/scroll behave normally.
           val bounds = artworkBoundsInWindow
-          if (onOpenGridBook != null && bounds != null) {
+          if (
+            onOpenGridBook != null &&
+              bounds != null &&
+              coverSettledProvider() &&
+              sharedCoverGridEntryAllowed(
+                bounds,
+                windowWidthPx,
+                windowHeightPx,
+                visibleViewportProvider(),
+              )
+          ) {
             onOpenGridBook(book, bounds)
           } else {
             onClick()
@@ -2238,7 +2276,11 @@ private fun LibraryGridCard(
       modifier =
         Modifier.fillMaxWidth()
           .onGloballyPositioned {
-            val bounds = it.boundsInWindow()
+            // Marco 5: real unclipped bounds (position+size).
+            // boundsInWindow() pre-clips to the window, which made a
+            // partially off-screen cover look like a smaller fully
+            // visible one and seeded flights from a squashed rect.
+            val bounds = it.sharedCoverRealBoundsInWindow()
             artworkBoundsInWindow = bounds
             onArtworkBoundsChanged?.invoke(bounds)
           }
