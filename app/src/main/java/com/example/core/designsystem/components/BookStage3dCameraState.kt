@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +25,13 @@ import kotlinx.coroutines.channels.ReceiveChannel
  * implementation: same pose defaults, limits, orbit mapping and
  * frame-synchronized input queue. No diagnostic or telemetry code lives here.
  */
+/** Autonomous rest behavior after a manual hero interaction. */
+enum class BookStage3dAutoReturnPhase {
+  IDLE,
+  WAITING,
+  RETURNING,
+}
+
 @Stable
 class BookStage3dCameraState(
   initialYawDeg: Float = DEFAULT_YAW_DEG,
@@ -224,6 +232,174 @@ class BookStage3dCameraState(
     get() = Offset(inertiaYawVelDegPerSec, inertiaPitchVelDegPerSec)
 
   /**
+   * Automatic return to the canonical pose after manual interaction.
+   * The hero arms it on a normal rotation release; if momentum is still
+   * running the wait is only scheduled when [advanceInertia] observes the
+   * natural end, so the 5 s rest always follows the complete inertia.
+   * [autoReturnGeneration] is the token that makes stale wait callbacks
+   * inert: every schedule, cancellation and return start advances it.
+   * Plain primitive fields, no allocation or cache.
+   */
+  var autoReturnPhase by mutableStateOf(BookStage3dAutoReturnPhase.IDLE)
+    private set
+
+  var autoReturnGeneration by mutableIntStateOf(0)
+    private set
+
+  private var autoReturnPendingAfterInertia: Boolean = false
+  private var autoReturnWaitRemainingMillis: Long = 0L
+  private var autoReturnElapsedSeconds: Float = 0f
+  private var autoReturnStartYawDeg: Float = DEFAULT_YAW_DEG
+  private var autoReturnYawTravelDeg: Float = 0f
+  private var autoReturnStartPitchDeg: Float = DEFAULT_PITCH_DEG
+
+  /** Sign of the last manual/inertial yaw motion: -1, 0 or +1. */
+  private var lastManualYawDirection: Int = 0
+
+  val isAutoReturnActive: Boolean
+    get() = autoReturnPhase == BookStage3dAutoReturnPhase.RETURNING
+
+  internal val autoReturnWaitRemainingMillisForTest: Long
+    get() = autoReturnWaitRemainingMillis
+
+  /**
+   * Arms the rest behavior for a normal manual release. With momentum
+   * running this only records intent; the wait starts at the natural end
+   * of inertia. Without momentum the wait starts immediately.
+   */
+  fun armAutoReturnAfterManualRelease() {
+    if (isInertiaActive) {
+      autoReturnPendingAfterInertia = true
+    } else {
+      scheduleAutoReturnWait()
+    }
+  }
+
+  private fun scheduleAutoReturnWait() {
+    autoReturnPendingAfterInertia = false
+    if (isAtCanonicalPose()) {
+      autoReturnPhase = BookStage3dAutoReturnPhase.IDLE
+      autoReturnWaitRemainingMillis = 0L
+      autoReturnGeneration += 1
+      return
+    }
+    autoReturnWaitRemainingMillis = AUTO_RETURN_WAIT_MILLIS
+    autoReturnPhase = BookStage3dAutoReturnPhase.WAITING
+    autoReturnGeneration += 1
+  }
+
+  private fun isAtCanonicalPose(): Boolean {
+    val yawDelta = ((DEFAULT_YAW_DEG - yawDeg + 540f) % 360f) - 180f
+    return abs(yawDelta) < AUTO_RETURN_POSE_EPSILON_DEG &&
+      abs(DEFAULT_PITCH_DEG - pitchDeg) < AUTO_RETURN_POSE_EPSILON_DEG
+  }
+
+  /**
+   * Consumes foreground wait time for [generation]. The hero calls this
+   * when a resumed wait segment ends (background, cancellation), so the
+   * 5 s are foreground time only and never jump on return to foreground.
+   * Stale generations are inert.
+   */
+  fun consumeAutoReturnWait(
+    generation: Int,
+    elapsedMillis: Long,
+  ) {
+    if (
+      autoReturnPhase != BookStage3dAutoReturnPhase.WAITING ||
+        generation != autoReturnGeneration ||
+        elapsedMillis <= 0L
+    ) {
+      return
+    }
+    autoReturnWaitRemainingMillis =
+      (autoReturnWaitRemainingMillis - elapsedMillis).coerceAtLeast(0L)
+  }
+
+  internal fun autoReturnWaitRemainingMillis(generation: Int): Long =
+    if (
+      autoReturnPhase == BookStage3dAutoReturnPhase.WAITING &&
+        generation == autoReturnGeneration
+    ) {
+      autoReturnWaitRemainingMillis
+    } else {
+      0L
+    }
+
+  /**
+   * Starts the 15 s return if [generation] is still the current wait and
+   * its foreground time has fully elapsed. Captures the presented pose
+   * and the trajectory exactly once.
+   */
+  fun beginAutoReturn(generation: Int): Boolean {
+    if (
+      autoReturnPhase != BookStage3dAutoReturnPhase.WAITING ||
+        generation != autoReturnGeneration ||
+        autoReturnWaitRemainingMillis > 0L
+    ) {
+      return false
+    }
+    autoReturnStartYawDeg = yawDeg
+    autoReturnStartPitchDeg = pitchDeg
+    autoReturnYawTravelDeg =
+      autoReturnYawDeltaDeg(
+        startYawDeg = yawDeg,
+        targetYawDeg = DEFAULT_YAW_DEG,
+        residualDirection = lastManualYawDirection,
+      )
+    autoReturnElapsedSeconds = 0f
+    autoReturnPhase = BookStage3dAutoReturnPhase.RETURNING
+    autoReturnGeneration += 1
+    frameWakeupChannel.trySend(Unit)
+    return true
+  }
+
+  /**
+   * Advances the return by real foreground frame time. Quintic
+   * smootherstep (6t^5 - 15t^4 + 10t^3) has zero velocity and zero
+   * acceleration at both ends: discreet start, soft arrival, monotonic
+   * pitch with no bounce. A long frame gap (background) pauses instead
+   * of jumping, so the 15 s are active foreground time. Returns true
+   * while the return remains active.
+   */
+  fun advanceAutoReturn(dtSeconds: Float): Boolean {
+    if (autoReturnPhase != BookStage3dAutoReturnPhase.RETURNING) return false
+    if (!dtSeconds.isFinite() || dtSeconds <= 0f) return true
+    if (dtSeconds > INERTIA_MAX_FRAME_GAP_SECONDS) return true
+    autoReturnElapsedSeconds += dtSeconds
+    val t = (autoReturnElapsedSeconds / AUTO_RETURN_DURATION_SECONDS).coerceIn(0f, 1f)
+    if (t >= 1f) {
+      yawDeg = DEFAULT_YAW_DEG
+      pitchDeg = DEFAULT_PITCH_DEG
+      autoReturnPhase = BookStage3dAutoReturnPhase.IDLE
+      autoReturnGeneration += 1
+      return false
+    }
+    val eased = t * t * t * (t * (t * 6f - 15f) + 10f)
+    yawDeg = normalizeStageAngleDeg(autoReturnStartYawDeg + autoReturnYawTravelDeg * eased)
+    pitchDeg = autoReturnStartPitchDeg + (DEFAULT_PITCH_DEG - autoReturnStartPitchDeg) * eased
+    return true
+  }
+
+  /**
+   * User priority: cancels any pending wait or running return and
+   * invalidates callbacks from the cancelled generation. The presented
+   * pose is preserved exactly for manual control to continue from.
+   */
+  fun cancelAutoReturn() {
+    if (
+      autoReturnPhase == BookStage3dAutoReturnPhase.IDLE &&
+        !autoReturnPendingAfterInertia
+    ) {
+      return
+    }
+    autoReturnPendingAfterInertia = false
+    autoReturnWaitRemainingMillis = 0L
+    autoReturnElapsedSeconds = 0f
+    autoReturnPhase = BookStage3dAutoReturnPhase.IDLE
+    autoReturnGeneration += 1
+  }
+
+  /**
    * Converts a linear finger velocity (px/s) to angular velocity (deg/s)
    * with exactly the orbit-drag mapping, zoom damping included, so the
    * book leaves the finger at the speed it had under it.
@@ -269,13 +445,31 @@ class BookStage3dCameraState(
       } else {
         0f
       }
+    if (inertiaYawVelDegPerSec != 0f) {
+      lastManualYawDirection = if (inertiaYawVelDegPerSec > 0f) 1 else -1
+    }
     if (isInertiaActive) frameWakeupChannel.trySend(Unit)
   }
 
-  /** Immediate brake: velocity dies, pose is preserved exactly. */
-  fun stopInertia() {
+  private fun zeroInertiaVelocity() {
     inertiaYawVelDegPerSec = 0f
     inertiaPitchVelDegPerSec = 0f
+  }
+
+  /**
+   * Immediate brake: velocity dies, pose is preserved exactly. This is
+   * also the user-priority path (new touch, back capture, edition
+   * change, dispose), so it cancels any armed wait or running return.
+   */
+  fun stopInertia() {
+    zeroInertiaVelocity()
+    cancelAutoReturn()
+  }
+
+  private fun onInertiaFinishedNaturally() {
+    if (autoReturnPendingAfterInertia) {
+      scheduleAutoReturnWait()
+    }
   }
 
   /**
@@ -291,7 +485,10 @@ class BookStage3dCameraState(
     if (!isInertiaActive) return false
     if (!dtSeconds.isFinite() || dtSeconds <= 0f) return true
     if (dtSeconds > INERTIA_MAX_FRAME_GAP_SECONDS) {
-      stopInertia()
+      // Background gap: momentum ends without a jump. An armed rest wait
+      // is scheduled now and only counts foreground time in the hero.
+      zeroInertiaVelocity()
+      onInertiaFinishedNaturally()
       return false
     }
     if (inertiaYawVelDegPerSec != 0f) {
@@ -319,6 +516,7 @@ class BookStage3dCameraState(
         inertiaPitchVelDegPerSec = 0f
       }
     }
+    if (!isInertiaActive) onInertiaFinishedNaturally()
     return isInertiaActive
   }
 
@@ -332,7 +530,11 @@ class BookStage3dCameraState(
     val dxDp = deltaPx.x / safeDensity
     val dyDp = deltaPx.y / safeDensity
 
-    yawDeg = normalizeStageAngleDeg(yawDeg - dxDp * (ORBIT_YAW_DEG_PER_DP / zoomDamping))
+    val yawDeltaDeg = -dxDp * (ORBIT_YAW_DEG_PER_DP / zoomDamping)
+    if (abs(yawDeltaDeg) > AUTO_RETURN_POSE_EPSILON_DEG) {
+      lastManualYawDirection = if (yawDeltaDeg > 0f) 1 else -1
+    }
+    yawDeg = normalizeStageAngleDeg(yawDeg + yawDeltaDeg)
     pitchDeg =
       (pitchDeg + dyDp * (ORBIT_PITCH_DEG_PER_DP / zoomDamping)).coerceIn(
         BookStage3dPose.MIN_PITCH_DEG,
@@ -441,18 +643,51 @@ class BookStage3dCameraState(
     private const val PENDING_OP_STRIDE: Int = 7
     private const val INITIAL_PENDING_CAPACITY: Int = 16
 
-    // Marco 6D inertia parameters (audit-approved). Residual travel is
-    // v0 * tau: a strong flick at the yaw cap travels 540 * 0.24 = ~130 deg,
-    // showing spine and part of the back without completing a turn alone.
-    internal const val INERTIA_YAW_TAU_SECONDS: Float = 0.24f
+    // Inertia parameters. Residual travel is v0 * tau and time to the
+    // stop threshold is tau * ln(v0 / stop): at the unchanged 540 deg/s
+    // cap, yaw tau 0.24 -> 0.40 s takes a strong flick from ~130 deg /
+    // ~0.96 s to ~216 deg / ~1.68 s, and a moderate 300 deg/s release
+    // from 72 deg to 120 deg, preserving the gesture-speed relation
+    // without completing a turn alone. Pitch tau 0.16 -> 0.24 s takes
+    // the capped residual from 12 deg to 18 deg inside its +/-26 deg
+    // range. Stop thresholds drop slightly so the longer tail settles
+    // instead of cutting; discarded tail stays ~3 deg of yaw.
+    internal const val INERTIA_YAW_TAU_SECONDS: Float = 0.40f
     internal const val INERTIA_YAW_MAX_DEG_PER_SEC: Float = 540f
     internal const val INERTIA_YAW_MIN_START_DEG_PER_SEC: Float = 45f
-    internal const val INERTIA_YAW_STOP_DEG_PER_SEC: Float = 10f
-    internal const val INERTIA_PITCH_TAU_SECONDS: Float = 0.16f
+    internal const val INERTIA_YAW_STOP_DEG_PER_SEC: Float = 8f
+    internal const val INERTIA_PITCH_TAU_SECONDS: Float = 0.24f
     internal const val INERTIA_PITCH_MAX_DEG_PER_SEC: Float = 75f
     internal const val INERTIA_PITCH_MIN_START_DEG_PER_SEC: Float = 25f
-    internal const val INERTIA_PITCH_STOP_DEG_PER_SEC: Float = 8f
+    internal const val INERTIA_PITCH_STOP_DEG_PER_SEC: Float = 6f
     internal const val INERTIA_MAX_FRAME_GAP_SECONDS: Float = 0.25f
+
+    internal const val AUTO_RETURN_WAIT_MILLIS: Long = 5_000L
+    internal const val AUTO_RETURN_DURATION_SECONDS: Float = 15f
+    private const val AUTO_RETURN_POSE_EPSILON_DEG: Float = 0.2f
+
+    /**
+     * Yaw trajectory for the automatic return. The shortest path is the
+     * default, but when it would reverse a substantial residual
+     * direction (more than 60 deg against the motion the user just
+     * imparted) the book instead continues in that direction the long
+     * way around, so the return never reads as an unexpected inversion.
+     * A small overshoot past canonical still settles back the short way.
+     */
+    internal fun autoReturnYawDeltaDeg(
+      startYawDeg: Float,
+      targetYawDeg: Float,
+      residualDirection: Int,
+    ): Float {
+      val shortest = ((targetYawDeg - startYawDeg + 540f) % 360f) - 180f
+      if (residualDirection == 0 || shortest == 0f) return shortest
+      val reversesResidual = (shortest > 0f) != (residualDirection > 0)
+      return if (reversesResidual && abs(shortest) > 60f) {
+        shortest + residualDirection * 360f
+      } else {
+        shortest
+      }
+    }
   }
 }
 

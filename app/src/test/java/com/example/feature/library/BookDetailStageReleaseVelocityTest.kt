@@ -298,13 +298,13 @@ class BookDetailStageReleaseVelocityTest {
 
   @Test
   fun strongFlickKeepsExpectedResidualTravel() {
-    // Marco 6D calibration untouched: a strong flick reaches the 540
-    // deg/s yaw cap and travels ~130 deg of residual (v0 * tau minus
-    // the discarded sub-threshold tail). The gate must not clip it.
+    // Stronger inertia calibration: a strong flick reaches the 540
+    // deg/s yaw cap and travels ~213 deg of residual (v0 * tau 0.40
+    // minus the discarded sub-threshold tail). The gate must not clip it.
     val validated = constantVelocityRelease(Offset(2_200f, 0f))
     assertEquals(2_200f, validated.x, 110f)
     val (travelDeg, _) = residualYawTravelDeg(validated)
-    assertTrue("residual travel $travelDeg deg", abs(travelDeg) in 118f..132f)
+    assertTrue("residual travel $travelDeg deg", abs(travelDeg) in 200f..220f)
   }
 
   @Test
@@ -313,8 +313,8 @@ class BookDetailStageReleaseVelocityTest {
     // 360 with the same total travel, no pose jump at the seam.
     val validated = constantVelocityRelease(Offset(-2_200f, 0f))
     val (travelDeg, finalYawDeg) = residualYawTravelDeg(validated, startYawDeg = 350f)
-    assertTrue("travel $travelDeg deg", travelDeg in 118f..132f)
-    assertTrue("final yaw $finalYawDeg deg", finalYawDeg in 108f..122f)
+    assertTrue("travel $travelDeg deg", travelDeg in 200f..220f)
+    assertTrue("final yaw $finalYawDeg deg", finalYawDeg in 195f..210f)
   }
 
   @Test
@@ -354,8 +354,8 @@ class BookDetailStageReleaseVelocityTest {
     // Audit scenario: hard braking to rest, ~25 ms plateau, release at
     // the same position. The old path fed plateau duplicates plus a
     // duplicated release sample into the raw tracker; reproduce it to
-    // prove the contrary momentum was real (~28 deg of return travel),
-    // then prove the gated path produces none.
+    // prove the contrary momentum was real (~60 deg of return travel
+    // at the stronger tau), then prove the gated path produces none.
     val samples = brakingSamples()
     val restPosition = samples.last().second
 
@@ -373,7 +373,7 @@ class BookDetailStageReleaseVelocityTest {
       residualYawTravelDeg(Offset(oldRawVelocity.x, oldRawVelocity.y))
     assertTrue(
       "old path contrary travel $oldTravelDeg deg",
-      abs(oldTravelDeg) in 18f..42f,
+      abs(oldTravelDeg) in 50f..70f,
     )
 
     val validated = releaseVelocity(samples, 155L, restPosition)

@@ -1,5 +1,6 @@
 package com.example.feature.library
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,11 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.Work
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -222,12 +227,23 @@ internal fun BookDetailHeroSection(
           // integrate it by real elapsed time; when neither deltas nor
           // inertia are active the loop suspends again, as before.
           var lastFrameNanos: Long? = null
-          while (stageCamera.hasPendingCameraUpdates || stageCamera.isInertiaActive) {
+          while (
+            stageCamera.hasPendingCameraUpdates ||
+              stageCamera.isInertiaActive ||
+              stageCamera.isAutoReturnActive
+          ) {
             withFrameNanos { frameNanos ->
               stageCamera.flushPendingCameraUpdates()
               val previous = lastFrameNanos
-              if (previous != null && stageCamera.isInertiaActive) {
-                stageCamera.advanceInertia((frameNanos - previous) / 1_000_000_000f)
+              if (previous != null) {
+                val dtSeconds = (frameNanos - previous) / 1_000_000_000f
+                if (stageCamera.isInertiaActive) {
+                  stageCamera.advanceInertia(dtSeconds)
+                } else if (stageCamera.isAutoReturnActive) {
+                  // A background gap pauses the return inside
+                  // advanceAutoReturn instead of jumping the pose.
+                  stageCamera.advanceAutoReturn(dtSeconds)
+                }
               }
               lastFrameNanos = frameNanos
             }
@@ -274,6 +290,65 @@ internal fun BookDetailHeroSection(
       // DipeTheme.motion specs. Rapid requests coalesce: only the latest
       // target is ever selected.
       val motion = DipeTheme.motion
+      // Automatic return rest wait: 5 s of foreground time only, after
+      // inertia has fully ended (the camera schedules the wait). Each
+      // resumed segment consumes its elapsed time into the camera, so
+      // backgrounding neither fires the return unseen nor restarts or
+      // jumps it on foreground. Generation checks make a wait callback
+      // from a cancelled interaction inert. Reduce-motion cancels any
+      // armed wait/return and never starts autonomous motion.
+      val lifecycleOwner = LocalLifecycleOwner.current
+      var isResumed by
+        remember(lifecycleOwner) {
+          mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+          )
+        }
+      DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+          isResumed =
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        isResumed =
+          lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+      }
+      LaunchedEffect(
+        stageCamera,
+        stageCamera.autoReturnPhase,
+        stageCamera.autoReturnGeneration,
+        isResumed,
+        motion.reduceMotion,
+      ) {
+        if (motion.reduceMotion) {
+          stageCamera.cancelAutoReturn()
+          return@LaunchedEffect
+        }
+        if (
+          stageCamera.autoReturnPhase !=
+            com.example.core.designsystem.components.BookStage3dAutoReturnPhase.WAITING ||
+            !isResumed
+        ) {
+          return@LaunchedEffect
+        }
+        val generation = stageCamera.autoReturnGeneration
+        val remainingMillis = stageCamera.autoReturnWaitRemainingMillis(generation)
+        if (remainingMillis <= 0L) {
+          stageCamera.beginAutoReturn(generation)
+          return@LaunchedEffect
+        }
+        val segmentStartMillis = SystemClock.elapsedRealtime()
+        try {
+          delay(remainingMillis)
+          stageCamera.beginAutoReturn(generation)
+        } finally {
+          stageCamera.consumeAutoReturnWait(
+            generation = generation,
+            elapsedMillis = SystemClock.elapsedRealtime() - segmentStartMillis,
+          )
+        }
+      }
       val transitionScope = rememberCoroutineScope()
       val stageAlpha = remember { Animatable(0f) }
       val stageOffsetXDp = remember { Animatable(0f) }
@@ -855,6 +930,16 @@ private fun Modifier.bookDetailStageRotationGesture(
           val change = event.changes.firstOrNull { it.id == down.id } ?: break
           if (!change.pressed) {
             if (lock == BookDetailStageGestureLock.ROTATE) change.consume()
+            // A normal rotation release arms the automatic return rest
+            // behavior (unless reduce-motion): momentum runs first when
+            // allowed, then the camera schedules the 5 s wait at its
+            // natural end; a held-still or slow release simply waits
+            // from the presented pose. Scroll, second finger and
+            // cancellation never arm it.
+            val normalRotationRelease =
+              lock == BookDetailStageGestureLock.ROTATE &&
+                event.type == PointerEventType.Release &&
+                !reduceMotion
             if (
               bookDetailStageInertiaReleaseAllowed(
                 lock = lock,
@@ -888,6 +973,9 @@ private fun Modifier.bookDetailStageRotationGesture(
                 yawVelDegPerSec = angular.x,
                 pitchVelDegPerSec = angular.y,
               )
+            }
+            if (normalRotationRelease) {
+              camera.armAutoReturnAfterManualRelease()
             }
             break
           }
