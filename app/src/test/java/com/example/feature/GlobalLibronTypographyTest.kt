@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -198,6 +199,10 @@ class GlobalLibronTypographyTest {
     assertEquals(FontWeight.Normal, authorStyle.fontWeight)
     assertEquals(FontStyle.Normal, authorStyle.fontStyle)
 
+    // Etapa 1: administration actions live at the end of the screen.
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_add_edition_button"))
     val addEditionStyle =
       composeTestRule.onNodeWithText(addEditionLabel, useUnmergedTree = true).resolvedStyle()
     assertEquals(AlloFontFamily, addEditionStyle.fontFamily)

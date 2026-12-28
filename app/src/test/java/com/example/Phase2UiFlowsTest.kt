@@ -177,7 +177,7 @@ class Phase2UiFlowsTest {
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasText("Editora 34"))
-    composeTestRule.onNodeWithText("Editora 34").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Editora 34").performScrollTo().assertIsDisplayed()
 
     // Explicit edition controls replace the old pager swipe (stage D):
     // previous is disabled on the first edition, next selects the second.
@@ -187,13 +187,13 @@ class Phase2UiFlowsTest {
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasText("Penguin Classics"))
-    composeTestRule.onNodeWithText("Penguin Classics").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Penguin Classics").performScrollTo().assertIsDisplayed()
 
-    // Open comparison sheet
+    // Open comparison sheet (administration lives at the end since Etapa 1)
     composeTestRule
-      .onNodeWithTag("book_detail_compare_editions_button")
-      .performScrollTo()
-      .performClick()
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_compare_editions_button"))
+    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performClick()
     composeTestRule.onNodeWithTag("edition_comparison_sheet").assertIsDisplayed()
     composeTestRule.onNodeWithTag("compare_edition_card_10").assertIsDisplayed()
     composeTestRule.onNodeWithTag("compare_edition_card_11").assertIsDisplayed()
@@ -797,6 +797,9 @@ class Phase2UiFlowsTest {
     composeTestRule.waitForIdle()
 
     // Conditional sections + disabled checking state render cleanly
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_check_updates_button"))
     composeTestRule.onNodeWithTag("book_detail_check_updates_button").assertIsNotEnabled()
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
@@ -822,6 +825,9 @@ class Phase2UiFlowsTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 71L
     }
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_edition_indicator"))
     composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertTextContains("Edition 2 of 2")
 
     // Copy on edition 2 is not active -> can switch active copy

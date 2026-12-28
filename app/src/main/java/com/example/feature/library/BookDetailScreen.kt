@@ -214,18 +214,9 @@ internal fun BookDetailScreen(
                 widthClass = widthClass,
                 language = language,
                 horizontalPadding = horizontalPadding,
-                isCheckingUpdates = uiState.isCheckingUpdates,
-                isFeaturedOnHome = uiState.isFeaturedOnHome,
                 onNavigateBack = actions.onNavigateBack,
                 onOpenWorkEdit = { modalState.showWorkEditSheet = true },
                 onToggleFavorite = actions.onToggleFavorite,
-                onOpenEditionEdit = { edition -> modalState.editingEdition = edition },
-                onSetPrimaryEdition = actions.onSetPrimaryEdition,
-                onOpenAddEdition = { modalState.showAddEditionSheet = true },
-                onOpenComparison = { modalState.showComparisonSheet = true },
-                onRequestDeleteEdition = { edition -> modalState.editionPendingDelete = edition },
-                onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
-                onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
                 topInsetPadding = topInsetPadding,
                 sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
                 sharedCoverRevealed = sharedCoverRevealed,
@@ -345,6 +336,25 @@ internal fun BookDetailScreen(
                 journeys = detail.journeys,
                 language = language,
                 resources = resources,
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+              )
+            }
+
+            item(key = "detail_administration", contentType = "administration_section") {
+              BookDetailAdministrationSection(
+                editions = editions,
+                focusedEdition = focusedEdition,
+                isCheckingUpdates = uiState.isCheckingUpdates,
+                isFeaturedOnHome = uiState.isFeaturedOnHome,
+                onOpenEditionEdit = { edition -> modalState.editingEdition = edition },
+                onSetPrimaryEdition = actions.onSetPrimaryEdition,
+                onOpenAddEdition = { modalState.showAddEditionSheet = true },
+                onOpenComparison = { modalState.showComparisonSheet = true },
+                onRequestDeleteEdition = { edition ->
+                  modalState.editionPendingDelete = edition
+                },
+                onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
+                onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
                 modifier = Modifier.padding(horizontal = horizontalPadding),
               )
             }

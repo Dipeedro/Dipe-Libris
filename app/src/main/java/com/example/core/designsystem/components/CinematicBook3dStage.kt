@@ -303,6 +303,12 @@ fun CinematicBook3dStage(
   // (backArtworkKey/coverUri) changes, so hosts can sync a reveal transition
   // to final materials instead of a fixed delay. Null by default (Lab).
   onFirstFrameReadyChanged: ((Boolean) -> Unit)? = null,
+  // Etapa 1 hero editorial: exposes the already-resolved cover analysis so
+  // the host can paint its backdrop from the same colors that drive the
+  // spine/back/headband. Null while a photo analysis is still pending, so
+  // hosts never paint provisional colors that would swap on settle. This
+  // observes the analysis only; rendering and readiness are unchanged.
+  onCoverVisualAnalysisChanged: ((BookCoverVisualAnalysis?) -> Unit)? = null,
   clothHueShiftDeg: Float = 0f,
   clothPatinaIntensity: Float = CLOTH_PATINA_DEFAULT_INTENSITY,
   // Marco 1 formation prototype: 0 = flat 2D cover, 1 = complete book.
@@ -590,6 +596,18 @@ fun CinematicBook3dStage(
 
   LaunchedEffect(isFirstFrameReady, backArtworkKey, coverUri) {
     onFirstFrameReadyChanged?.invoke(isFirstFrameReady)
+  }
+
+  val settledCoverAnalysis =
+    when {
+      hasResolvedPhotoAnalysis -> resolvedPhotoAnalysis
+      activeUri == null -> typographicAnalysis
+      photoAnalysisState == StagePhotoAnalysisState.UNAVAILABLE &&
+        isPhotoAnalysisSettled -> typographicAnalysis
+      else -> null
+    }
+  LaunchedEffect(settledCoverAnalysis, backArtworkKey, coverUri) {
+    onCoverVisualAnalysisChanged?.invoke(settledCoverAnalysis)
   }
 
   val enableAdaptiveHeadband = showTypographicFront || hasResolvedPhotoAnalysis

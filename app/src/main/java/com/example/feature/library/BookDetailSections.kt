@@ -20,7 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.TabletAndroid
@@ -829,6 +834,173 @@ internal fun DeleteBookSection(
         text = stringResource(R.string.book_detail_delete),
         style = DipeTheme.typography.uiLabel,
         color = MaterialTheme.colorScheme.error,
+      )
+    }
+  }
+}
+
+/**
+ * Etapa 1 hero editorial: administration grouped at the end of the screen,
+ * out of the book's surroundings. Same callbacks and testTags the hero
+ * carried; only the presentation moved.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BookDetailAdministrationSection(
+  editions: List<com.example.core.model.EditionWithBookCopies>,
+  focusedEdition: com.example.core.model.Edition?,
+  isCheckingUpdates: Boolean,
+  isFeaturedOnHome: Boolean,
+  onOpenEditionEdit: (com.example.core.model.Edition) -> Unit,
+  onSetPrimaryEdition: (Long) -> Unit,
+  onOpenAddEdition: () -> Unit,
+  onOpenComparison: () -> Unit,
+  onRequestDeleteEdition: (com.example.core.model.Edition) -> Unit,
+  onCheckMetadataUpdates: () -> Unit,
+  onToggleFeaturedOnHome: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(modifier = modifier.testTag("book_detail_administration_section")) {
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      verticalArrangement = Arrangement.Center,
+    ) {
+      if (focusedEdition != null) {
+        TextButton(
+          onClick = { onOpenEditionEdit(focusedEdition) },
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .testTag("book_detail_edit_edition_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.book_detail_edit_edition),
+            style = DipeTheme.typography.uiLabel,
+          )
+        }
+        if (!focusedEdition.isPrimary && editions.size > 1) {
+          TextButton(
+            onClick = { onSetPrimaryEdition(focusedEdition.id) },
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .testTag("book_detail_set_primary_edition_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.book_detail_set_primary_edition),
+              style = DipeTheme.typography.uiLabel,
+            )
+          }
+        }
+      }
+      TextButton(
+        onClick = onOpenAddEdition,
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_add_edition_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Add,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text = stringResource(R.string.book_detail_add_edition),
+          style = DipeTheme.typography.uiLabel,
+        )
+      }
+      if (editions.size >= 2) {
+        TextButton(
+          onClick = onOpenComparison,
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .testTag("book_detail_compare_editions_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Outlined.CompareArrows,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = stringResource(R.string.book_detail_compare_editions),
+            style = DipeTheme.typography.uiLabel,
+          )
+        }
+      }
+    }
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      verticalArrangement = Arrangement.Center,
+    ) {
+      TextButton(
+        onClick = onCheckMetadataUpdates,
+        enabled = !isCheckingUpdates,
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_check_updates_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.AutoAwesome,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text =
+            if (isCheckingUpdates) "…"
+            else stringResource(R.string.detail_check_updates),
+          style = DipeTheme.typography.uiLabel,
+        )
+      }
+      TextButton(
+        onClick = { onToggleFeaturedOnHome(!isFeaturedOnHome) },
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_feature_home_button"),
+      ) {
+        Icon(
+          imageVector =
+            if (isFeaturedOnHome) Icons.Filled.Home else Icons.Outlined.Home,
+          contentDescription = null,
+          tint =
+            if (isFeaturedOnHome) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text =
+            stringResource(
+              if (isFeaturedOnHome) R.string.book_detail_remove_home_feature
+              else R.string.book_detail_feature_on_home,
+            ),
+          style = DipeTheme.typography.uiLabel,
+          color =
+            if (isFeaturedOnHome) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary,
+        )
+      }
+      if (focusedEdition != null && editions.size > 1) {
+        TextButton(
+          onClick = { onRequestDeleteEdition(focusedEdition) },
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .testTag("book_detail_delete_edition_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.book_detail_delete_edition),
+            style = DipeTheme.typography.uiLabelMedium,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+    }
+    if (isFeaturedOnHome) {
+      Text(
+        text = stringResource(R.string.book_detail_featured_on_home_hint),
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("book_detail_feature_home_hint"),
       )
     }
   }

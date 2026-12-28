@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
@@ -406,13 +407,18 @@ class HomeFeaturedSelectionTest {
 
       assertEquals("Destacar na página inicial", featureLabel)
 
-      composeTestRule.waitUntil(3_000) {
+      // Etapa 1: administration (feature on home) lives at the end.
+      composeTestRule.waitUntil(5_000) {
         composeTestRule
-          .onAllNodes(androidx.compose.ui.test.hasTestTag("book_detail_feature_home_button"))
+          .onAllNodes(androidx.compose.ui.test.hasTestTag("book_detail_lazy_column"))
           .fetchSemanticsNodes()
           .isNotEmpty()
       }
-      composeTestRule.onNodeWithTag("book_detail_feature_home_button").performScrollTo()
+      composeTestRule
+        .onNodeWithTag("book_detail_lazy_column")
+        .performScrollToNode(
+          androidx.compose.ui.test.hasTestTag("book_detail_feature_home_button")
+        )
       composeTestRule.onNodeWithText(featureLabel).assertIsDisplayed()
       composeTestRule.onNodeWithTag("book_detail_feature_home_hint").assertDoesNotExist()
 
