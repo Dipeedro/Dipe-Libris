@@ -56,33 +56,42 @@ import kotlinx.coroutines.flow.first
  * progress 1 the overlay stage box coincides exactly with the hero stage box,
  * so handoff is a same-frame swap with no visual jump.
  *
- * Duration: the brief asks for a nominal 4-6s contextual animation. The Lab
- * sweet spot was 2.5s for formation alone; with travel added we take the
- * floor of the brief, 4s, with an asymmetric front-loaded curve so formation
- * is perceptible from the start and the long tail is accommodation at the
- * hero. Pedro judges on device; calibrating down is a one-constant change.
+ * Marco 6A choreography: the entry clock is 2.5s (the Lab sweet spot)
+ * with a near-linear formation curve, so the Marco 1 per-property
+ * smoothsteps do the drawing instead of being rushed by a front-loaded
+ * bezier, and travel lags formation by 6% of the timeline so the cover
+ * gains body on the card (desprendimento) before it departs. Groove,
+ * shadow and travel settle together at the landing; there is no dead
+ * accommodation tail.
  *
  * Marco 3 reuses this exact controller, overlay, coordinate space and
  * formation motor for the return. The grid origin identity and scroll
  * snapshot are retained transiently while the detail is open; on back the
  * overlay is prepared invisibly over the hero (same C1 gate), navigation
  * pops under it, the library restores scroll and re-measures the exact
- * card, and one mirrored 800ms clock (Marco 3.1) drives formation 1 -> 0 plus travel back
+ * card, and one return clock drives formation 1 -> 0 plus travel back
  * to the card artwork. No second transition system, no invented bounds:
  * if the exact card cannot be re-measured, it falls back cleanly.
+ *
+ * Marco 6A: the return is 1s with its own reversal curves (not a temporal
+ * mirror of the entry): the book leaves the hero still formed, un-forms
+ * through the whole trip and flattens only at the landing.
  */
-/** Marco 2 entry duration, approved on device; do not change in Marco 3.1. */
-internal const val SHARED_COVER_DURATION_MS = 4_000
-/** Marco 3.1: the return is a fast 800ms reversal of the same formation. */
-internal const val SHARED_COVER_RETURN_DURATION_MS = 800
+/** Marco 6A entry duration: 2.5s, the Lab formation sweet spot. */
+internal const val SHARED_COVER_DURATION_MS = 2_500
+/** Marco 6A: the return is a 1s physical reversal of the formation. */
+internal const val SHARED_COVER_RETURN_DURATION_MS = 1_000
 internal const val SHARED_COVER_PREPARE_TIMEOUT_MS = 2_500L
 internal const val SHARED_COVER_DESTINATION_TIMEOUT_MS = 1_500L
 internal const val SHARED_COVER_ANIMATION_WATCHDOG_MS = SHARED_COVER_DURATION_MS + 1_000L
 internal const val SHARED_COVER_RETURN_WATCHDOG_MS = SHARED_COVER_RETURN_DURATION_MS + 1_000L
-/** Marco 5: cancelling the entry flight reverses in the return regime. */
-internal const val SHARED_COVER_ENTRY_CANCEL_DURATION_MS = SHARED_COVER_RETURN_DURATION_MS
+/** Marco 6A: entry-cancel reversal is proportional to the visual state
+ * already formed/travelled, between these bounds (see
+ * [sharedCoverEntryCancelDurationMs]). */
+internal const val SHARED_COVER_ENTRY_CANCEL_MIN_DURATION_MS = 250
+internal const val SHARED_COVER_ENTRY_CANCEL_MAX_DURATION_MS = 1_000
 internal const val SHARED_COVER_ENTRY_CANCEL_WATCHDOG_MS =
-  SHARED_COVER_ENTRY_CANCEL_DURATION_MS + 1_000L
+  SHARED_COVER_ENTRY_CANCEL_MAX_DURATION_MS + 1_000L
 /** Marco 5 Grid gate: cinema only when >=70% of the real cover is visible. */
 internal const val SHARED_COVER_GRID_MIN_VISIBLE_FRACTION = 0.70f
 
@@ -106,8 +115,9 @@ internal enum class SharedCoverPhase {
   RETURN_DONE,
   /**
    * Marco 5: back during the entry flight. Navigation already popped to
-   * the origin under the overlay; the single clock reverses to 0 in the
-   * 800ms return regime, un-forming onto the origin card/highlight.
+   * the origin under the overlay; the single clock reverses to 0 in a
+   * duration proportional to the visual state (Marco 6A, 250-1000ms),
+   * un-forming onto the origin card/highlight.
    */
   ENTRY_CANCELLING,
   /** Entry-cancel handoff done: overlay gone, origin cover revealed. */
@@ -554,7 +564,8 @@ internal class SharedCoverTransitionController {
    * PREPARING never opens; WAITING_DESTINATION is still flat on the
    * origin cover, so the caller pops and the handoff is synchronous;
    * ANIMATING pops under the overlay and [animateEntryCancel] reverses
-   * the single clock to the origin card/highlight in 800ms. A second
+   * the single clock to the origin card/highlight, proportionally to how
+   * much of the flight is visually done (Marco 6A). A second
    * press while cancelling is consumed with no state change. After the
    * detail has landed (DONE) this is NONE and back is the normal
    * origin-dependent return/pop.
@@ -601,11 +612,14 @@ internal class SharedCoverTransitionController {
   suspend fun animateEntryCancel() {
     if (phase != SharedCoverPhase.ENTRY_CANCELLING) return
     val generation = request?.generation ?: return
+    // Marco 6A: duration from the visual state at the back press, not
+    // from elapsed time alone; retracing the same clock keeps every
+    // property continuous back to the origin configuration.
+    val durationMs = sharedCoverEntryCancelDurationMs(progress.value)
     try {
       progress.animateTo(
         targetValue = 0f,
-        animationSpec =
-          tween(durationMillis = SHARED_COVER_ENTRY_CANCEL_DURATION_MS, easing = LinearEasing),
+        animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
       )
     } catch (cancelled: CancellationException) {
       if (isCurrentGeneration(generation) &&
@@ -1137,9 +1151,34 @@ internal fun Rect.isValidSharedCoverBounds(): Boolean =
   width > 8f && height > 8f && left.isFinite() && top.isFinite() && width.isFinite() &&
     height.isFinite()
 
-/** Front-loaded asymmetric curve: decided start, long accommodation. */
-internal val SharedCoverFormationEasing = CubicBezierEasing(0.22f, 0.61f, 0.21f, 1f)
-internal val SharedCoverTravelEasing = CubicBezierEasing(0.33f, 0.72f, 0.24f, 1f)
+/**
+ * Marco 6A entry formation: near-linear in the global clock with soft
+ * extremes. The Marco 1 per-property windows (boards, pose, thickness,
+ * overhang, groove, shadow) are themselves smoothsteps of this value;
+ * the old front-loaded bezier rushed them all in the first third and
+ * left a 2s dead tail. Here formation crosses 0.5 near 1.0s of 2.5s and
+ * consolidation (groove/shadow) finishes with the landing.
+ */
+internal val SharedCoverFormationEasing = CubicBezierEasing(0.30f, 0.05f, 0.35f, 0.95f)
+
+/**
+ * Marco 6A entry travel: the clock is remapped through a window that
+ * starts at 6% of the timeline (150ms), so the cover gains body still
+ * on the card before the main displacement begins (desprendimento).
+ * The window is continuous, not a step, and travel still lands exactly
+ * at 1 with the hero handoff.
+ */
+internal const val SHARED_COVER_TRAVEL_LAG_FRACTION = 0.06f
+internal val SharedCoverTravelEasing = CubicBezierEasing(0.40f, 0f, 0.25f, 1f)
+
+/**
+ * Marco 6A return curves, calibrated for the 1s reversal instead of
+ * mirroring the entry: the book leaves the hero still formed
+ * (formation ~0.87 at 200ms), un-forms through the whole trip and is
+ * flat only at the landing. Travel departs decidedly and lands soft.
+ */
+internal val SharedCoverReturnFormationEasing = CubicBezierEasing(0.38f, 0f, 0.30f, 1f)
+internal val SharedCoverReturnTravelEasing = CubicBezierEasing(0.30f, 0.10f, 0.25f, 1f)
 
 internal fun sharedCoverDisplayedProgress(phase: SharedCoverPhase, clock: Float): Float =
   when (phase) {
@@ -1160,20 +1199,44 @@ internal fun sharedCoverDisplayedProgress(phase: SharedCoverPhase, clock: Float)
 internal fun sharedCoverFormationProgress(clock: Float): Float =
   SharedCoverFormationEasing.transform(clock.coerceIn(0f, 1f))
 
-internal fun sharedCoverTravelFactor(clock: Float): Float =
-  SharedCoverTravelEasing.transform(clock.coerceIn(0f, 1f))
+internal fun sharedCoverTravelFactor(clock: Float): Float {
+  val remapped =
+    ((clock.coerceIn(0f, 1f) - SHARED_COVER_TRAVEL_LAG_FRACTION) /
+      (1f - SHARED_COVER_TRAVEL_LAG_FRACTION))
+      .coerceIn(0f, 1f)
+  return SharedCoverTravelEasing.transform(remapped)
+}
 
 /**
- * Return curves: the same asymmetric easings mirrored, so un-forming is
- * perceptible from the start (formation drops decidedly) and the final
- * flattening/landing into the grid accommodates elegantly instead of
- * snapping flat at the end. One clock; formationProgress is derived.
+ * Marco 6A entry-cancel duration from the visual state at the back
+ * press: the larger of formed amount and travelled amount (formation
+ * already carries consolidation, since groove/shadow are its late
+ * windows), scaled to the 1s reversal regime and clamped to
+ * [250, 1000]ms. Back near the card reverses short; back near the
+ * landing retraces the full regime. Deterministic in the clock value
+ * the overlay is actually displaying.
+ */
+internal fun sharedCoverEntryCancelDurationMs(clock: Float): Int {
+  val visualWork =
+    maxOf(sharedCoverFormationProgress(clock), sharedCoverTravelFactor(clock))
+  return (visualWork * SHARED_COVER_ENTRY_CANCEL_MAX_DURATION_MS)
+    .roundToInt()
+    .coerceIn(
+      SHARED_COVER_ENTRY_CANCEL_MIN_DURATION_MS,
+      SHARED_COVER_ENTRY_CANCEL_MAX_DURATION_MS,
+    )
+}
+
+/**
+ * Return formation/travel remaining at [clock]: own reversal curves
+ * (Marco 6A), 1 at the hero and 0 only at the landing. One clock;
+ * formationProgress is derived.
  */
 internal fun sharedCoverReturnFormationProgress(clock: Float): Float =
-  1f - SharedCoverFormationEasing.transform(clock.coerceIn(0f, 1f))
+  1f - SharedCoverReturnFormationEasing.transform(clock.coerceIn(0f, 1f))
 
 internal fun sharedCoverReturnTravelFactor(clock: Float): Float =
-  1f - SharedCoverTravelEasing.transform(clock.coerceIn(0f, 1f))
+  1f - SharedCoverReturnTravelEasing.transform(clock.coerceIn(0f, 1f))
 
 internal fun sharedCoverDisplayedFormation(phase: SharedCoverPhase, clock: Float): Float =
   when (phase) {

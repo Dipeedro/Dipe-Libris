@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
  * Regression for the Marco 2 stuck-flat-cover bug: the shell trigger used to
  * be keyed by phase, so animateToHero moving to ANIMATING cancelled its own
  * coroutine at progress 0. These tests compose the exact effects the shell
- * installs, drive navigation/bounds, and advance the frame clock past 4s.
+ * installs, drive navigation/bounds, and advance the frame clock past 2.5s.
  */
 @RunWith(RobolectricTestRunner::class)
 class SharedCoverTransitionEffectsTest {
@@ -85,7 +85,7 @@ class SharedCoverTransitionEffectsTest {
       200.dp,
       360.dp,
     )
-    composeTestRule.mainClock.advanceTimeBy(3_200)
+    composeTestRule.mainClock.advanceTimeBy(1_700)
     composeTestRule.runOnIdle {}
 
     assertEquals(1f, controller.progress.value, 0.0001f)
@@ -110,7 +110,7 @@ class SharedCoverTransitionEffectsTest {
     controller.onDestinationBounds(7L, 11L, destination, 200.dp, 360.dp)
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     composeTestRule.mainClock.advanceTimeBy(700)
@@ -136,7 +136,7 @@ class SharedCoverTransitionEffectsTest {
     controller.onDestinationBounds(8L, 12L, destination, 200.dp, 360.dp)
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     assertTrue(controller.revealedFor(8L))
@@ -242,7 +242,7 @@ class SharedCoverTransitionEffectsTest {
     assertEquals(SharedCoverPhase.ANIMATING, controller.phase)
     assertEquals(8L, controller.request?.workId)
 
-    composeTestRule.mainClock.advanceTimeBy(3_800)
+    composeTestRule.mainClock.advanceTimeBy(2_200)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     assertTrue(controller.revealedFor(8L))
@@ -277,7 +277,7 @@ class SharedCoverTransitionEffectsTest {
     )
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     composeTestRule.mainClock.advanceTimeBy(700)
@@ -315,16 +315,16 @@ class SharedCoverTransitionEffectsTest {
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
 
-    // Marco 3.1: return clock is exactly 800ms; entry stays 4s.
-    assertEquals(800, SHARED_COVER_RETURN_DURATION_MS)
-    assertEquals(4_000, SHARED_COVER_DURATION_MS)
+    // Marco 6A: return clock is exactly 1s; entry is 2.5s.
+    assertEquals(1_000, SHARED_COVER_RETURN_DURATION_MS)
+    assertEquals(2_500, SHARED_COVER_DURATION_MS)
     composeTestRule.mainClock.advanceTimeBy(400)
     assertEquals(SharedCoverPhase.RETURN_ANIMATING, controller.phase)
     assertTrue(controller.displayedFormation in 0.01f..0.99f)
     assertTrue(controller.displayedTravelFactor in 0.01f..0.99f)
     assertEquals(7L, controller.hiddenOriginWorkId)
 
-    composeTestRule.mainClock.advanceTimeBy(500)
+    composeTestRule.mainClock.advanceTimeBy(700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.RETURN_DONE, controller.phase)
     assertEquals(0f, controller.displayedFormation, 0.0001f)
@@ -377,7 +377,7 @@ class SharedCoverTransitionEffectsTest {
     )
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     composeTestRule.mainClock.advanceTimeBy(700)
     composeTestRule.runOnIdle {}

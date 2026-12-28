@@ -72,12 +72,23 @@ class SharedCoverTransitionTest {
       previousFormation = formation
       previousTravel = travel
     }
-    // Asymmetric front-loaded curve: formation is already perceptible in the
-    // first tenth of the 4s clock, unlike a symmetric ease-in-out.
-    assertTrue(sharedCoverFormationProgress(0.1f) > 0.2f)
-    assertTrue(sharedCoverFormationProgress(0.25f) > 0.45f)
-    // Long accommodation: the last tenth moves little.
-    assertTrue(sharedCoverFormationProgress(1f) - sharedCoverFormationProgress(0.9f) < 0.05f)
+    // Marco 6A distribution: formation is progressive from the start but
+    // no longer concentrated in the first third (the old front-loaded
+    // curve delivered 0.57 at 20% of the clock and left a dead tail).
+    assertTrue(sharedCoverFormationProgress(0.1f) in 0.01f..0.15f)
+    assertTrue(sharedCoverFormationProgress(0.2f) < 0.30f)
+    assertTrue(sharedCoverFormationProgress(0.5f) in 0.60f..0.80f)
+    // Consolidation is still moving in the last fifth and finishes
+    // exactly at the landing: no dead tail, no snap.
+    assertTrue(sharedCoverFormationProgress(0.8f) in 0.90f..0.98f)
+    assertTrue(sharedCoverFormationProgress(1f) - sharedCoverFormationProgress(0.8f) > 0.02f)
+    // Desprendimento: travel lags formation early (6% window), then
+    // catches up and lands together with it.
+    assertEquals(0f, sharedCoverTravelFactor(SHARED_COVER_TRAVEL_LAG_FRACTION), 0.0001f)
+    assertTrue(sharedCoverTravelFactor(0.1f) < sharedCoverFormationProgress(0.1f))
+    assertTrue(sharedCoverTravelFactor(0.25f) < sharedCoverFormationProgress(0.25f))
+    assertTrue(sharedCoverTravelFactor(0.5f) in 0.60f..0.80f)
+    assertTrue(sharedCoverTravelFactor(0.9f) > 0.95f)
   }
 
   @Test
@@ -187,9 +198,17 @@ class SharedCoverTransitionTest {
       previousFormation = formation
       previousTravel = travel
     }
-    // Un-forming is perceptible from the start, landing accommodates.
-    assertTrue(sharedCoverReturnFormationProgress(0.1f) < 0.8f)
+    // Marco 6A reversal: leaves the hero still formed, un-forms through
+    // the whole trip and is flat only at the landing (the old mirrored
+    // curve collapsed to ~0.09 by 400ms and slid flat the rest).
+    assertTrue(sharedCoverReturnFormationProgress(0.2f) > 0.80f)
+    assertTrue(sharedCoverReturnFormationProgress(0.4f) in 0.35f..0.60f)
+    assertTrue(sharedCoverReturnFormationProgress(0.6f) in 0.05f..0.30f)
+    assertTrue(sharedCoverReturnFormationProgress(0.8f) > 0.01f)
     assertTrue(sharedCoverReturnFormationProgress(0.9f) < 0.05f)
+    // Travel departs decidedly and lands soft.
+    assertTrue(sharedCoverReturnTravelFactor(0.2f) in 0.65f..0.85f)
+    assertTrue(sharedCoverReturnTravelFactor(0.7f) < 0.15f)
     // Displayed state by phase: formed at hero while waiting, flat at done.
     assertEquals(
       1f,
@@ -206,6 +225,33 @@ class SharedCoverTransitionTest {
       sharedCoverDisplayedTravelFactor(SharedCoverPhase.RETURN_DONE, 1f),
       0.0001f,
     )
+  }
+
+  @Test
+  fun entryCancelDurationIsProportionalToVisualState() {
+    // Marco 6A: 250-1000ms from the visual state (formed/travelled),
+    // monotonic in the clock, exact at both bounds.
+    assertEquals(2_500, SHARED_COVER_DURATION_MS)
+    assertEquals(1_000, SHARED_COVER_RETURN_DURATION_MS)
+    assertEquals(250, sharedCoverEntryCancelDurationMs(0f))
+    assertEquals(250, sharedCoverEntryCancelDurationMs(0.1f))
+    val at25 = sharedCoverEntryCancelDurationMs(0.25f)
+    val at50 = sharedCoverEntryCancelDurationMs(0.5f)
+    val at75 = sharedCoverEntryCancelDurationMs(0.75f)
+    assertTrue(at25 in 250..400)
+    assertTrue(at50 in 600..800)
+    assertTrue(at75 in 850..1_000)
+    assertEquals(1_000, sharedCoverEntryCancelDurationMs(1f))
+    var previous = 0
+    for (step in 0..100) {
+      val duration = sharedCoverEntryCancelDurationMs(step / 100f)
+      assertTrue(duration in 250..1_000)
+      assertTrue(duration >= previous)
+      previous = duration
+    }
+    // Visual, not just elapsed: at 25% of the clock only ~27% of the
+    // formation exists, so the reversal is far below 25% of the entry.
+    assertTrue(at25 < SHARED_COVER_DURATION_MS / 4)
   }
 
   @Test

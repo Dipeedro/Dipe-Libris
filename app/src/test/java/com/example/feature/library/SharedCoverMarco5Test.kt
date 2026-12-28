@@ -364,7 +364,7 @@ class SharedCoverMarco5Test {
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.ANIMATING, controller.phase)
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     assertTrue(controller.revealedFor(7L))
@@ -402,7 +402,7 @@ class SharedCoverMarco5Test {
     controller.onDestinationBounds(7L, 11L, destination, 200.dp, 360.dp)
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     // New opening inside the 600ms cleanup window keeps its request.
@@ -436,7 +436,7 @@ class SharedCoverMarco5Test {
   }
 
   @Test
-  fun backDuringFlightReversesToOriginIn800ms() {
+  fun backDuringFlightReversesToOriginProportionally() {
     val controller = SharedCoverTransitionController()
     assertTrue(controller.start(book(), origin, itemIndex = 5))
     setEffects(controller)
@@ -467,7 +467,7 @@ class SharedCoverMarco5Test {
     composeTestRule.mainClock.advanceTimeBy(400)
     assertEquals(SharedCoverPhase.ENTRY_CANCELLING, controller.phase)
     assertTrue(controller.displayedFormation < formationAtBack)
-    composeTestRule.mainClock.advanceTimeBy(500)
+    composeTestRule.mainClock.advanceTimeBy(700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.ENTRY_CANCEL_DONE, controller.phase)
     assertEquals(0f, controller.displayedFormation, 0.0001f)
@@ -486,7 +486,7 @@ class SharedCoverMarco5Test {
     controller.onDestinationBounds(8L, 12L, destination, 200.dp, 360.dp)
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     assertTrue(controller.revealedFor(8L))
@@ -577,7 +577,7 @@ class SharedCoverMarco5Test {
     )
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     composeTestRule.mainClock.advanceTimeBy(700)
     composeTestRule.runOnIdle {}
@@ -619,7 +619,7 @@ class SharedCoverMarco5Test {
     )
     composeTestRule.mainClock.advanceTimeByFrame()
     composeTestRule.runOnIdle {}
-    composeTestRule.mainClock.advanceTimeBy(4_200)
+    composeTestRule.mainClock.advanceTimeBy(2_700)
     composeTestRule.runOnIdle {}
     assertEquals(SharedCoverPhase.DONE, controller.phase)
     // Entry cancel no longer applies; the Marco 3 return owns back.
