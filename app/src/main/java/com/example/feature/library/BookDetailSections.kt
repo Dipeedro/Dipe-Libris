@@ -49,7 +49,6 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.components.EditorialProgressBar
-import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.contributorRoleLabel
 import com.example.core.designsystem.components.copyMediaTypeLabel
@@ -125,10 +124,7 @@ internal fun CurrentReadingJourneySection(
 ) {
   Column(
     modifier = modifier.fillMaxWidth(),
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
   ) {
-    EditorialSectionHeader(title = stringResource(R.string.journey_section_current))
-
     if (activeJourney != null) {
       val session = activeJourney.session
       val totalPages =
@@ -359,9 +355,7 @@ internal fun ReadingStatusSection(
 
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
   ) {
-    EditorialSectionHeader(title = stringResource(R.string.book_detail_status_label))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
@@ -398,15 +392,8 @@ internal fun EditionCopiesSection(
 ) {
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
   ) {
-    EditorialSectionHeader(
-      title = stringResource(R.string.book_detail_copies_section),
-      actionLabel = stringResource(R.string.book_detail_add_copy),
-      actionTag = "book_detail_add_copy_button",
-      onAction = onAddCopy,
-    )
-
     if (copies.isEmpty()) {
       Text(
         text = stringResource(R.string.book_detail_no_copies),
@@ -427,6 +414,25 @@ internal fun EditionCopiesSection(
             },
           )
         }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.End,
+    ) {
+      TextButton(
+        onClick = onAddCopy,
+        contentPadding = PaddingValues(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs),
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_add_copy_button"),
+      ) {
+        Text(
+          text = stringResource(R.string.book_detail_add_copy),
+          style = DipeTheme.typography.uiLabel,
+          color = MaterialTheme.colorScheme.secondary,
+        )
       }
     }
   }
@@ -526,9 +532,7 @@ internal fun WorkSynopsisSection(
 ) {
   Column(
     modifier = modifier.testTag("book_detail_synopsis_section"),
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
   ) {
-    EditorialSectionHeader(title = stringResource(R.string.detail_synopsis_section))
     EditorialSurfaceCard(
       containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
       contentPadding = PaddingValues(DipeSpacing.md),
@@ -550,9 +554,7 @@ internal fun WorkContributorsSection(
 ) {
   Column(
     modifier = modifier.testTag("book_detail_contributors_section"),
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
   ) {
-    EditorialSectionHeader(title = stringResource(R.string.detail_contributors_section))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
@@ -665,9 +667,7 @@ internal fun ReadingHistorySection(
 ) {
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
   ) {
-    EditorialSectionHeader(title = stringResource(R.string.journey_section_history))
     if (journeys.isEmpty()) {
       Text(
         text = stringResource(R.string.journey_no_history),

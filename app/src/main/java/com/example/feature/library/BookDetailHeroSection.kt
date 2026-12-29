@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,15 +22,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,7 +38,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -86,7 +80,6 @@ import com.example.core.model.Work
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -186,7 +179,6 @@ internal fun bookDetailHeroGradientStops(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookDetailHeroSection(
   work: Work,
@@ -250,8 +242,8 @@ internal fun BookDetailHeroSection(
       modifier =
         Modifier.fillMaxWidth()
           .padding(
-            top = (topInsetPadding + DipeSpacing.md - 2.dp).coerceAtLeast(0.dp),
-            bottom = DipeSpacing.lg,
+            top = (topInsetPadding + DipeSpacing.compact - 2.dp).coerceAtLeast(0.dp),
+            bottom = 0.dp,
           ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -312,7 +304,7 @@ internal fun BookDetailHeroSection(
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.md - 2.dp))
+      Spacer(modifier = Modifier.height(DipeSpacing.sm))
 
       // Stage D: one persistent cinematic book for the focused edition.
       // Horizontal drags rotate it through the decoupled Lab camera;
@@ -453,7 +445,6 @@ internal fun BookDetailHeroSection(
           )
         }
       }
-      val transitionScope = rememberCoroutineScope()
       val stageAlpha = remember { Animatable(0f) }
       val stageOffsetXDp = remember { Animatable(0f) }
       val stageOffsetYDp = remember { Animatable(10f) }
@@ -461,21 +452,14 @@ internal fun BookDetailHeroSection(
       val editionKey = stageParams.backArtworkKey
       var readyEditionKey by remember { mutableStateOf<String?>(null) }
       var presentedEditionKey by remember { mutableStateOf<String?>(null) }
-      var pendingTargetIndex by remember { mutableStateOf<Int?>(null) }
-      var pendingDirection by remember { mutableStateOf(0) }
-      var transitionGeneration by remember { mutableStateOf(0) }
-      var transitionJob by remember { mutableStateOf<Job?>(null) }
 
-      LaunchedEffect(focusedIndex) {
-        if (pendingTargetIndex == focusedIndex) pendingTargetIndex = null
-      }
       // Edition changed outside the controls (or first swap after the
       // fade-out): keep the layer hidden until readiness so the reveal
       // never pops in at full opacity.
       LaunchedEffect(editionKey) {
         if (presentedEditionKey != null && presentedEditionKey != editionKey) {
           stageAlpha.snapTo(0f)
-          stageOffsetXDp.snapTo(pendingDirection * 14f)
+          stageOffsetXDp.snapTo(0f)
           stageOffsetYDp.snapTo(6f)
           stageScale.snapTo(0.99f)
         }
@@ -533,52 +517,6 @@ internal fun BookDetailHeroSection(
         stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
       }
 
-      fun requestEditionTransition(delta: Int) {
-        // Marco 6D: the outgoing edition must not keep turning under the fade.
-        stageCamera.stopInertia()
-        val targetIndex =
-          bookDetailEditionTransitionTarget(
-            focusedIndex = focusedIndex,
-            pendingTargetIndex = pendingTargetIndex,
-            delta = delta,
-            editionCount = editions.size,
-          ) ?: return
-        val targetId = editions.getOrNull(targetIndex)?.edition?.id ?: return
-        val direction = if (delta > 0) 1 else -1
-        pendingTargetIndex = targetIndex
-        pendingDirection = direction
-        transitionGeneration += 1
-        val generation = transitionGeneration
-        transitionJob?.cancel()
-        transitionJob =
-          transitionScope.launch {
-            launch {
-              stageOffsetXDp.animateTo(-direction * 14f, motion.standardTween(120))
-            }
-            stageAlpha.animateTo(0f, motion.standardTween(120))
-            // A newer request superseded this one; latest selection wins.
-            if (!isLatestEditionTransition(generation, transitionGeneration)) {
-              return@launch
-            }
-            stageOffsetXDp.snapTo(direction * 14f)
-            stageOffsetYDp.snapTo(6f)
-            stageScale.snapTo(0.99f)
-            if (targetId == focusedEdition?.id) {
-              // Rapid requests netted back to the focused edition: no
-              // edition change will retrigger readiness, so settle back in
-              // directly instead of staying hidden.
-              pendingTargetIndex = null
-              launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
-              launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
-              launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
-              stageScale.animateTo(1f, motion.standardTween(320))
-            } else {
-              onSelectEdition(targetId)
-            }
-          }
-      }
-      val effectiveEditionIndex = pendingTargetIndex ?: focusedIndex
-
       Box(
         modifier =
           Modifier.fillMaxWidth()
@@ -634,65 +572,7 @@ internal fun BookDetailHeroSection(
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.md))
-
-      // Etapa 1: edition selector as a quiet caption of the object.
-      // Administration lives at the end of the screen, not around the book.
-      if (editions.size > 1) {
-        FlowRow(
-          modifier = Modifier.padding(horizontal = horizontalPadding),
-          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          IconButton(
-            onClick = { requestEditionTransition(-1) },
-            enabled = effectiveEditionIndex > 0,
-            modifier = Modifier.testTag("book_detail_previous_edition_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-              contentDescription = stringResource(R.string.book_detail_previous_edition),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-          Text(
-            text =
-              stringResource(
-                R.string.book_detail_editions_pager_indicator,
-                focusedIndex + 1,
-                editions.size,
-              ),
-            style = LocalDipeTypography.current.monoMetadata,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-              Modifier.align(Alignment.CenterVertically)
-                .testTag("book_detail_edition_indicator"),
-          )
-          IconButton(
-            onClick = { requestEditionTransition(1) },
-            enabled = effectiveEditionIndex < editions.lastIndex,
-            modifier = Modifier.testTag("book_detail_next_edition_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-              contentDescription = stringResource(R.string.book_detail_next_edition),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-          if (focusedEdition?.isPrimary == true) {
-            Text(
-              text = "· ${stringResource(R.string.book_detail_primary_edition_badge)}",
-              style = LocalDipeTypography.current.monoMetadata,
-              color = MaterialTheme.colorScheme.secondary,
-              modifier = Modifier.align(Alignment.CenterVertically),
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(DipeSpacing.xs))
-      }
+      Spacer(modifier = Modifier.height(DipeSpacing.compact))
 
       Text(
         text = work.title,
@@ -736,22 +616,7 @@ internal fun BookDetailHeroSection(
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = horizontalPadding),
       )
-      work.primaryGenre?.let { genre ->
-        Spacer(modifier = Modifier.height(DipeSpacing.sm))
-        Surface(
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-          Text(
-            text = genre.localizedName(language),
-            style = LocalDipeTypography.current.monoMetadata,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.height(DipeSpacing.lg))
+      Spacer(modifier = Modifier.height(DipeSpacing.md))
 
       EditorialMetadataStrip(
         items =
@@ -760,6 +625,7 @@ internal fun BookDetailHeroSection(
             stringResource(R.string.book_detail_year_label) to heroMetadata.yearDisplay,
             stringResource(R.string.book_detail_edition_label) to heroMetadata.editionDisplay,
           ),
+        showDividers = false,
         modifier = Modifier.padding(horizontal = horizontalPadding).widthIn(max = 540.dp),
       )
 

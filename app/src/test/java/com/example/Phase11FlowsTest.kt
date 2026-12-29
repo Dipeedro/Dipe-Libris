@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -247,7 +248,7 @@ class Phase11FlowsTest {
     // Open Edit sheet and click remove from library
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+      .performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()

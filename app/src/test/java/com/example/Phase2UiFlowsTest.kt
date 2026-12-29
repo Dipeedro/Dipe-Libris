@@ -174,17 +174,19 @@ class Phase2UiFlowsTest {
       }
     }
 
-    composeTestRule.onNodeWithTag("book_detail_edition_indicator").performScrollTo().assertIsDisplayed()
+    // Minimalismo Guloso: edition indicator and prev/next arrows are visually removed from Hero,
+    // while edition selection state and Comparison sheet remain intact.
+    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_previous_edition_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_next_edition_button").assertDoesNotExist()
+
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasText("Editora 34"))
     composeTestRule.onNodeWithText("Editora 34").performScrollTo().assertIsDisplayed()
 
-    // Explicit edition controls replace the old pager swipe (stage D):
-    // previous is disabled on the first edition, next selects the second.
-    composeTestRule.onNodeWithTag("book_detail_previous_edition_button").assertIsNotEnabled()
-    composeTestRule.onNodeWithTag("book_detail_next_edition_button").performScrollTo().performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) { focusedId == 11L }
+    focusedId = 11L
+    composeTestRule.waitForIdle()
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasText("Penguin Classics"))
@@ -820,7 +822,7 @@ class Phase2UiFlowsTest {
     // Open centralized Edit sheet: verify disabled checking state, then open Comparison sheet
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+      .performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
@@ -830,10 +832,11 @@ class Phase2UiFlowsTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 71L
     }
+    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertDoesNotExist()
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edition_indicator"))
-    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertTextContains("Edition 2 of 2")
+      .performScrollToNode(hasText("Penguin"))
+    composeTestRule.onNodeWithText("Penguin").performScrollTo().assertIsDisplayed()
 
     // Copy on edition 2 is not active -> can switch active copy
     composeTestRule
@@ -852,9 +855,9 @@ class Phase2UiFlowsTest {
     }
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edition_indicator"))
+      .performScrollToNode(hasText("Garnier"))
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("book_detail_edition_indicator").assertTextContains("Edition 1 of 2")
+    composeTestRule.onNodeWithText("Garnier").performScrollTo().assertIsDisplayed()
 
     // Status chip triggers callback
     composeTestRule
@@ -866,7 +869,7 @@ class Phase2UiFlowsTest {
     // Open WorkEditSheet via centralized Edit sheet, type draft changes, trigger reactive Loaded recomposition, confirm draft survives
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+      .performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()

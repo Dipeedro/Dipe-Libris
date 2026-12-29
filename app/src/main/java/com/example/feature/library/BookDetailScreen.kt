@@ -35,7 +35,6 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.EditorialEmptyState
-import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.model.BookCopy
@@ -201,7 +200,7 @@ internal fun BookDetailScreen(
             modifier =
               Modifier.widthIn(max = 820.dp).fillMaxSize().testTag("book_detail_lazy_column"),
             contentPadding = PaddingValues(bottom = DipeSpacing.xxl),
-            verticalArrangement = Arrangement.spacedBy(DipeSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
             item(key = "detail_hero", contentType = "hero") {
               BookDetailHeroSection(
@@ -291,13 +290,6 @@ internal fun BookDetailScreen(
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
-            }
-
-            item(key = "detail_notes_header", contentType = "section_header") {
-              EditorialSectionHeader(
-                title = stringResource(R.string.book_detail_notes_section),
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
             }
 
             if (diaryNotes.isEmpty()) {

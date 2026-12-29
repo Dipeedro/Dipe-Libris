@@ -371,6 +371,7 @@ fun EditorialSectionHeader(
 fun EditorialMetadataStrip(
   items: List<Pair<String, String>>,
   modifier: Modifier = Modifier,
+  showDividers: Boolean = true,
 ) {
   Row(
     modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -378,9 +379,12 @@ fun EditorialMetadataStrip(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     items.forEachIndexed { index, (label, value) ->
-      if (index > 0) {
+      if (index > 0 && showDividers) {
         VerticalDivider(
-          modifier = Modifier.fillMaxHeight().padding(vertical = DipeSpacing.xs),
+          modifier =
+            Modifier.fillMaxHeight()
+              .padding(vertical = DipeSpacing.xs)
+              .testTag("editorial_metadata_divider"),
           thickness = 0.5.dp,
           color = MaterialTheme.colorScheme.outlineVariant,
         )
