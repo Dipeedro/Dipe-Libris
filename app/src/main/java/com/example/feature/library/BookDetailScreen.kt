@@ -82,6 +82,7 @@ internal fun BookDetailScreen(
   onUpdateWorkDetails: (Work) -> Unit = {},
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
   topInsetPadding: Dp = 0.dp,
+  bottomInsetPadding: Dp = 0.dp,
   sharedCoverSuppressEntrance: Boolean = false,
   sharedCoverRevealed: Boolean = false,
   sharedCoverHeroHidden: Boolean = false,
@@ -199,7 +200,7 @@ internal fun BookDetailScreen(
             state = lazyListState,
             modifier =
               Modifier.widthIn(max = 820.dp).fillMaxSize().testTag("book_detail_lazy_column"),
-            contentPadding = PaddingValues(bottom = DipeSpacing.xxl),
+            contentPadding = PaddingValues(bottom = DipeSpacing.xxl + bottomInsetPadding),
             verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
             item(key = "detail_hero", contentType = "hero") {

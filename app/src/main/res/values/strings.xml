@@ -10,6 +10,8 @@
     <string name="nav_profile">Profile</string>
     <string name="nav_settings">Settings</string>
     <string name="cd_back">Navigate back</string>
+    <string name="cd_pause_reading">Pause reading</string>
+    <string name="cd_finish_reading">Finish reading</string>
     <string name="cd_open_settings">Open settings</string>
 
     <!-- Reading Statuses -->

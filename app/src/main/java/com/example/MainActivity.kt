@@ -1,7 +1,9 @@
 package com.example
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.setContent
@@ -60,7 +62,13 @@ class MainViewModel(
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    enableEdgeToEdge(
+      navigationBarStyle =
+        SystemBarStyle.auto(
+          lightScrim = Color.TRANSPARENT,
+          darkScrim = Color.TRANSPARENT,
+        ),
+    )
 
     val app = application as DipeLibrisApplication
     val container = app.container

@@ -10,6 +10,8 @@
     <string name="nav_profile">Perfil</string>
     <string name="nav_settings">Configurações</string>
     <string name="cd_back">Voltar</string>
+    <string name="cd_pause_reading">Pausar leitura</string>
+    <string name="cd_finish_reading">Concluir leitura</string>
     <string name="cd_open_settings">Abrir configurações</string>
 
     <!-- Reading Statuses -->

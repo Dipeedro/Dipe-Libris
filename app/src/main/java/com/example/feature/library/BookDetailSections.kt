@@ -1,7 +1,9 @@
 package com.example.feature.library
 
 import android.content.res.Resources
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.TabletAndroid
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -38,9 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -240,67 +247,97 @@ internal fun CurrentReadingJourneySection(
             }
           }
 
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
-          ) {
-            Button(
-              onClick = onOpenProgress,
-              shape = CircleShape,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.secondary,
-                  contentColor = MaterialTheme.colorScheme.onSecondary,
-                ),
-              contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .testTag("book_detail_update_progress_button"),
+          if (session.status == ReadingStatus.READING) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text(
-                text = stringResource(R.string.journey_update_progress),
-                style = DipeTheme.typography.uiLabel,
+              Button(
+                onClick = onOpenProgress,
+                shape = CircleShape,
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                  ),
+                contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+                modifier =
+                  Modifier.weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 44.dp)
+                    .testTag("book_detail_update_progress_button"),
+              ) {
+                Text(
+                  text = stringResource(R.string.journey_update_progress),
+                  style = DipeTheme.typography.uiLabel,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+
+              JourneyCircleIconButton(
+                onClick = onPause,
+                icon = Icons.Rounded.Pause,
+                contentDescription = stringResource(R.string.cd_pause_reading),
+                testTag = "book_detail_pause_button",
+              )
+
+              JourneyCircleIconButton(
+                onClick = onFinish,
+                icon = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.cd_finish_reading),
+                testTag = "book_detail_finish_button",
               )
             }
-
-            if (session.status == ReadingStatus.READING) {
-              OutlinedButton(
-                onClick = onPause,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
-                modifier =
-                  Modifier.minimumInteractiveComponentSize().testTag("book_detail_pause_button"),
-              ) {
-                Text(
-                  text = stringResource(R.string.journey_pause),
-                  style = DipeTheme.typography.uiLabel,
-                )
-              }
-            } else if (session.status == ReadingStatus.PAUSED) {
-              OutlinedButton(
-                onClick = onResume,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
-                modifier =
-                  Modifier.minimumInteractiveComponentSize().testTag("book_detail_resume_button"),
-              ) {
-                Text(
-                  text = stringResource(R.string.journey_resume),
-                  style = DipeTheme.typography.uiLabel,
-                )
-              }
-            }
-
-            OutlinedButton(
-              onClick = onFinish,
-              shape = CircleShape,
-              contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
-              modifier =
-                Modifier.minimumInteractiveComponentSize().testTag("book_detail_finish_button"),
+          } else {
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+              verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
             ) {
-              Text(
-                text = stringResource(R.string.journey_finish),
-                style = DipeTheme.typography.uiLabel,
+              Button(
+                onClick = onOpenProgress,
+                shape = CircleShape,
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                  ),
+                contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .heightIn(min = 44.dp)
+                    .testTag("book_detail_update_progress_button"),
+              ) {
+                Text(
+                  text = stringResource(R.string.journey_update_progress),
+                  style = DipeTheme.typography.uiLabel,
+                )
+              }
+
+              if (session.status == ReadingStatus.PAUSED) {
+                OutlinedButton(
+                  onClick = onResume,
+                  shape = CircleShape,
+                  contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+                  modifier =
+                    Modifier.minimumInteractiveComponentSize()
+                      .heightIn(min = 44.dp)
+                      .testTag("book_detail_resume_button"),
+                ) {
+                  Text(
+                    text = stringResource(R.string.journey_resume),
+                    style = DipeTheme.typography.uiLabel,
+                  )
+                }
+              }
+
+              JourneyCircleIconButton(
+                onClick = onFinish,
+                icon = Icons.Rounded.Check,
+                contentDescription = stringResource(R.string.cd_finish_reading),
+                testTag = "book_detail_finish_button",
               )
             }
           }
@@ -333,6 +370,43 @@ internal fun CurrentReadingJourneySection(
             style = DipeTheme.typography.uiLabel,
           )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun JourneyCircleIconButton(
+  onClick: () -> Unit,
+  icon: ImageVector,
+  contentDescription: String,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier
+        .size(48.dp)
+        .clip(CircleShape)
+        .clickable(role = Role.Button, onClick = onClick)
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Surface(
+      modifier = Modifier.size(44.dp),
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+      tonalElevation = 0.dp,
+      shadowElevation = 0.dp,
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = icon,
+          contentDescription = contentDescription,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(20.dp),
+        )
       }
     }
   }

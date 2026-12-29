@@ -2,6 +2,8 @@ package com.example.navigation
 
 import androidx.activity.compose.BackHandler
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -584,19 +587,16 @@ fun DipeNavigationShell(
     val isDarkSystemNavEdge = systemNavEdgeColor.luminance() < 0.5f
 
     if (!view.isInEditMode) {
-      LaunchedEffect(view, systemNavEdgeColor, isDarkSystemNavEdge) {
-        val window = (view.context as? Activity)?.window
+      SideEffect {
+        val window = view.context.findActivity()?.window
         if (window != null) {
           val insetsController = WindowCompat.getInsetsController(window, view)
           insetsController.isAppearanceLightNavigationBars = !isDarkSystemNavEdge
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
-          } else {
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = systemNavEdgeColor.toArgb()
           }
+          @Suppress("DEPRECATION")
+          window.navigationBarColor = android.graphics.Color.TRANSPARENT
         }
       }
     }
@@ -639,6 +639,8 @@ fun DipeNavigationShell(
             safeEdgePadding.calculateStartPadding(layoutDirection),
           )
         val topSafePadding = innerPadding.calculateTopPadding()
+        val navBarBottomPadding = innerPadding.calculateBottomPadding()
+        val isBookDetailRoute = currentDestination?.hasRoute(BookDetailRoute::class) == true
         Box(
           modifier =
             Modifier.weight(1f)
@@ -646,7 +648,7 @@ fun DipeNavigationShell(
               .padding(
                 start = contentStartPadding,
                 end = effectiveEndPadding,
-                bottom = innerPadding.calculateBottomPadding(),
+                bottom = if (isBookDetailRoute) 0.dp else navBarBottomPadding,
               )
         ) {
           NavHost(
@@ -1115,6 +1117,7 @@ fun DipeNavigationShell(
                 uiState = bookDetailState,
                 widthClass = widthClass,
                 topInsetPadding = topSafePadding,
+                bottomInsetPadding = navBarBottomPadding,
                 onToggleFavorite = { currentFavorite ->
                   sensory(SensoryEvent.FavoriteToggled(isFavorite = !currentFavorite))
                   bookDetailViewModel.toggleFavorite(currentFavorite)
@@ -1532,3 +1535,10 @@ internal fun DipeShellSnackbar(data: SnackbarData) {
     )
   }
 }
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
