@@ -5,9 +5,14 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -195,7 +200,11 @@ internal fun BookDetailScreen(
           unspecifiedLabel = stringResource(R.string.book_detail_unspecified),
         )
 
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(
+          modifier = modifier.fillMaxSize(),
+          contentAlignment = Alignment.TopCenter,
+        ) {
+          val firstFoldMinHeight = maxHeight
           LazyColumn(
             state = lazyListState,
             modifier =
@@ -203,27 +212,52 @@ internal fun BookDetailScreen(
             contentPadding = PaddingValues(bottom = DipeSpacing.xxl + bottomInsetPadding),
             verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
-            item(key = "detail_hero", contentType = "hero") {
-              BookDetailHeroSection(
-                work = work,
-                editions = editions,
-                focusedEdition = focusedEdition,
-                heroMetadata = heroMetadata,
-                focusedIndex = focusedIndex,
-                onSelectEdition = scrollToEdition,
-                widthClass = widthClass,
-                language = language,
-                horizontalPadding = horizontalPadding,
-                onNavigateBack = actions.onNavigateBack,
-                onOpenEditActions = { modalState.showEditActionsSheet = true },
-                onToggleFavorite = actions.onToggleFavorite,
-                topInsetPadding = topInsetPadding,
-                sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
-                sharedCoverRevealed = sharedCoverRevealed,
-                sharedCoverHeroHidden = sharedCoverHeroHidden,
-                onStageBoundsChanged = onHeroStageBoundsChanged,
-                onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
-              )
+            item(key = "detail_first_fold", contentType = "first_fold") {
+              Column(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .heightIn(min = firstFoldMinHeight)
+                    .testTag("book_detail_first_fold"),
+                verticalArrangement = Arrangement.Top,
+              ) {
+                BookDetailHeroSection(
+                  work = work,
+                  editions = editions,
+                  focusedEdition = focusedEdition,
+                  heroMetadata = heroMetadata,
+                  focusedIndex = focusedIndex,
+                  onSelectEdition = scrollToEdition,
+                  widthClass = widthClass,
+                  language = language,
+                  horizontalPadding = horizontalPadding,
+                  onNavigateBack = actions.onNavigateBack,
+                  onOpenEditActions = { modalState.showEditActionsSheet = true },
+                  onToggleFavorite = actions.onToggleFavorite,
+                  topInsetPadding = topInsetPadding,
+                  sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
+                  sharedCoverRevealed = sharedCoverRevealed,
+                  sharedCoverHeroHidden = sharedCoverHeroHidden,
+                  onStageBoundsChanged = onHeroStageBoundsChanged,
+                  onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
+                )
+
+                Spacer(modifier = Modifier.height(DipeSpacing.lg))
+                CurrentReadingJourneySection(
+                  activeJourney = activeJourney,
+                  hasPastJourneys = detail.journeys.isNotEmpty(),
+                  workStatus = work.status,
+                  focusedEditionId = focusedEdition?.id,
+                  language = language,
+                  onOpenProgress = { modalState.showQuickProgressSheet = true },
+                  onStartReading = { modalState.startJourneyModeIsReread = false },
+                  onStartReread = { modalState.startJourneyModeIsReread = true },
+                  onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
+                  onResume = { activeJourney?.let { actions.onResumeJourney(it.session.id) } },
+                  onFinish = { activeJourney?.let { actions.onCompleteJourney(it.session.id) } },
+                  onJumpToReadingEdition = scrollToEdition,
+                  modifier = Modifier.padding(horizontal = horizontalPadding),
+                )
+              }
             }
 
             if (detail.pendingSuggestions.isNotEmpty()) {
@@ -234,24 +268,6 @@ internal fun BookDetailScreen(
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
-            }
-
-            item(key = "detail_reading_journey", contentType = "reading_journey") {
-              CurrentReadingJourneySection(
-                activeJourney = activeJourney,
-                hasPastJourneys = detail.journeys.isNotEmpty(),
-                workStatus = work.status,
-                focusedEditionId = focusedEdition?.id,
-                language = language,
-                onOpenProgress = { modalState.showQuickProgressSheet = true },
-                onStartReading = { modalState.startJourneyModeIsReread = false },
-                onStartReread = { modalState.startJourneyModeIsReread = true },
-                onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
-                onResume = { activeJourney?.let { actions.onResumeJourney(it.session.id) } },
-                onFinish = { activeJourney?.let { actions.onCompleteJourney(it.session.id) } },
-                onJumpToReadingEdition = scrollToEdition,
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
             }
 
             item(key = "detail_status", contentType = "status_selector") {

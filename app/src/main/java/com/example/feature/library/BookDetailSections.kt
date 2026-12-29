@@ -139,6 +139,9 @@ internal fun PendingSuggestionsBanner(
   }
 }
 
+private val BookDetailReadingAreaHeight: Dp = 152.dp
+private val BookDetailStartReadingButtonHeight: Dp = 56.dp
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CurrentReadingJourneySection(
@@ -156,8 +159,13 @@ internal fun CurrentReadingJourneySection(
   onJumpToReadingEdition: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = modifier.fillMaxWidth(),
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .heightIn(min = BookDetailReadingAreaHeight)
+        .testTag("book_detail_reading_area"),
+    contentAlignment = Alignment.Center,
   ) {
     if (activeJourney != null) {
       val session = activeJourney.session
@@ -183,9 +191,15 @@ internal fun CurrentReadingJourneySection(
       EditorialSurfaceCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         contentPadding = PaddingValues(DipeSpacing.md),
-        modifier = Modifier.testTag("book_detail_active_journey_card"),
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = BookDetailReadingAreaHeight)
+            .testTag("book_detail_active_journey_card"),
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm, Alignment.CenterVertically),
+        ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -372,7 +386,10 @@ internal fun CurrentReadingJourneySection(
       }
     } else {
       val showReread = hasPastJourneys || workStatus == ReadingStatus.FINISHED
-      Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
+      Box(
+        modifier = Modifier.fillMaxWidth().height(BookDetailReadingAreaHeight),
+        contentAlignment = Alignment.Center,
+      ) {
         Button(
           onClick = if (showReread) onStartReread else onStartReading,
           shape = CircleShape,
@@ -381,9 +398,10 @@ internal fun CurrentReadingJourneySection(
               containerColor = MaterialTheme.colorScheme.secondary,
               contentColor = MaterialTheme.colorScheme.onSecondary,
             ),
-          contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = DipeSpacing.xl),
           modifier =
-            Modifier.minimumInteractiveComponentSize()
+            Modifier.widthIn(min = 220.dp, max = 320.dp)
+              .height(BookDetailStartReadingButtonHeight)
               .testTag(
                 if (showReread) "book_detail_start_reread_button"
                 else "book_detail_start_reading_button"
@@ -395,6 +413,8 @@ internal fun CurrentReadingJourneySection(
                 if (showReread) R.string.journey_start_reread else R.string.journey_start_reading
               ),
             style = DipeTheme.typography.uiLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
