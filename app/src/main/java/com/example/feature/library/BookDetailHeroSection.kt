@@ -243,7 +243,7 @@ internal fun BookDetailHeroSection(
         Modifier.fillMaxWidth()
           .padding(
             top = (topInsetPadding + DipeSpacing.compact - 2.dp).coerceAtLeast(0.dp),
-            bottom = 0.dp,
+            bottom = DipeSpacing.xxl,
           ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -616,7 +616,7 @@ internal fun BookDetailHeroSection(
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = horizontalPadding),
       )
-      Spacer(modifier = Modifier.height(DipeSpacing.md))
+      Spacer(modifier = Modifier.height(DipeSpacing.xl + DipeSpacing.xs))
 
       EditorialMetadataStrip(
         items =
