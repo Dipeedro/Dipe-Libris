@@ -230,9 +230,9 @@ class BookDetailMinimalistLayoutTest {
     composeTestRule.onNodeWithTag("book_detail_finish_button").assertIsDisplayed()
 
     val authorToMeta = pagesLabelBounds.top - authorBounds.bottom
-    assertTrue("Expected Author -> Metadata gap ~36dp, got $authorToMeta", authorToMeta >= 32.dp)
+    assertTrue("Expected Author -> Metadata gap ~84dp, got $authorToMeta", authorToMeta >= 80.dp)
     val metaToCard = cardBounds.top - editionBounds.bottom
-    assertTrue("Expected Metadata -> Reading Card gap ~72dp, got $metaToCard", metaToCard >= 64.dp)
+    assertTrue("Expected Metadata -> Reading Card gap ~88dp, got $metaToCard", metaToCard >= 84.dp)
   }
 
   @Test
