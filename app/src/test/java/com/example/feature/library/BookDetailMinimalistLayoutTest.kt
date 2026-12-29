@@ -217,8 +217,8 @@ class BookDetailMinimalistLayoutTest {
     val stageHeight = stageBounds.bottom - stageBounds.top
     assertTrue("Expected Stage height ~360dp, got $stageHeight", stageHeight >= 359.dp && stageHeight <= 361.dp)
 
-    // Core hierarchy + active reading UI visible in the first fold with restored editorial breathing room
-    composeTestRule.onNodeWithText("Dom Casmurro").assertIsDisplayed()
+    // Core hierarchy + active reading UI visible in the first fold matching REF vertical rhythm
+    val titleBounds = composeTestRule.onNodeWithText("Dom Casmurro").assertIsDisplayed().getUnclippedBoundsInRoot()
     val authorBounds = composeTestRule.onNodeWithText("Machado de Assis").assertIsDisplayed().getUnclippedBoundsInRoot()
     val pagesLabelBounds = composeTestRule.onNodeWithText("PÁGINAS").assertIsDisplayed().getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithText("256").assertIsDisplayed()
@@ -229,10 +229,12 @@ class BookDetailMinimalistLayoutTest {
     composeTestRule.onNodeWithTag("book_detail_pause_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_finish_button").assertIsDisplayed()
 
+    val stageToTitle = titleBounds.top - stageBounds.bottom
+    assertTrue("Expected Stage -> Title gap ~68dp, got $stageToTitle", stageToTitle in 64.dp..74.dp)
     val authorToMeta = pagesLabelBounds.top - authorBounds.bottom
     assertTrue("Expected Author -> Metadata gap ~84dp, got $authorToMeta", authorToMeta >= 80.dp)
     val metaToCard = cardBounds.top - editionBounds.bottom
-    assertTrue("Expected Metadata -> Reading Card gap ~88dp, got $metaToCard", metaToCard >= 84.dp)
+    assertTrue("Expected Metadata -> Reading Card gap ~57dp, got $metaToCard", metaToCard in 53.dp..64.dp)
   }
 
   @Test

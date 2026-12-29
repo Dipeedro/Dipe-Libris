@@ -286,7 +286,7 @@ internal fun BookDetailHeroSection(
         Modifier.fillMaxWidth()
           .padding(
             top = (topInsetPadding + DipeSpacing.compact - 2.dp).coerceAtLeast(0.dp),
-            bottom = 64.dp,
+            bottom = 33.dp,
           ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -602,7 +602,7 @@ internal fun BookDetailHeroSection(
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.compact))
+      Spacer(modifier = Modifier.height(68.dp))
 
       Text(
         text = work.title,
