@@ -70,8 +70,9 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
-import com.example.core.designsystem.components.CinematicBook3dStage
+import com.example.core.designsystem.components.BookStage3dAutoReturnPhase
 import com.example.core.designsystem.components.BookStage3dCameraState
+import com.example.core.designsystem.components.CinematicBook3dStage
 import com.example.core.designsystem.components.EditorialMetadataStrip
 import com.example.core.model.AppLanguage
 import com.example.core.model.Edition
@@ -177,6 +178,48 @@ internal fun bookDetailHeroGradientStops(
     val t = smoothstep((fraction - 0.16f) / 0.50f)
     fraction to lerp(top, background, t)
   }
+}
+
+/**
+ * Awaits the remaining foreground wait for [generation] on [camera], consuming
+ * each elapsed segment exactly once before checking whether the wait is done,
+ * and calls [BookStage3dCameraState.beginAutoReturn] only once remaining time
+ * reaches zero. Cancellation preserves partial foreground elapsed time in
+ * `finally` without forcing continuation or starting the return.
+ */
+internal suspend fun awaitAndBeginBookDetailAutoReturn(
+  camera: BookStage3dCameraState,
+  generation: Int,
+  elapsedRealtimeMillis: () -> Long = { SystemClock.elapsedRealtime() },
+  delayMillis: suspend (Long) -> Unit = { delay(it) },
+): Boolean {
+  while (
+    camera.autoReturnPhase == BookStage3dAutoReturnPhase.WAITING &&
+      camera.autoReturnGeneration == generation
+  ) {
+    val remainingMillis = camera.autoReturnWaitRemainingMillis(generation)
+    if (remainingMillis <= 0L) {
+      return camera.beginAutoReturn(generation)
+    }
+    val segmentStartMillis = elapsedRealtimeMillis()
+    var segmentConsumed = false
+    try {
+      delayMillis(remainingMillis)
+      camera.consumeAutoReturnWait(
+        generation = generation,
+        elapsedMillis = (elapsedRealtimeMillis() - segmentStartMillis).coerceAtLeast(0L),
+      )
+      segmentConsumed = true
+    } finally {
+      if (!segmentConsumed) {
+        camera.consumeAutoReturnWait(
+          generation = generation,
+          elapsedMillis = (elapsedRealtimeMillis() - segmentStartMillis).coerceAtLeast(0L),
+        )
+      }
+    }
+  }
+  return false
 }
 
 @Composable
@@ -422,28 +465,15 @@ internal fun BookDetailHeroSection(
           return@LaunchedEffect
         }
         if (
-          stageCamera.autoReturnPhase !=
-            com.example.core.designsystem.components.BookStage3dAutoReturnPhase.WAITING ||
+          stageCamera.autoReturnPhase != BookStage3dAutoReturnPhase.WAITING ||
             !isResumed
         ) {
           return@LaunchedEffect
         }
-        val generation = stageCamera.autoReturnGeneration
-        val remainingMillis = stageCamera.autoReturnWaitRemainingMillis(generation)
-        if (remainingMillis <= 0L) {
-          stageCamera.beginAutoReturn(generation)
-          return@LaunchedEffect
-        }
-        val segmentStartMillis = SystemClock.elapsedRealtime()
-        try {
-          delay(remainingMillis)
-          stageCamera.beginAutoReturn(generation)
-        } finally {
-          stageCamera.consumeAutoReturnWait(
-            generation = generation,
-            elapsedMillis = SystemClock.elapsedRealtime() - segmentStartMillis,
-          )
-        }
+        awaitAndBeginBookDetailAutoReturn(
+          camera = stageCamera,
+          generation = stageCamera.autoReturnGeneration,
+        )
       }
       val stageAlpha = remember { Animatable(0f) }
       val stageOffsetXDp = remember { Animatable(0f) }
