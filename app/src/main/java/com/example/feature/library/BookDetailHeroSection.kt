@@ -27,9 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -109,10 +110,30 @@ internal fun bookDetailHeroDisplayedAlpha(
     else -> stageAlpha
   }
 
+internal data class HeroCircleButtonColors(
+  val background: Color,
+  val icon: Color,
+)
+
+/**
+ * Exact top-bar circular button palette derived from the active Libris theme:
+ * - Paper: #FAF8F3 bg / #635D55 icon
+ * - Sepia: #F1E9D6 bg / #635545 icon
+ * - Tinta: #12110F bg / #A79F93 icon
+ */
+internal fun bookDetailHeroCircleButtonColors(
+  colorScheme: ColorScheme,
+): HeroCircleButtonColors =
+  HeroCircleButtonColors(
+    background = colorScheme.background,
+    icon = colorScheme.onSurfaceVariant,
+  )
+
 @Composable
 private fun HeroCircleButton(
   onClick: () -> Unit,
   testTag: String,
+  containerColor: Color,
   content: @Composable () -> Unit,
 ) {
   Box(
@@ -129,8 +150,9 @@ private fun HeroCircleButton(
   ) {
     Surface(
       shape = CircleShape,
-      color = Color.White.copy(alpha = 0.94f),
-      shadowElevation = 3.dp,
+      color = containerColor,
+      shadowElevation = 0.dp,
+      tonalElevation = 0.dp,
       modifier = Modifier.size(44.dp),
     ) {
       Box(contentAlignment = Alignment.Center) { content() }
@@ -233,10 +255,12 @@ internal fun BookDetailHeroSection(
           ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      // Etapa 1: white circular chrome floating over the cover gradient,
-      // identical in Paper, Sepia and Tinta (mockup approved 2026-12-28).
-      // HeroCircleButton carries 2.dp transparent touch padding around its
-      // 44.dp visual circle, so horizontal/top/gap offsets cancel it out.
+      // Flat circular top controls derived from the active Libris theme
+      // (Paper, Sepia, Tinta). HeroCircleButton carries 2.dp transparent touch
+      // padding around its 44.dp visual circle, so horizontal/top offsets
+      // cancel it out while spacedBy(4.dp) gives an 8.dp visual gap between
+      // Favoritar and Editar.
+      val heroButtonColors = bookDetailHeroCircleButtonColors(MaterialTheme.colorScheme)
       Row(
         modifier =
           Modifier.fillMaxWidth()
@@ -247,38 +271,41 @@ internal fun BookDetailHeroSection(
         HeroCircleButton(
           onClick = onNavigateBack,
           testTag = "book_detail_back_button",
+          containerColor = heroButtonColors.background,
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = stringResource(R.string.cd_back),
-            tint = Color(0xFF221D18),
+            tint = heroButtonColors.icon,
             modifier = Modifier.size(20.dp),
           )
         }
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           HeroCircleButton(
             onClick = { onToggleFavorite(work.isFavorite) },
             testTag = "book_detail_favorite_button",
+            containerColor = heroButtonColors.background,
           ) {
             Icon(
               imageVector =
-                if (work.isFavorite) Icons.Filled.Bookmark
-                else Icons.Outlined.BookmarkBorder,
+                if (work.isFavorite) Icons.Filled.Favorite
+                else Icons.Outlined.FavoriteBorder,
               contentDescription = stringResource(R.string.cd_toggle_favorite),
               tint =
                 if (work.isFavorite) MaterialTheme.colorScheme.secondary
-                else Color(0xFF221D18),
+                else heroButtonColors.icon,
               modifier = Modifier.size(20.dp),
             )
           }
           HeroCircleButton(
             onClick = onOpenEditActions,
             testTag = "book_detail_edit_button",
+            containerColor = heroButtonColors.background,
           ) {
             Icon(
               imageVector = Icons.Outlined.Edit,
               contentDescription = stringResource(R.string.book_detail_edit),
-              tint = Color(0xFF221D18),
+              tint = heroButtonColors.icon,
               modifier = Modifier.size(18.dp),
             )
           }

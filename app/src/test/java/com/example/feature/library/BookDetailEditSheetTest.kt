@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
@@ -13,8 +14,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.PaperColorScheme
+import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
@@ -112,17 +117,39 @@ class BookDetailEditSheetTest {
     }
 
     composeTestRule.waitForIdle()
-    val backLeft = composeTestRule.onNodeWithTag("book_detail_back_button").getUnclippedBoundsInRoot().left
-    val favoriteLeft =
-      composeTestRule.onNodeWithTag("book_detail_favorite_button").getUnclippedBoundsInRoot().left
-    val editLeft = composeTestRule.onNodeWithTag("book_detail_edit_button").getUnclippedBoundsInRoot().left
+    val backBounds = composeTestRule.onNodeWithTag("book_detail_back_button").getUnclippedBoundsInRoot()
+    val favoriteBounds =
+      composeTestRule.onNodeWithTag("book_detail_favorite_button").getUnclippedBoundsInRoot()
+    val editBounds = composeTestRule.onNodeWithTag("book_detail_edit_button").getUnclippedBoundsInRoot()
 
-    assertTrue("Expected Voltar ($backLeft) < Favoritar ($favoriteLeft)", backLeft < favoriteLeft)
-    assertTrue("Expected Favoritar ($favoriteLeft) < Editar ($editLeft)", favoriteLeft < editLeft)
+    assertTrue("Expected Voltar (${backBounds.left}) < Favoritar (${favoriteBounds.left})", backBounds.left < favoriteBounds.left)
+    assertTrue("Expected Favoritar (${favoriteBounds.left}) < Editar (${editBounds.left})", favoriteBounds.left < editBounds.left)
+
+    // 48dp minimum touch targets preserved and 4dp gap between touch bounds (8dp visual gap between 44dp circles).
+    assertTrue("Expected Voltar width >= 48dp", backBounds.right - backBounds.left >= 47.5.dp)
+    assertTrue("Expected Favoritar width >= 48dp", favoriteBounds.right - favoriteBounds.left >= 47.5.dp)
+    assertTrue("Expected Editar width >= 48dp", editBounds.right - editBounds.left >= 47.5.dp)
+    val touchGap = editBounds.left - favoriteBounds.right
+    assertTrue("Expected subtle extra gap (~4dp) between Favoritar and Editar, got $touchGap", touchGap >= 3.5.dp && touchGap <= 4.5.dp)
 
     composeTestRule.onNodeWithTag("book_detail_favorite_button").performClick()
     assertEquals(false, favorited)
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertDoesNotExist()
+  }
+
+  @Test
+  fun topBarButtonColorsMatchExactPaperSepiaAndTintaSpecs() {
+    val paper = bookDetailHeroCircleButtonColors(PaperColorScheme)
+    assertEquals(Color(0xFFFAF8F3), paper.background)
+    assertEquals(Color(0xFF635D55), paper.icon)
+
+    val sepia = bookDetailHeroCircleButtonColors(SepiaColorScheme)
+    assertEquals(Color(0xFFF1E9D6), sepia.background)
+    assertEquals(Color(0xFF635545), sepia.icon)
+
+    val tinta = bookDetailHeroCircleButtonColors(InkColorScheme)
+    assertEquals(Color(0xFF12110F), tinta.background)
+    assertEquals(Color(0xFFA79F93), tinta.icon)
   }
 
   @Test
