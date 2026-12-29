@@ -244,22 +244,25 @@ class Phase11FlowsTest {
       .performScrollToNode(hasTestTag("book_detail_open_diary_button"))
     composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
 
-    // Scroll to delete button and click it
+    // Open Edit sheet and click remove from library
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_delete_button"))
-    composeTestRule.onNodeWithTag("book_detail_delete_button").performClick()
+      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
 
     // Dismiss via cancel does not delete
     composeTestRule.onNodeWithTag("book_delete_cancel_button").performClick()
     assertFalse(deleted)
 
-    // Re-open and confirm deletion
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_delete_button"))
-    composeTestRule.onNodeWithTag("book_detail_delete_button").performClick()
+    // Re-open Edit sheet and confirm deletion
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("book_delete_confirm_button").performClick()
     assertTrue(deleted)
 

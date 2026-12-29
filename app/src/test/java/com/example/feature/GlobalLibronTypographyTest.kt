@@ -199,10 +199,10 @@ class GlobalLibronTypographyTest {
     assertEquals(FontWeight.Normal, authorStyle.fontWeight)
     assertEquals(FontStyle.Normal, authorStyle.fontStyle)
 
-    // Etapa 1: administration actions live at the end of the screen.
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_add_edition_button"))
+    // Centralized administrative actions live inside the top "Editar" bottom sheet.
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
     val addEditionStyle =
       composeTestRule.onNodeWithText(addEditionLabel, useUnmergedTree = true).resolvedStyle()
     assertEquals(AlloFontFamily, addEditionStyle.fontFamily)

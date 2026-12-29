@@ -22,10 +22,57 @@ internal fun BookDetailModalHost(
   modalState: BookDetailModalState,
   actions: BookDetailActions,
   onSelectAndScrollToEdition: (Long) -> Unit,
+  isCheckingUpdates: Boolean = false,
+  isFeaturedOnHome: Boolean = false,
+  isDeleting: Boolean = false,
 ) {
   val work = detail.work
   val editions = detail.editions
   val activeJourney = detail.activeJourney
+
+  if (modalState.showEditActionsSheet) {
+    BookDetailEditSheet(
+      editions = editions,
+      focusedEdition = focusedEdition,
+      isCheckingUpdates = isCheckingUpdates,
+      isFeaturedOnHome = isFeaturedOnHome,
+      isDeleting = isDeleting,
+      onDismiss = { modalState.showEditActionsSheet = false },
+      onOpenWorkEdit = {
+        modalState.showEditActionsSheet = false
+        modalState.showWorkEditSheet = true
+      },
+      onCheckMetadataUpdates = {
+        modalState.showEditActionsSheet = false
+        actions.onCheckMetadataUpdates()
+      },
+      onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
+      onOpenEditionEdit = { edition ->
+        modalState.showEditActionsSheet = false
+        modalState.editingEdition = edition
+      },
+      onSetPrimaryEdition = { editionId ->
+        modalState.showEditActionsSheet = false
+        actions.onSetPrimaryEdition(editionId)
+      },
+      onOpenAddEdition = {
+        modalState.showEditActionsSheet = false
+        modalState.showAddEditionSheet = true
+      },
+      onOpenComparison = {
+        modalState.showEditActionsSheet = false
+        modalState.showComparisonSheet = true
+      },
+      onRequestDeleteEdition = { edition ->
+        modalState.showEditActionsSheet = false
+        modalState.editionPendingDelete = edition
+      },
+      onRequestDeleteBook = {
+        modalState.showEditActionsSheet = false
+        modalState.showDeleteConfirmation = true
+      },
+    )
+  }
 
   if (modalState.showWorkEditSheet) {
     WorkEditSheet(

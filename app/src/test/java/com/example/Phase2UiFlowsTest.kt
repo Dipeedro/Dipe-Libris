@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -189,11 +190,15 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasText("Penguin Classics"))
     composeTestRule.onNodeWithText("Penguin Classics").performScrollTo().assertIsDisplayed()
 
-    // Open comparison sheet (administration lives at the end since Etapa 1)
+    // Open comparison sheet via centralized Edit bottom sheet (hero item is taller than viewport,
+    // so scroll explicitly to index 0 to bring the top bar back into view).
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_compare_editions_button"))
-    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performClick()
+      .performScrollToIndex(0)
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("edition_comparison_sheet").assertIsDisplayed()
     composeTestRule.onNodeWithTag("compare_edition_card_10").assertIsDisplayed()
     composeTestRule.onNodeWithTag("compare_edition_card_11").assertIsDisplayed()
@@ -796,11 +801,7 @@ class Phase2UiFlowsTest {
       )
     composeTestRule.waitForIdle()
 
-    // Conditional sections + disabled checking state render cleanly
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_check_updates_button"))
-    composeTestRule.onNodeWithTag("book_detail_check_updates_button").assertIsNotEnabled()
+    // Conditional sections render cleanly
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_suggestions_banner"))
@@ -816,11 +817,15 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasTestTag("book_detail_contributors_section"))
     composeTestRule.onNodeWithTag("book_detail_contributors_section").assertIsDisplayed()
 
-    // Select edition 2 from Comparison sheet -> syncs focusedEditionId, then jump back to reading edition
+    // Open centralized Edit sheet: verify disabled checking state, then open Comparison sheet
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_compare_editions_button"))
-    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performClick()
+      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_check_updates_button").performScrollTo().assertIsNotEnabled()
+    composeTestRule.onNodeWithTag("book_detail_compare_editions_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("compare_edition_card_71").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 71L
@@ -858,11 +863,14 @@ class Phase2UiFlowsTest {
     composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
     assertEquals(ReadingStatus.FINISHED, updatedStatus)
 
-    // Open WorkEditSheet, type draft changes, trigger reactive Loaded recomposition, confirm draft survives
+    // Open WorkEditSheet via centralized Edit sheet, type draft changes, trigger reactive Loaded recomposition, confirm draft survives
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_edit_work_button"))
-    composeTestRule.onNodeWithTag("book_detail_edit_work_button").performClick()
+      .performScrollToNode(hasTestTag("book_detail_edit_button"))
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_work_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("work_edit_sheet").assertIsDisplayed()
     composeTestRule.onNodeWithTag("work_edit_original_title_input").performTextClearance()
     composeTestRule.onNodeWithTag("work_edit_original_title_input").performTextInput("Obra Prima")

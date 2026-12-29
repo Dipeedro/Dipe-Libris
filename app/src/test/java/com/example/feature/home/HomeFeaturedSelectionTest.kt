@@ -407,18 +407,17 @@ class HomeFeaturedSelectionTest {
 
       assertEquals("Destacar na página inicial", featureLabel)
 
-      // Etapa 1: administration (feature on home) lives at the end.
+      // Centralized administrative actions live in the top "Editar" bottom sheet.
       composeTestRule.waitUntil(5_000) {
         composeTestRule
-          .onAllNodes(androidx.compose.ui.test.hasTestTag("book_detail_lazy_column"))
+          .onAllNodes(androidx.compose.ui.test.hasTestTag("book_detail_edit_button"))
           .fetchSemanticsNodes()
           .isNotEmpty()
       }
-      composeTestRule
-        .onNodeWithTag("book_detail_lazy_column")
-        .performScrollToNode(
-          androidx.compose.ui.test.hasTestTag("book_detail_feature_home_button")
-        )
+      composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("book_detail_feature_home_button").performScrollTo()
       composeTestRule.onNodeWithText(featureLabel).assertIsDisplayed()
       composeTestRule.onNodeWithTag("book_detail_feature_home_hint").assertDoesNotExist()
 

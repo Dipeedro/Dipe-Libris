@@ -62,6 +62,7 @@ internal class BookDetailModalState {
   var showQuickProgressSheet by mutableStateOf(false)
   var startJourneyModeIsReread by mutableStateOf<Boolean?>(null)
   var showComparisonSheet by mutableStateOf(false)
+  var showEditActionsSheet by mutableStateOf(false)
   var showSuggestionsSheet by mutableStateOf(false)
 }
 

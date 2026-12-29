@@ -5,6 +5,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -33,7 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +51,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -113,18 +115,26 @@ private fun HeroCircleButton(
   testTag: String,
   content: @Composable () -> Unit,
 ) {
-  Surface(
-    onClick = onClick,
-    shape = CircleShape,
-    color = Color.White.copy(alpha = 0.94f),
-    shadowElevation = 3.dp,
+  Box(
+    contentAlignment = Alignment.Center,
     modifier =
-      Modifier.size(44.dp)
-        .minimumInteractiveComponentSize()
-        .shadow(3.dp, CircleShape)
-        .testTag(testTag),
+      Modifier.size(48.dp)
+        .testTag(testTag)
+        .clickable(
+          role = Role.Button,
+          interactionSource = remember { MutableInteractionSource() },
+          indication = ripple(bounded = false, radius = 24.dp),
+          onClick = onClick,
+        ),
   ) {
-    Box(contentAlignment = Alignment.Center) { content() }
+    Surface(
+      shape = CircleShape,
+      color = Color.White.copy(alpha = 0.94f),
+      shadowElevation = 3.dp,
+      modifier = Modifier.size(44.dp),
+    ) {
+      Box(contentAlignment = Alignment.Center) { content() }
+    }
   }
 }
 
@@ -167,7 +177,7 @@ internal fun BookDetailHeroSection(
   language: AppLanguage,
   horizontalPadding: Dp,
   onNavigateBack: () -> Unit,
-  onOpenWorkEdit: () -> Unit,
+  onOpenEditActions: () -> Unit,
   onToggleFavorite: (Boolean) -> Unit,
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
@@ -218,15 +228,19 @@ internal fun BookDetailHeroSection(
       modifier =
         Modifier.fillMaxWidth()
           .padding(
-            top = topInsetPadding + DipeSpacing.md,
+            top = (topInsetPadding + DipeSpacing.md - 2.dp).coerceAtLeast(0.dp),
             bottom = DipeSpacing.lg,
           ),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       // Etapa 1: white circular chrome floating over the cover gradient,
       // identical in Paper, Sepia and Tinta (mockup approved 2026-12-28).
+      // HeroCircleButton carries 2.dp transparent touch padding around its
+      // 44.dp visual circle, so horizontal/top/gap offsets cancel it out.
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = (horizontalPadding - 2.dp).coerceAtLeast(0.dp)),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -241,18 +255,7 @@ internal fun BookDetailHeroSection(
             modifier = Modifier.size(20.dp),
           )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
-          HeroCircleButton(
-            onClick = onOpenWorkEdit,
-            testTag = "book_detail_edit_work_button",
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.Edit,
-              contentDescription = stringResource(R.string.book_detail_edit_work),
-              tint = Color(0xFF221D18),
-              modifier = Modifier.size(18.dp),
-            )
-          }
+        Row {
           HeroCircleButton(
             onClick = { onToggleFavorite(work.isFavorite) },
             testTag = "book_detail_favorite_button",
@@ -268,10 +271,21 @@ internal fun BookDetailHeroSection(
               modifier = Modifier.size(20.dp),
             )
           }
+          HeroCircleButton(
+            onClick = onOpenEditActions,
+            testTag = "book_detail_edit_button",
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Edit,
+              contentDescription = stringResource(R.string.book_detail_edit),
+              tint = Color(0xFF221D18),
+              modifier = Modifier.size(18.dp),
+            )
+          }
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.md))
+      Spacer(modifier = Modifier.height(DipeSpacing.md - 2.dp))
 
       // Stage D: one persistent cinematic book for the focused edition.
       // Horizontal drags rotate it through the decoupled Lab camera;
@@ -597,19 +611,16 @@ internal fun BookDetailHeroSection(
 
       // Etapa 1: edition selector as a quiet caption of the object.
       // Administration lives at the end of the screen, not around the book.
-      FlowRow(
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-        verticalArrangement = Arrangement.Center,
-      ) {
-        if (editions.size > 1) {
+      if (editions.size > 1) {
+        FlowRow(
+          modifier = Modifier.padding(horizontal = horizontalPadding),
+          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+          verticalArrangement = Arrangement.Center,
+        ) {
           IconButton(
             onClick = { requestEditionTransition(-1) },
             enabled = effectiveEditionIndex > 0,
-            modifier =
-              Modifier.size(40.dp)
-                .minimumInteractiveComponentSize()
-                .testTag("book_detail_previous_edition_button"),
+            modifier = Modifier.testTag("book_detail_previous_edition_button"),
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
@@ -634,10 +645,7 @@ internal fun BookDetailHeroSection(
           IconButton(
             onClick = { requestEditionTransition(1) },
             enabled = effectiveEditionIndex < editions.lastIndex,
-            modifier =
-              Modifier.size(40.dp)
-                .minimumInteractiveComponentSize()
-                .testTag("book_detail_next_edition_button"),
+            modifier = Modifier.testTag("book_detail_next_edition_button"),
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -646,18 +654,18 @@ internal fun BookDetailHeroSection(
               modifier = Modifier.size(20.dp),
             )
           }
+          if (focusedEdition?.isPrimary == true) {
+            Text(
+              text = "· ${stringResource(R.string.book_detail_primary_edition_badge)}",
+              style = LocalDipeTypography.current.monoMetadata,
+              color = MaterialTheme.colorScheme.secondary,
+              modifier = Modifier.align(Alignment.CenterVertically),
+            )
+          }
         }
-        if (focusedEdition?.isPrimary == true && editions.size > 1) {
-          Text(
-            text = "· ${stringResource(R.string.book_detail_primary_edition_badge)}",
-            style = LocalDipeTypography.current.monoMetadata,
-            color = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.align(Alignment.CenterVertically),
-          )
-        }
-      }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.xs))
+        Spacer(modifier = Modifier.height(DipeSpacing.xs))
+      }
 
       Text(
         text = work.title,

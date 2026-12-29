@@ -215,7 +215,7 @@ internal fun BookDetailScreen(
                 language = language,
                 horizontalPadding = horizontalPadding,
                 onNavigateBack = actions.onNavigateBack,
-                onOpenWorkEdit = { modalState.showWorkEditSheet = true },
+                onOpenEditActions = { modalState.showEditActionsSheet = true },
                 onToggleFavorite = actions.onToggleFavorite,
                 topInsetPadding = topInsetPadding,
                 sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
@@ -339,33 +339,6 @@ internal fun BookDetailScreen(
                 modifier = Modifier.padding(horizontal = horizontalPadding),
               )
             }
-
-            item(key = "detail_administration", contentType = "administration_section") {
-              BookDetailAdministrationSection(
-                editions = editions,
-                focusedEdition = focusedEdition,
-                isCheckingUpdates = uiState.isCheckingUpdates,
-                isFeaturedOnHome = uiState.isFeaturedOnHome,
-                onOpenEditionEdit = { edition -> modalState.editingEdition = edition },
-                onSetPrimaryEdition = actions.onSetPrimaryEdition,
-                onOpenAddEdition = { modalState.showAddEditionSheet = true },
-                onOpenComparison = { modalState.showComparisonSheet = true },
-                onRequestDeleteEdition = { edition ->
-                  modalState.editionPendingDelete = edition
-                },
-                onCheckMetadataUpdates = actions.onCheckMetadataUpdates,
-                onToggleFeaturedOnHome = actions.onToggleFeaturedOnHome,
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
-            }
-
-            item(key = "detail_delete", contentType = "delete_action") {
-              DeleteBookSection(
-                isDeleting = uiState.isDeleting,
-                onRequestDelete = { modalState.showDeleteConfirmation = true },
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
-            }
           }
         }
 
@@ -375,6 +348,9 @@ internal fun BookDetailScreen(
         modalState = modalState,
         actions = actions,
         onSelectAndScrollToEdition = scrollToEdition,
+        isCheckingUpdates = uiState.isCheckingUpdates,
+        isFeaturedOnHome = uiState.isFeaturedOnHome,
+        isDeleting = uiState.isDeleting,
       )
     }
   }

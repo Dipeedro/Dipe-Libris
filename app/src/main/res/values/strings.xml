@@ -167,6 +167,10 @@
     <string name="book_detail_isbn_label">ISBN</string>
     <string name="book_detail_translator_label">Translator</string>
     <string name="book_detail_unspecified">—</string>
+    <string name="book_detail_edit">Edit</string>
+    <string name="book_detail_edit_group_work">Work</string>
+    <string name="book_detail_edit_group_editions">Editions</string>
+    <string name="book_detail_edit_group_library">Library</string>
     <string name="book_detail_edit_work">Edit work</string>
     <string name="book_detail_original_title">Original title: %1$s</string>
     <string name="book_detail_feature_on_home">Feature on home</string>
