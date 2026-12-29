@@ -50,6 +50,23 @@ import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 
+internal sealed interface StartJourneyResolution {
+  data object NoEdition : StartJourneyResolution
+
+  data class Direct(val copyId: Long?) : StartJourneyResolution
+
+  data object ChooseEdition : StartJourneyResolution
+}
+
+internal fun resolveStartJourneyAction(
+  editions: List<EditionWithBookCopies>,
+): StartJourneyResolution =
+  when (editions.size) {
+    0 -> StartJourneyResolution.NoEdition
+    1 -> StartJourneyResolution.Direct(copyId = editions.single().copies.firstOrNull()?.id)
+    else -> StartJourneyResolution.ChooseEdition
+  }
+
 @Composable
 internal fun BookDetailScreen(
   uiState: BookDetailUiState,
@@ -249,8 +266,20 @@ internal fun BookDetailScreen(
                   focusedEditionId = focusedEdition?.id,
                   language = language,
                   onOpenProgress = { modalState.showQuickProgressSheet = true },
-                  onStartReading = { modalState.startJourneyModeIsReread = false },
-                  onStartReread = { modalState.startJourneyModeIsReread = true },
+                  onStartReading = {
+                    when (val resolution = resolveStartJourneyAction(editions)) {
+                      StartJourneyResolution.NoEdition -> Unit
+                      is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null)
+                      StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = false
+                    }
+                  },
+                  onStartReread = {
+                    when (val resolution = resolveStartJourneyAction(editions)) {
+                      StartJourneyResolution.NoEdition -> Unit
+                      is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null)
+                      StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = true
+                    }
+                  },
                   onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
                   onResume = { activeJourney?.let { actions.onResumeJourney(it.session.id) } },
                   onFinish = { activeJourney?.let { actions.onCompleteJourney(it.session.id) } },
@@ -283,7 +312,6 @@ internal fun BookDetailScreen(
                 EditionCopiesSection(
                   copies = focusedEditionWithCopies.copies,
                   activeJourney = activeJourney,
-                  onAddCopy = { modalState.addingCopyForEditionId = focusedEdition.id },
                   onEditCopy = { copy -> modalState.editingCopy = copy },
                   onSwitchToCopy = actions.onSwitchActiveCopy,
                   modifier = Modifier.padding(horizontal = horizontalPadding),
@@ -331,13 +359,6 @@ internal fun BookDetailScreen(
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
-            }
-
-            item(key = "detail_open_diary_action", contentType = "diary_action") {
-              OpenDiaryActionButton(
-                onOpenDiary = actions.onOpenDiary,
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
             }
 
             item(key = "detail_history", contentType = "reading_history") {

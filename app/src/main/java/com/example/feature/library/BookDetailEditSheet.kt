@@ -58,6 +58,7 @@ internal fun BookDetailEditSheet(
   onCheckMetadataUpdates: () -> Unit,
   onToggleFeaturedOnHome: (Boolean) -> Unit,
   onOpenEditionEdit: (Edition) -> Unit,
+  onOpenAddCopy: (Edition) -> Unit = {},
   onSetPrimaryEdition: (Long) -> Unit,
   onOpenAddEdition: () -> Unit,
   onOpenComparison: () -> Unit,
@@ -146,6 +147,13 @@ internal fun BookDetailEditSheet(
             testTag = "book_detail_edit_edition_button",
             showChevron = true,
             onClick = { onOpenEditionEdit(focusedEdition) },
+          )
+          EditSheetActionRow(
+            label = stringResource(R.string.book_detail_add_copy),
+            icon = Icons.Outlined.Add,
+            testTag = "book_detail_edit_sheet_add_copy_button",
+            showChevron = true,
+            onClick = { onOpenAddCopy(focusedEdition) },
           )
           if (!focusedEdition.isPrimary && editions.size > 1) {
             EditSheetActionRow(

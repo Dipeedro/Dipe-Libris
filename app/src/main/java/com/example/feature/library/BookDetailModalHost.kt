@@ -51,6 +51,10 @@ internal fun BookDetailModalHost(
         modalState.showEditActionsSheet = false
         modalState.editingEdition = edition
       },
+      onOpenAddCopy = { edition ->
+        modalState.showEditActionsSheet = false
+        modalState.addingCopyForEditionId = edition.id
+      },
       onSetPrimaryEdition = { editionId ->
         modalState.showEditActionsSheet = false
         actions.onSetPrimaryEdition(editionId)
@@ -217,20 +221,24 @@ internal fun BookDetailModalHost(
   }
 
   modalState.startJourneyModeIsReread?.let { isReread ->
-    StartReadingJourneySheet(
-      isReread = isReread,
-      editions = editions,
-      preferredEditionId = focusedEdition?.id,
-      onDismiss = { modalState.startJourneyModeIsReread = null },
-      onStart = { copyId, note ->
-        if (isReread) {
-          actions.onStartReread(copyId, note)
-        } else {
-          actions.onStartJourney(copyId, note)
-        }
-        modalState.startJourneyModeIsReread = null
-      },
-    )
+    if (editions.size < 2) {
+      modalState.startJourneyModeIsReread = null
+    } else {
+      StartReadingJourneySheet(
+        isReread = isReread,
+        editions = editions,
+        preferredEditionId = focusedEdition?.id,
+        onDismiss = { modalState.startJourneyModeIsReread = null },
+        onStart = { copyId, note ->
+          if (isReread) {
+            actions.onStartReread(copyId, note)
+          } else {
+            actions.onStartJourney(copyId, note)
+          }
+          modalState.startJourneyModeIsReread = null
+        },
+      )
+    }
   }
 
   if (modalState.showComparisonSheet && editions.size >= 2) {

@@ -240,10 +240,7 @@ class Phase11FlowsTest {
       }
     }
 
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_open_diary_button"))
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
 
     // Open Edit sheet and click remove from library
     composeTestRule

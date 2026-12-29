@@ -282,23 +282,19 @@ class BookDetailMinimalistLayoutTest {
       .performScrollToNode(hasTestTag("book_detail_status_reading"))
     composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsDisplayed()
 
-    // Copies & Add Copy button still accessible and functional
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_add_copy_button"))
+    // Redundant Add Copy and Open Diary actions are no longer duplicated inline in Book Detail
+    composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
+
+    // Existing copy card remains visible
     assertTrue(
       composeTestRule
         .onAllNodes(androidx.compose.ui.test.hasText("Estante sala"))
         .fetchSemanticsNodes()
         .isNotEmpty()
     )
-    composeTestRule.onNodeWithTag("book_detail_add_copy_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("copy_cancel_button").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
 
-    // Synopsis, contributors, diary notes, open diary, history
+    // Synopsis, contributors, and historical diary note remain visible
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
@@ -311,17 +307,21 @@ class BookDetailMinimalistLayoutTest {
 
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_open_diary_button"))
+      .performScrollToNode(androidx.compose.ui.test.hasText("Anotação sobre a ambiguidade do narrador."))
     composeTestRule.onNodeWithText("Anotação sobre a ambiguidade do narrador.").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
 
-    // Edit sheet headers remain intact
+    // Edit sheet headers remain intact and still provide Edit Edition + Add Copy
     composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_work).uppercase()).assertIsDisplayed()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_editions).uppercase()).assertIsDisplayed()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_library).uppercase()).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_add_copy_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_cancel_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
   }
 
   @Test

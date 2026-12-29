@@ -153,32 +153,10 @@ class DipeLibrisAppTest {
         composeTestRule.onAllNodes(hasTestTag("book_detail_lazy_column")).fetchSemanticsNodes().isNotEmpty()
     }
 
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_open_diary_button"))
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("diary_new_entry_button")).fetchSemanticsNodes().isNotEmpty()
-    }
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
 
-    composeTestRule.onNodeWithTag("diary_new_entry_button").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("diary_entry_content_input")).fetchSemanticsNodes().isNotEmpty()
-    }
-    composeTestRule.onNodeWithTag("diary_entry_content_input").performTextInput("Olhos de ressaca.")
-    composeTestRule.onNodeWithTag("diary_save_button").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("diary_save_button")).fetchSemanticsNodes().isEmpty() &&
-        composeTestRule.onAllNodes(hasText("Olhos de ressaca.")).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    composeTestRule.onNodeWithText("Olhos de ressaca.").assertIsDisplayed()
-
-    // Navigate back to BookDetail -> Library grid and confirm the book appears in the catalog
-    composeTestRule.onNodeWithTag("diary_back_button").performClick()
-    composeTestRule.waitUntil(timeoutMillis = 5_000) {
-      composeTestRule.onAllNodes(hasTestTag("book_detail_lazy_column")).fetchSemanticsNodes().isNotEmpty()
-    }
+    // Navigate back to Library grid and confirm the book appears in the catalog
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_back_button"))

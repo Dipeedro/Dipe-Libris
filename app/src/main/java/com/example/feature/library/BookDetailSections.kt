@@ -41,7 +41,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.rounded.Check
@@ -680,14 +679,13 @@ private fun ExpandableStatusCirclePill(
 internal fun EditionCopiesSection(
   copies: List<BookCopy>,
   activeJourney: ReadingJourneySummary?,
-  onAddCopy: () -> Unit,
   onEditCopy: (BookCopy) -> Unit,
   onSwitchToCopy: (sessionId: Long, copyId: Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
   ) {
     if (copies.isEmpty()) {
       Text(
@@ -696,37 +694,16 @@ internal fun EditionCopiesSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     } else {
-      Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
-        copies.forEach { copy ->
-          val isActiveCopy = activeJourney?.copy?.id == copy.id
-          CopySummaryCard(
-            copy = copy,
-            isActiveReadingCopy = isActiveCopy,
-            canSwitchActiveCopy = activeJourney != null && !isActiveCopy,
-            onClick = { onEditCopy(copy) },
-            onSwitchToCopy = {
-              activeJourney?.let { onSwitchToCopy(it.session.id, copy.id) }
-            },
-          )
-        }
-      }
-    }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.End,
-    ) {
-      TextButton(
-        onClick = onAddCopy,
-        contentPadding = PaddingValues(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs),
-        modifier =
-          Modifier.minimumInteractiveComponentSize()
-            .testTag("book_detail_add_copy_button"),
-      ) {
-        Text(
-          text = stringResource(R.string.book_detail_add_copy),
-          style = DipeTheme.typography.uiLabel,
-          color = MaterialTheme.colorScheme.secondary,
+      copies.forEach { copy ->
+        val isActiveCopy = activeJourney?.copy?.id == copy.id
+        CopySummaryCard(
+          copy = copy,
+          isActiveReadingCopy = isActiveCopy,
+          canSwitchActiveCopy = activeJourney != null && !isActiveCopy,
+          onClick = { onEditCopy(copy) },
+          onSwitchToCopy = {
+            activeJourney?.let { onSwitchToCopy(it.session.id, copy.id) }
+          },
         )
       }
     }
@@ -915,40 +892,6 @@ internal fun DiaryNotePreviewCard(
           overflow = TextOverflow.Ellipsis,
         )
       }
-    }
-  }
-}
-
-@Composable
-internal fun OpenDiaryActionButton(
-  onOpenDiary: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  Box(modifier = modifier) {
-    Button(
-      onClick = onOpenDiary,
-      shape = CircleShape,
-      colors =
-        ButtonDefaults.buttonColors(
-          containerColor = MaterialTheme.colorScheme.secondaryContainer,
-          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-      contentPadding = PaddingValues(horizontal = DipeSpacing.lg, vertical = 10.dp),
-      modifier =
-        Modifier.minimumInteractiveComponentSize()
-          .testTag("book_detail_open_diary_button"),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.EditNote,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(modifier = Modifier.width(DipeSpacing.sm))
-      Text(
-        text = stringResource(R.string.book_detail_open_diary),
-        style = DipeTheme.typography.uiLabel,
-      )
     }
   }
 }
