@@ -1,11 +1,24 @@
 package com.example.feature.library
 
 import android.content.res.Resources
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,17 +33,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,22 +56,32 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
+import com.example.core.sensory.SensoryEvent
+import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.contributorRoleLabel
@@ -412,44 +439,218 @@ private fun JourneyCircleIconButton(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadingStatusSection(
   currentStatus: ReadingStatus,
   onUpdateStatus: (ReadingStatus) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val chipColors =
-    FilterChipDefaults.filterChipColors(
-      selectedContainerColor = MaterialTheme.colorScheme.primary,
-      selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-      labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+  val palette = rememberLibraryControlsPalette()
+  val sensory = rememberSensoryDispatcher()
 
-  Column(
-    modifier = modifier,
-  ) {
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-      verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
+  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    val circleSize =
+      when {
+        maxWidth >= 340.dp -> 44.dp
+        maxWidth >= 300.dp -> 40.dp
+        else -> 36.dp
+      }
+    val iconSize =
+      when {
+        maxWidth >= 340.dp -> 18.dp
+        maxWidth >= 300.dp -> 17.dp
+        else -> 16.dp
+      }
+    val minGap =
+      when {
+        maxWidth >= 340.dp -> 8.dp
+        maxWidth >= 300.dp -> 6.dp
+        else -> 4.dp
+      }
+    val expandedStartPadding = if (maxWidth >= 340.dp) 12.dp else 10.dp
+    val expandedEndPadding = if (maxWidth >= 340.dp) 14.dp else 10.dp
+    val labelStartGap = if (maxWidth >= 340.dp) 6.dp else 5.dp
+    val unselectedCount = (ReadingStatus.entries.size - 1).coerceAtLeast(1)
+    val maxSelectedWidth =
+      (maxWidth - circleSize * unselectedCount - minGap * unselectedCount).coerceAtLeast(circleSize)
+
+    Row(
+      modifier = Modifier.fillMaxWidth().selectableGroup(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       ReadingStatus.entries.forEach { status ->
         val selected = currentStatus == status
-        FilterChip(
+        ExpandableStatusCirclePill(
+          status = status,
+          label = readingStatusLabel(status),
+          icon = readingStatusSelectorIcon(status),
           selected = selected,
-          onClick = { onUpdateStatus(status) },
-          label = {
-            Text(
-              text = readingStatusLabel(status),
-              style = DipeTheme.typography.uiLabel,
-            )
+          palette = palette,
+          circleSize = circleSize,
+          iconSize = iconSize,
+          expandedStartPadding = expandedStartPadding,
+          expandedEndPadding = expandedEndPadding,
+          labelStartGap = labelStartGap,
+          maxSelectedWidth = maxSelectedWidth,
+          onClick = {
+            sensory(SensoryEvent.FilterChipToggled)
+            onUpdateStatus(status)
           },
-          shape = CircleShape,
-          colors = chipColors,
-          border = null,
           modifier = Modifier.testTag("book_detail_status_${status.name.lowercase()}"),
         )
+      }
+    }
+  }
+}
+
+private fun readingStatusSelectorIcon(status: ReadingStatus): ImageVector =
+  when (status) {
+    ReadingStatus.UNREAD -> Icons.Outlined.BookmarkBorder
+    ReadingStatus.READING -> Icons.AutoMirrored.Outlined.MenuBook
+    ReadingStatus.PAUSED -> Icons.Rounded.Pause
+    ReadingStatus.FINISHED -> Icons.Rounded.Check
+    ReadingStatus.ABANDONED -> Icons.Outlined.StopCircle
+  }
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ExpandableStatusCirclePill(
+  status: ReadingStatus,
+  label: String,
+  icon: ImageVector,
+  selected: Boolean,
+  palette: LibraryControlsPalette,
+  circleSize: Dp,
+  iconSize: Dp,
+  expandedStartPadding: Dp,
+  expandedEndPadding: Dp,
+  labelStartGap: Dp,
+  maxSelectedWidth: Dp,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val motion = DipeTheme.motion
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+
+  val containerColorState =
+    animateColorAsState(
+      targetValue =
+        if (selected) palette.filterSelectedContainer else palette.filterUnselectedContainer,
+      animationSpec = motion.standardTween(180),
+      label = "status_pill_container_${status.name}",
+    )
+  val iconColorState =
+    animateColorAsState(
+      targetValue = if (selected) palette.filterSelectedIcon else palette.filterUnselectedIcon,
+      animationSpec = motion.standardTween(180),
+      label = "status_pill_icon_${status.name}",
+    )
+  val textColorState =
+    animateColorAsState(
+      targetValue = if (selected) palette.filterSelectedText else palette.filterUnselectedText,
+      animationSpec = motion.standardTween(180),
+      label = "status_pill_text_${status.name}",
+    )
+  val iconColorProducer = remember(iconColorState) { ColorProducer { iconColorState.value } }
+  val textColorProducer = remember(textColorState) { ColorProducer { textColorState.value } }
+
+  val centeredPad = ((circleSize - iconSize) / 2).coerceAtLeast(0.dp)
+  val startPadding by
+    animateDpAsState(
+      targetValue = if (selected) expandedStartPadding else centeredPad,
+      animationSpec = motion.standardTween(200),
+      label = "status_pill_start_pad_${status.name}",
+    )
+  val endPadding by
+    animateDpAsState(
+      targetValue = if (selected) expandedEndPadding else centeredPad,
+      animationSpec = motion.standardTween(200),
+      label = "status_pill_end_pad_${status.name}",
+    )
+
+  val labelEnter =
+    remember(motion.reduceMotion) {
+      if (motion.reduceMotion) {
+        EnterTransition.None
+      } else {
+        fadeIn(animationSpec = motion.standardTween(160)) +
+          expandHorizontally(
+            animationSpec = motion.standardTween(200),
+            expandFrom = Alignment.Start,
+          )
+      }
+    }
+  val labelExit =
+    remember(motion.reduceMotion) {
+      if (motion.reduceMotion) {
+        ExitTransition.None
+      } else {
+        fadeOut(animationSpec = motion.standardTween(140)) +
+          shrinkHorizontally(
+            animationSpec = motion.standardTween(200),
+            shrinkTowards = Alignment.Start,
+          )
+      }
+    }
+
+  val key = status.name.lowercase()
+  Box(
+    modifier =
+      modifier
+        .height(48.dp)
+        .widthIn(min = circleSize, max = maxSelectedWidth)
+        .microPressScale(isPressed = isPressed, scaleDown = 0.96f)
+        .clip(CircleShape)
+        .selectable(
+          selected = selected,
+          interactionSource = interactionSource,
+          indication = LocalIndication.current,
+          role = Role.RadioButton,
+          onClick = onClick,
+        )
+        .let { base ->
+          if (selected) base else base.semantics { contentDescription = label }
+        },
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier =
+        Modifier.height(circleSize)
+          .widthIn(min = circleSize, max = maxSelectedWidth)
+          .clip(CircleShape)
+          .drawBehind { drawRect(color = containerColorState.value) },
+      contentAlignment = Alignment.Center,
+    ) {
+      Row(
+        modifier = Modifier.padding(start = startPadding, end = endPadding),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          painter = rememberVectorPainter(icon),
+          tint = iconColorProducer,
+          contentDescription = null,
+          modifier = Modifier.size(iconSize).testTag("book_detail_status_icon_$key"),
+        )
+        AnimatedVisibility(
+          visible = selected,
+          enter = labelEnter,
+          exit = labelExit,
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(modifier = Modifier.width(labelStartGap))
+            BasicText(
+              text = label,
+              style = DipeTheme.typography.uiLabel,
+              color = textColorProducer,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("book_detail_status_label_$key"),
+            )
+          }
+        }
       }
     }
   }

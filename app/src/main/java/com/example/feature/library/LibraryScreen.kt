@@ -179,62 +179,6 @@ private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 private const val LIBRARY_CONTENT_ENTER_MS = 170
 private const val LIBRARY_CONTENT_EXIT_MS = 120
 
-@Immutable
-private data class LibraryControlsPalette(
-  val controlAccentColor: Color,
-  val filterUnselectedContainer: Color,
-  val filterUnselectedText: Color,
-  val filterUnselectedIcon: Color,
-  val filterSelectedContainer: Color,
-  val filterSelectedText: Color,
-  val filterSelectedIcon: Color,
-)
-
-private val SepiaLibraryControlsPalette =
-  LibraryControlsPalette(
-    controlAccentColor = Color(0xFFB8A38C),
-    filterUnselectedContainer = Color(0xFFF5EFE0),
-    filterUnselectedText = Color(0xFFB8A38C),
-    filterUnselectedIcon = Color(0xFFB8A38C),
-    filterSelectedContainer = Color(0xFFB8A38C),
-    filterSelectedText = Color(0xFFFAF8F3),
-    filterSelectedIcon = Color(0xFFFAF8F3),
-  )
-
-private val PaperLibraryControlsPalette =
-  LibraryControlsPalette(
-    controlAccentColor = Color(0xFFBCB7AA),
-    filterUnselectedContainer = Color(0xFFEDEAE3),
-    filterUnselectedText = Color(0xFFBCB7AA),
-    filterUnselectedIcon = Color(0xFFBCB7AA),
-    filterSelectedContainer = Color(0xFFBCB7AA),
-    filterSelectedText = Color(0xFFEDEAE3),
-    filterSelectedIcon = Color(0xFFEDEAE3),
-  )
-
-private val InkLibraryControlsPalette =
-  LibraryControlsPalette(
-    controlAccentColor = Color(0xFFB8A38C),
-    filterUnselectedContainer = Color(0xFF1A1815),
-    filterUnselectedText = Color(0xFFB8A38C),
-    filterUnselectedIcon = Color(0xFFB8A38C),
-    filterSelectedContainer = Color(0xFF5B3423),
-    filterSelectedText = Color(0xFFFAF8F3),
-    filterSelectedIcon = Color(0xFFFAF8F3),
-  )
-
-@Composable
-private fun rememberLibraryControlsPalette(): LibraryControlsPalette {
-  val background = MaterialTheme.colorScheme.background
-  return remember(background) {
-    when (background) {
-      InkColorScheme.background -> InkLibraryControlsPalette
-      SepiaColorScheme.background -> SepiaLibraryControlsPalette
-      else -> PaperLibraryControlsPalette
-    }
-  }
-}
-
 private enum class LibraryHeaderState {
   EXPANDED,
   COLLAPSED,

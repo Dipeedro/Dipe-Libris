@@ -24,8 +24,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +47,66 @@ import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
+import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
+
+@Immutable
+internal data class LibraryControlsPalette(
+  val controlAccentColor: Color,
+  val filterUnselectedContainer: Color,
+  val filterUnselectedText: Color,
+  val filterUnselectedIcon: Color,
+  val filterSelectedContainer: Color,
+  val filterSelectedText: Color,
+  val filterSelectedIcon: Color,
+)
+
+private val SepiaLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFFB8A38C),
+    filterUnselectedContainer = Color(0xFFF5EFE0),
+    filterUnselectedText = Color(0xFFB8A38C),
+    filterUnselectedIcon = Color(0xFFB8A38C),
+    filterSelectedContainer = Color(0xFFB8A38C),
+    filterSelectedText = Color(0xFFFAF8F3),
+    filterSelectedIcon = Color(0xFFFAF8F3),
+  )
+
+private val PaperLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFFBCB7AA),
+    filterUnselectedContainer = Color(0xFFEDEAE3),
+    filterUnselectedText = Color(0xFFBCB7AA),
+    filterUnselectedIcon = Color(0xFFBCB7AA),
+    filterSelectedContainer = Color(0xFFBCB7AA),
+    filterSelectedText = Color(0xFFEDEAE3),
+    filterSelectedIcon = Color(0xFFEDEAE3),
+  )
+
+private val InkLibraryControlsPalette =
+  LibraryControlsPalette(
+    controlAccentColor = Color(0xFFB8A38C),
+    filterUnselectedContainer = Color(0xFF1A1815),
+    filterUnselectedText = Color(0xFFB8A38C),
+    filterUnselectedIcon = Color(0xFFB8A38C),
+    filterSelectedContainer = Color(0xFF5B3423),
+    filterSelectedText = Color(0xFFFAF8F3),
+    filterSelectedIcon = Color(0xFFFAF8F3),
+  )
+
+@Composable
+internal fun rememberLibraryControlsPalette(): LibraryControlsPalette {
+  val background = MaterialTheme.colorScheme.background
+  return remember(background) {
+    when (background) {
+      InkColorScheme.background -> InkLibraryControlsPalette
+      SepiaColorScheme.background -> SepiaLibraryControlsPalette
+      else -> PaperLibraryControlsPalette
+    }
+  }
+}
 
 /**
  * Shared filter pill for Library filter controls. Defers animated container and content color
