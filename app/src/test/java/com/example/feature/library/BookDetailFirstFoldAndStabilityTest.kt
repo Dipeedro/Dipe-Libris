@@ -53,11 +53,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * First-fold contract: the reading unit (journey card + five status pills)
- * is anchored to the base of the usable viewport (height minus the nav-bar
- * bottom inset, discounted exactly once), 16dp above that base. A longer
- * title consumes the hero's flexible spacers; once the budget is exhausted
- * the fold grows and the page scrolls — nothing is clipped or overlapped.
+ * First-fold contract: the fold ends at the reading card/button, anchored
+ * to the base of the usable viewport (height minus the nav-bar bottom
+ * inset, discounted exactly once), 16dp above that base; the five status
+ * pills are a separate item below the fold. Stage→title is fixed, so the
+ * title top never moves; the metadata strip is equidistant between the
+ * title block and the card. Once the budget is exhausted the fold grows
+ * and the page scrolls — nothing is clipped or overlapped.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h915dp-port-xxhdpi")
@@ -212,26 +214,39 @@ class BookDetailFirstFoldAndStabilityTest {
       1,
       composeTestRule.onAllNodesWithTag("book_detail_reading_unit").fetchSemanticsNodes().size,
     )
+    // Pills live below the fold and may not be composed yet; never duplicated.
     ReadingStatus.entries.forEach { status ->
-      assertEquals(
-        "Expected exactly one ${status.name} pill",
-        1,
+      assertTrue(
+        "Expected at most one ${status.name} pill",
         composeTestRule
           .onAllNodesWithTag("book_detail_status_${status.name.lowercase()}")
           .fetchSemanticsNodes()
-          .size,
+          .size <= 1,
       )
     }
   }
 
+  private fun assertMetadataEquidistant() {
+    val author = textBounds("Nathalia Brodskaïa")
+    val pagesLabel = textBounds("PÁGINAS")
+    val pagesValue = textBounds("950")
+    val card = bounds("book_detail_active_journey_card")
+    assertDpClose(
+      "metadata equidistant author/card",
+      (pagesLabel.top - author.bottom).value,
+      card.top - pagesValue.bottom,
+      tolerance = 2f,
+    )
+  }
+
   @Test
-  fun firstFoldAnchorsReadingUnitAndStatusPillsOnStandardPhone() {
+  fun firstFoldEndsAtReadingCardWithPillsBelowOnStandardPhone() {
     assertAnchoredFirstFold(viewportHeightDp = 915)
   }
 
   @Test
   @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h1000dp-port-xxhdpi")
-  fun firstFoldAnchorsReadingUnitAndStatusPillsOnTallPhone() {
+  fun firstFoldEndsAtReadingCardWithPillsBelowOnTallPhone() {
     assertAnchoredFirstFold(viewportHeightDp = 1000)
   }
 
@@ -243,30 +258,36 @@ class BookDetailFirstFoldAndStabilityTest {
       onUpdateStatus = { updatedStatus = it },
     )
 
-    // Hero, journey card and all five status pills share the first fold.
+    // Hero and journey card share the first fold; pills are below it.
     composeTestRule.onNodeWithTag("book_detail_stage").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_active_journey_card").assertIsDisplayed()
-    ReadingStatus.entries.forEach { status ->
-      composeTestRule
-        .onNodeWithTag("book_detail_status_${status.name.lowercase()}")
-        .assertIsDisplayed()
-    }
     assertSingleReadingUnitWithFivePills()
+    val railNodes =
+      composeTestRule.onAllNodesWithTag("book_detail_status_rail").fetchSemanticsNodes()
+    if (railNodes.isNotEmpty()) {
+      val railTopDp = with(composeTestRule.density) { railNodes.first().boundsInRoot.top.toDp() }
+      assertTrue(
+        "Expected pills below the fold, rail top $railTopDp",
+        railTopDp.value >= viewportHeightDp - 1f,
+      )
+    }
 
-    // Fold height is the usable viewport (915/1000 minus the 48dp nav-bar
-    // inset, discounted once); the unit base sits 16dp above that base.
+    // Fold item spans the full viewport (pills never peek under the nav
+    // bar); the card base sits 16dp above the usable base (viewport minus
+    // the 48dp nav-bar inset, discounted once).
     val fold = bounds("book_detail_first_fold")
-    assertDpClose("first fold height", viewportHeightDp - 48f, fold.bottom - fold.top)
+    assertDpClose("first fold height", viewportHeightDp.toFloat(), fold.bottom - fold.top)
     val unit = bounds("book_detail_reading_unit")
     assertDpClose("reading unit bottom", viewportHeightDp - 48f - 16f, unit.bottom)
-    // Card above pills inside the unit, 12dp apart.
     val card = bounds("book_detail_active_journey_card")
-    val rail = bounds("book_detail_status_rail")
-    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
     assertDpClose("unit top is card top", card.top.value, unit.top)
-    assertDpClose("unit bottom is pills bottom", rail.bottom.value, unit.bottom)
+    assertDpClose("unit bottom is card bottom", card.bottom.value, unit.bottom)
+    assertMetadataEquidistant()
 
-    // Pills are interactive right there, no scrolling needed.
+    // Pills are reachable and interactive after scrolling.
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_status_finished"))
     composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
     assertEquals(ReadingStatus.FINISHED, updatedStatus)
   }
@@ -283,11 +304,13 @@ class BookDetailFirstFoldAndStabilityTest {
     )
 
     val shortUnit = bounds("book_detail_reading_unit")
-    val shortTitleHeight = textBounds("Monet").let { it.bottom - it.top }
+    val shortTitle = textBounds("Monet")
+    val shortTitleHeight = shortTitle.bottom - shortTitle.top
+    assertMetadataEquidistant()
     assertDpClose("short title unit bottom", 1000f - 48f - 16f, shortUnit.bottom)
 
-    // Multi-line title: the extra lines consume flexible spacers, the unit
-    // does not move. (Robolectric's text measurer never wraps, however
+    // Multi-line title: title top and card stay fixed, the extra lines
+    // consume the equidistant metadata spaces. (Robolectric's text measurer never wraps, however
     // long the title, so explicit line breaks stand in for the wrapped
     // lines a real device produces.)
     val mediumTitleText = List(4) { "Memórias Póstumas de Brás Cubas" }.joinToString("\n")
@@ -299,12 +322,13 @@ class BookDetailFirstFoldAndStabilityTest {
         "(${mediumTitle.bottom - mediumTitle.top} vs $shortTitleHeight)",
       (mediumTitle.bottom - mediumTitle.top).value >= shortTitleHeight.value + 20f,
     )
+    assertDpClose("title top fixed", shortTitle.top.value, mediumTitle.top)
     val mediumUnit = bounds("book_detail_reading_unit")
     assertDpClose("medium title unit top", shortUnit.top.value, mediumUnit.top)
     assertDpClose("medium title unit bottom", shortUnit.bottom.value, mediumUnit.bottom)
     val fold = bounds("book_detail_first_fold")
-    assertDpClose("fold height stays usable viewport", 1000f - 48f, fold.bottom - fold.top)
-    composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsDisplayed()
+    assertDpClose("fold height stays viewport", 1000f, fold.bottom - fold.top)
+    assertMetadataEquidistant()
   }
 
   @Test
@@ -338,15 +362,13 @@ class BookDetailFirstFoldAndStabilityTest {
       "Expected full long title laid out, height ${title.bottom - title.top}",
       (title.bottom - title.top).value > 100f,
     )
-    // Strict vertical order, no overlaps: title, author, metadata, card, pills.
+    // Strict vertical order, no overlaps: title, author, metadata, card, then pills below the fold.
     val author = textBounds("Nathalia Brodskaïa")
     val pagesLabel = textBounds("PÁGINAS")
     val card = bounds("book_detail_active_journey_card")
-    val rail = bounds("book_detail_status_rail")
     assertTrue("title overlaps author", title.bottom <= author.top + 1.dp)
     assertTrue("author overlaps metadata", author.bottom <= pagesLabel.top + 1.dp)
     assertTrue("metadata overlaps card", pagesLabel.bottom <= card.top + 1.dp)
-    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
     assertSingleReadingUnitWithFivePills()
 
     // The whole page scrolls to the pills, and the synopsis is below them.
@@ -385,7 +407,6 @@ class BookDetailFirstFoldAndStabilityTest {
 
     val unit = bounds("book_detail_reading_unit")
     assertDpClose("unit bottom", 915f - 48f - 16f, unit.bottom)
-    composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsDisplayed()
 
     // If the synopsis item is already composed, it starts below the fold.
     val synopsisNodes =
@@ -398,6 +419,11 @@ class BookDetailFirstFoldAndStabilityTest {
         synopsisTopPx >= unitBottomPx - 1f,
       )
     }
+    // Order below the fold: pills first, then synopsis.
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_status_reading"))
+    composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsDisplayed()
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
@@ -489,7 +515,7 @@ class BookDetailFirstFoldAndStabilityTest {
 
   @Test
   @Config(sdk = [36], qualifiers = "pt-rBR-w800dp-h1280dp-port-xxhdpi")
-  fun tabletPortraitCapsSpacersAndAnchorsUnit() {
+  fun tabletPortraitAnchorsCardWithEquidistantMetadata() {
     setBookDetailContent(
       widthDp = 800,
       heightDp = 1280,
@@ -497,19 +523,19 @@ class BookDetailFirstFoldAndStabilityTest {
       uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
     )
 
-    // Unit anchored at the base; extra room is trailing space inside the
-    // hero, never inflated spacers past their caps.
+    // Card anchored at the base; extra room splits equally around the
+    // metadata strip.
     val fold = bounds("book_detail_first_fold")
-    assertDpClose("tablet fold height", 1280f - 48f, fold.bottom - fold.top)
+    assertDpClose("tablet fold height", 1280f, fold.bottom - fold.top)
     assertDpClose("tablet unit bottom", 1280f - 48f - 16f, bounds("book_detail_reading_unit").bottom)
     val stage = bounds("book_detail_stage")
     assertDpClose("tablet stage height", 400f, stage.bottom - stage.top, tolerance = 2f)
     val title = textBounds("Monet")
     val author = textBounds("Nathalia Brodskaïa")
     val pagesLabel = textBounds("PÁGINAS")
-    assertDpClose("tablet stage to title gap capped", 68f, title.top - stage.bottom, tolerance = 2f)
-    assertDpClose("tablet author to metadata gap capped", 84f, pagesLabel.top - author.bottom, tolerance = 2f)
-    composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsDisplayed()
+    assertDpClose("tablet stage to title gap fixed", 68f, title.top - stage.bottom, tolerance = 2f)
+    assertTrue("tablet metadata below author", pagesLabel.top > author.bottom)
+    assertMetadataEquidistant()
     assertSingleReadingUnitWithFivePills()
   }
 
@@ -533,13 +559,11 @@ class BookDetailFirstFoldAndStabilityTest {
     val author = textBounds("Nathalia Brodskaïa")
     val pagesLabel = textBounds("PÁGINAS")
     val card = bounds("book_detail_active_journey_card")
-    val rail = bounds("book_detail_status_rail")
     val unit = bounds("book_detail_reading_unit")
     assertTrue("title overlaps author", title.bottom <= author.top + 1.dp)
     assertTrue("author overlaps metadata", author.bottom <= pagesLabel.top + 1.dp)
     assertTrue("metadata overlaps card", pagesLabel.bottom <= card.top + 1.dp)
-    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
-    assertDpClose("unit bottom is fold bottom minus 16", fold.bottom.value - 16f, unit.bottom)
+    assertTrue("unit below fold base", unit.bottom <= fold.bottom - 15.dp)
 
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
@@ -556,6 +580,9 @@ class BookDetailFirstFoldAndStabilityTest {
       onUpdateStatus = { status = it },
     )
 
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_status_finished"))
     val before = bounds("book_detail_reading_unit")
     composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
     composeTestRule.waitForIdle()
@@ -577,42 +604,32 @@ class BookDetailFirstFoldAndStabilityTest {
 
 
   @Test
-  fun heroSpacersConsumeTrailingBottomAuthorMetadataThenStageTitle() {
+  fun heroSpacersFixStageTitleAndSplitMetadataSpaceEqually() {
     // No budget (landscape): natural rhythm.
     assertEquals(
-      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 0.dp),
+      BookDetailHeroSpacers(68.dp, 84.dp, 49.dp),
       bookDetailHeroSpacers(availableFlex = null),
     )
-    // Surplus becomes trailing space; spacers stay capped.
+    // Budget splits equally above/below metadata; stage→title never moves.
     assertEquals(
-      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 115.dp),
+      BookDetailHeroSpacers(68.dp, 150.dp, 150.dp),
       bookDetailHeroSpacers(availableFlex = 300.dp),
     )
     assertEquals(
-      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 0.dp),
-      bookDetailHeroSpacers(availableFlex = 185.dp),
+      BookDetailHeroSpacers(68.dp, 50.dp, 50.dp),
+      bookDetailHeroSpacers(availableFlex = 100.dp),
     )
-    // Deficit eats bottom padding first (33 to 12)...
+    // Minimums win past the budget; the hero then grows and scrolls.
     assertEquals(
-      BookDetailHeroSpacers(68.dp, 84.dp, 12.dp, 0.dp),
-      bookDetailHeroSpacers(availableFlex = 164.dp),
-    )
-    // ...then author to metadata (84 to 24)...
-    assertEquals(
-      BookDetailHeroSpacers(68.dp, 24.dp, 12.dp, 0.dp),
-      bookDetailHeroSpacers(availableFlex = 104.dp),
-    )
-    // ...then stage to title (68 to 20), and stays at minimums past that.
-    assertEquals(
-      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
-      bookDetailHeroSpacers(availableFlex = 56.dp),
+      BookDetailHeroSpacers(68.dp, 24.dp, 24.dp),
+      bookDetailHeroSpacers(availableFlex = 48.dp),
     )
     assertEquals(
-      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
+      BookDetailHeroSpacers(68.dp, 24.dp, 24.dp),
       bookDetailHeroSpacers(availableFlex = 0.dp),
     )
     assertEquals(
-      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
+      BookDetailHeroSpacers(68.dp, 24.dp, 24.dp),
       bookDetailHeroSpacers(availableFlex = (-50).dp),
     )
   }

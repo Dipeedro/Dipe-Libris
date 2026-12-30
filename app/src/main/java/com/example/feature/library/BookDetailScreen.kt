@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -230,14 +229,15 @@ internal fun BookDetailScreen(
             verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
             item(key = "detail_first_fold", contentType = "first_fold") {
-              // First fold: hero + reading unit (journey card and the five
-              // status pills) anchored to the base of the usable viewport.
-              // The unit is measured once, then the hero once with the
-              // remaining budget; its flexible spacers absorb a long title
-              // and, once the budget is exhausted, the fold grows taller
-              // than the viewport and the whole page scrolls. Nothing is
-              // clipped, overlapped or scrolled internally. Landscape
-              // keeps the natural rhythm with no anchoring.
+              // First fold ends at the reading card/button, anchored to
+              // the base of the usable viewport; the five status pills are
+              // a separate item below the fold. The card is measured once,
+              // then the hero once with the remaining budget: stage→title
+              // is fixed, the metadata strip sits equidistant between the
+              // title block and the card, and once the budget is exhausted
+              // the fold grows taller than the viewport and the whole page
+              // scrolls. Nothing is clipped, overlapped or scrolled
+              // internally. Landscape keeps the natural rhythm.
               SubcomposeLayout(
                 modifier = Modifier.fillMaxWidth().testTag("book_detail_first_fold")
               ) { constraints ->
@@ -280,21 +280,16 @@ internal fun BookDetailScreen(
                         onJumpToReadingEdition = scrollToEdition,
                         modifier = Modifier.padding(horizontal = horizontalPadding),
                       )
-                      Spacer(modifier = Modifier.height(DipeSpacing.compact))
-                      ReadingStatusSection(
-                        currentStatus = work.status,
-                        onUpdateStatus = actions.onUpdateStatus,
-                        modifier = Modifier.padding(horizontal = horizontalPadding),
-                      )
                     }
                   }.first().measure(looseConstraints)
 
-                val gapPx = DipeSpacing.md.roundToPx()
+                // No gap between hero and card: the hero bottom padding
+                // is the metadata→card space, equal to author→metadata.
                 val bottomPaddingPx = DipeSpacing.md.roundToPx()
                 val targetPx = usableHeight.roundToPx()
                 val heroTargetHeight =
                   if (anchoredFirstFold) {
-                    (targetPx - unitPlaceable.height - gapPx - bottomPaddingPx).toDp()
+                    (targetPx - unitPlaceable.height - bottomPaddingPx).toDp()
                   } else {
                     null
                   }
@@ -324,9 +319,16 @@ internal fun BookDetailScreen(
                   }.first().measure(looseConstraints)
 
                 val contentHeightPx =
-                  heroPlaceable.height + gapPx + unitPlaceable.height + bottomPaddingPx
+                  heroPlaceable.height + unitPlaceable.height + bottomPaddingPx
+                // The fold item spans the full viewport height so the
+                // status pills below it never peek into the nav-bar area;
+                // the card itself anchors to the usable height above.
                 val itemHeightPx =
-                  if (anchoredFirstFold) maxOf(targetPx, contentHeightPx) else contentHeightPx
+                  if (anchoredFirstFold) {
+                    maxOf(maxHeight.roundToPx(), contentHeightPx)
+                  } else {
+                    contentHeightPx
+                  }
                 val itemWidthPx =
                   maxOf(heroPlaceable.width, unitPlaceable.width)
                     .coerceIn(constraints.minWidth, constraints.maxWidth)
@@ -334,7 +336,9 @@ internal fun BookDetailScreen(
                   heroPlaceable.placeRelative(0, 0)
                   unitPlaceable.placeRelative(
                     0,
-                    itemHeightPx - bottomPaddingPx - unitPlaceable.height,
+                    maxOf(targetPx, contentHeightPx) -
+                      bottomPaddingPx -
+                      unitPlaceable.height,
                   )
                 }
               }
@@ -348,6 +352,14 @@ internal fun BookDetailScreen(
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
+            }
+
+            item(key = "detail_status", contentType = "status_section") {
+              ReadingStatusSection(
+                currentStatus = work.status,
+                onUpdateStatus = actions.onUpdateStatus,
+                modifier = Modifier.padding(horizontal = horizontalPadding),
+              )
             }
 
             if (!work.activeSynopsis.isNullOrBlank()) {

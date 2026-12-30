@@ -230,25 +230,32 @@ class BookDetailMinimalistLayoutTest {
     composeTestRule.onNodeWithTag("book_detail_pause_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_finish_button").assertIsDisplayed()
 
-    // First-fold anchoring: hero spacers are flexible within their
-    // minimum/maximum rhythm (stage->title 20..68, author->metadata
-    // 24..84, hero bottom padding 12..33 plus the 16dp hero-to-unit gap),
-    // so the reading unit and status pills sit at the viewport base.
+    // First-fold anchoring: stage->title fixed at 68dp (title top never
+    // moves), metadata equidistant between author and reading card, and
+    // the fold ends at the card — status pills are below the fold.
     val stageToTitle = titleBounds.top - stageBounds.bottom
-    assertTrue("Expected Stage -> Title gap in 20..68dp, got $stageToTitle", stageToTitle in 19.dp..69.dp)
+    assertTrue("Expected Stage -> Title gap 68dp, got $stageToTitle", stageToTitle in 67.dp..69.dp)
     val authorToMeta = pagesLabelBounds.top - authorBounds.bottom
-    assertTrue("Expected Author -> Metadata gap in 24..84dp, got $authorToMeta", authorToMeta in 23.dp..85.dp)
     val metaToCard = cardBounds.top - editionBounds.bottom
-    assertTrue("Expected Metadata -> Reading Card gap at least 28dp, got $metaToCard", metaToCard >= 27.dp)
-    // Reading unit anchored at the base of the 915dp viewport (no insets
-    // in this test), pills visible in the first fold.
+    assertTrue(
+      "Expected metadata equidistant (author->meta $authorToMeta, meta->card $metaToCard)",
+      kotlin.math.abs(authorToMeta.value - metaToCard.value) <= 2f,
+    )
+    // Reading card anchored at the base of the 915dp viewport (no insets
+    // in this test).
     val unitBounds =
       composeTestRule.onNodeWithTag("book_detail_reading_unit").getUnclippedBoundsInRoot()
     assertTrue(
       "Expected reading unit bottom at 899dp, got ${unitBounds.bottom}",
       unitBounds.bottom in 898.dp..900.dp,
     )
-    composeTestRule.onNodeWithTag("book_detail_status_rail").assertIsDisplayed()
+    val railNodes =
+      composeTestRule.onAllNodesWithTag("book_detail_status_rail").fetchSemanticsNodes()
+    assertTrue("Expected at most one status rail", railNodes.size <= 1)
+    if (railNodes.isNotEmpty()) {
+      val railTopDp = with(composeTestRule.density) { railNodes.first().boundsInRoot.top.toDp() }
+      assertTrue("Expected pills below the fold, rail top $railTopDp", railTopDp >= 914.dp)
+    }
   }
 
   @Test

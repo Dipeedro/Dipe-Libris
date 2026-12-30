@@ -226,50 +226,30 @@ internal suspend fun awaitAndBeginBookDetailAutoReturn(
 }
 
 /**
- * Flexible hero spacers for the first-fold budget. The natural rhythm is
- * stage→title 68, author→metadata 84, bottom padding 33. A taller title
- * (or a shorter viewport) consumes, in order: trailing space, bottom
- * padding (33→12), author→metadata (84→24), then stage→title (68→20).
- * Past that the spacers stay at their minimums and the hero grows, so the
- * book, title and metadata are never shrunk, overlapped or clipped.
- * [availableFlex] is the height left for spacers+trailing once every fixed
- * child is measured; null means no budget (natural rhythm).
+ * Hero spacers for the first-fold budget. Stage→title is fixed at 68dp, so
+ * the title top never moves with title length or viewport budget; a longer
+ * title grows downward. The metadata strip is equidistant: the space
+ * author→metadata equals metadata→reading card (the hero bottom padding,
+ * with no extra gap added by the caller). Both share the remaining budget
+ * equally, with a 24dp minimum each; past that the hero grows taller than
+ * the target and the page scrolls, never clipping or overlapping.
+ * [availableFlex] is the height left for the two equidistant spaces once
+ * every fixed child and the fixed stage→title space are measured; null
+ * means no budget (natural rhythm, landscape).
  */
 internal data class BookDetailHeroSpacers(
   val stageToTitle: Dp,
   val authorToMetadata: Dp,
   val bottomPadding: Dp,
-  val trailing: Dp,
 )
 
 internal fun bookDetailHeroSpacers(availableFlex: Dp?): BookDetailHeroSpacers {
-  val maxStageToTitle = 68.dp
-  val maxAuthorToMetadata = 84.dp
-  val maxBottomPadding = 33.dp
-  val maxTotal = maxStageToTitle + maxAuthorToMetadata + maxBottomPadding
+  val stageToTitle = 68.dp
   if (availableFlex == null) {
-    return BookDetailHeroSpacers(maxStageToTitle, maxAuthorToMetadata, maxBottomPadding, 0.dp)
+    return BookDetailHeroSpacers(stageToTitle, 84.dp, 49.dp)
   }
-  if (availableFlex >= maxTotal) {
-    return BookDetailHeroSpacers(
-      maxStageToTitle,
-      maxAuthorToMetadata,
-      maxBottomPadding,
-      availableFlex - maxTotal,
-    )
-  }
-  var deficit = maxTotal - availableFlex
-  fun shrink(max: Dp, min: Dp): Dp {
-    val cut = minOf(deficit, max - min)
-    deficit -= cut
-    return max - cut
-  }
-  // Consumption order: bottom padding first, then author→metadata, and
-  // only finally the stage→title breath.
-  val bottomPadding = shrink(maxBottomPadding, 12.dp)
-  val authorToMetadata = shrink(maxAuthorToMetadata, 24.dp)
-  val stageToTitle = shrink(maxStageToTitle, 20.dp)
-  return BookDetailHeroSpacers(stageToTitle, authorToMetadata, bottomPadding, 0.dp)
+  val each = maxOf(availableFlex / 2, 24.dp)
+  return BookDetailHeroSpacers(stageToTitle, each, each)
 }
 
 @Composable
@@ -288,13 +268,11 @@ internal fun BookDetailHeroSection(
   onToggleFavorite: (Boolean) -> Unit,
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
-  // First-fold anchoring: when set, the hero aims for exactly this height
-  // by shrinking its flexible spacers (never the stage, title or metadata).
-  // Extra room beyond the maximum spacers becomes trailing space below the
-  // metadata, inside the gradient. When even the minimum spacers overflow
-  // the target, the hero grows past it instead of clipping anything.
-  // Null keeps the natural rhythm (maximum spacers, no trailing space),
-  // which is what landscape uses.
+  // First-fold anchoring: when set, the hero aims for exactly this height.
+  // Stage→title stays fixed; the metadata strip sits equidistant between
+  // the title block and the reading card below. When even the minimum
+  // equidistant spaces overflow the target, the hero grows past it instead
+  // of clipping anything. Null keeps the natural rhythm (landscape).
   targetHeight: Dp? = null,
   // Marco 2 shared-element: when the grid transition owns the entrance, the
   // E settle-in must not run concurrently; the hero stage stays hidden until
@@ -731,16 +709,18 @@ internal fun BookDetailHeroSection(
         metadataStrip.height
     val spacers =
       bookDetailHeroSpacers(
-        availableFlex = targetHeight?.let { (it.roundToPx() - fixedHeightPx).toDp() }
+        availableFlex =
+          targetHeight?.let {
+            (it.roundToPx() - fixedHeightPx - 68.dp.roundToPx()).toDp()
+          }
       )
     val stageToTitlePx = spacers.stageToTitle.roundToPx()
     val authorToMetadataPx = spacers.authorToMetadata.roundToPx()
     val bottomPaddingPx = spacers.bottomPadding.roundToPx()
     val naturalHeightPx =
       fixedHeightPx + stageToTitlePx + authorToMetadataPx + bottomPaddingPx
-    // When the target is reachable the hero is exactly that tall and any
-    // rounding remainder lands in the trailing space below the metadata;
-    // when it is not, the minimum spacers win and the hero grows.
+    // When the target is reachable the hero is exactly that tall; when it
+    // is not, the minimum spacers win and the hero grows.
     val heightPx =
       maxOf(naturalHeightPx, targetHeight?.roundToPx() ?: 0)
         .coerceIn(constraints.minHeight, constraints.maxHeight)
