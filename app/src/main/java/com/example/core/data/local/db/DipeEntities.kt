@@ -144,16 +144,50 @@ data class BookCopyEntity(
   @ColumnInfo(defaultValue = "0") val createdAtEpochMillis: Long = 0L,
 )
 
+/**
+ * A person who contributed to a work or edition. Identity is NOT the name: homonyms
+ * share [normalizedName] and must coexist as separate rows. A contributor is only
+ * identified externally by [externalIdsJson] (source -> id, e.g. Open Library OLID,
+ * Wikidata QID); without it the identity stays unresolved until a future manual
+ * resolution. Editorial fields (biography, dates, photo) are prepared here but are
+ * not populated by any remote enrichment yet.
+ */
 @Entity(
   tableName = "contributors",
-  indices = [Index(value = ["normalizedName"], unique = true)],
+  indices = [Index(value = ["normalizedName"])],
 )
 data class ContributorEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
   val name: String,
   val normalizedName: String,
   val externalIdsJson: String? = null,
-)
+  val biography: String? = null,
+  val biographySource: String? = null,
+  val biographyLanguage: String? = null,
+  /** Birth date exactly as received from the source; never reformatted. */
+  val birthDateText: String? = null,
+  /** Death date exactly as received from the source; never reformatted. */
+  val deathDateText: String? = null,
+  val nationality: String? = null,
+  /** Photo reference (provider photo id or file reference), not a presumed URL. */
+  val photoReference: String? = null,
+  val photoSource: String? = null,
+  @ColumnInfo(defaultValue = "'UNRESOLVED'")
+  val identityResolutionState: String = IDENTITY_UNRESOLVED,
+  val lastEnrichmentAtEpochMillis: Long? = null,
+  @ColumnInfo(defaultValue = "0") val isEditorialDataCustomized: Boolean = false,
+) {
+  companion object {
+    /** No confirmed external identity; association by name alone is not allowed. */
+    const val IDENTITY_UNRESOLVED = "UNRESOLVED"
+
+    /** At least one external identifier was captured with a bibliographic relation. */
+    const val IDENTITY_CONFIRMED_EXTERNAL = "CONFIRMED_EXTERNAL"
+
+    /** External identifiers point to more than one local row; needs manual resolution. */
+    const val IDENTITY_CONFLICT = "CONFLICT"
+  }
+}
 
 @Entity(
   tableName = "contribution_links",

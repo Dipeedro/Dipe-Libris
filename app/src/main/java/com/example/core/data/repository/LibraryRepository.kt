@@ -685,7 +685,7 @@ class RoomLibraryRepository(
       )
       // Work-level contributors keep their existing links, but identifiers captured
       // with this edition still land on the contributor rows that already exist.
-      mergeExternalIdsIntoExistingContributors(submission.contributors)
+      mergeExternalIdsIntoExistingContributors(workId, submission.contributors)
       syncWorkFtsIndexInternal(workId)
       editionId
     }
@@ -806,7 +806,6 @@ class RoomLibraryRepository(
           author.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { idx, n ->
             CandidateContributor(n, if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR)
           }
-        contributorDao?.deleteWorkLevelLinks(workId)
         persistWorkContributorsOnly(workId, authors)
       } else {
         bookDao.updateWorkMetadata(
@@ -854,7 +853,6 @@ class RoomLibraryRepository(
         )
       )
       if (contributors.isNotEmpty() && contributorDao != null) {
-        contributorDao.deleteWorkLevelLinks(work.id)
         persistWorkContributorsOnly(
           workId = work.id,
           contributors =
@@ -1315,8 +1313,9 @@ class RoomLibraryRepository(
     }
     // Fallback if only edition-level roles existed and we missed saving them to links
     if (editionId == null && editionLevel.isNotEmpty()) {
+      val continuityIds = linkedContributorIds(cDao, workId)
       editionLevel.forEachIndexed { idx, cand ->
-        val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
+        val cid = resolveContributorId(cDao, cand, continuityIds) ?: return@forEachIndexed
         cDao.insertContributionLink(
           ContributionLinkEntity(
             workId = workId,
@@ -1330,13 +1329,20 @@ class RoomLibraryRepository(
     }
   }
 
+  /**
+   * Replaces the work-level contributor links. Rows already linked to this work are
+   * captured before deletion so editing a work keeps the same contributor rows
+   * (identity continuity of this work), instead of minting a new person per edit.
+   */
   private suspend fun persistWorkContributorsOnly(
     workId: Long,
     contributors: List<CandidateContributor>,
   ) {
     val cDao = contributorDao ?: return
+    val continuityIds = linkedContributorIds(cDao, workId, workLevelOnly = true)
+    cDao.deleteWorkLevelLinks(workId)
     contributors.forEachIndexed { index, cand ->
-      val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
+      val cid = resolveContributorId(cDao, cand, continuityIds) ?: return@forEachIndexed
       cDao.insertContributionLink(
         ContributionLinkEntity(
           workId = workId,
@@ -1355,8 +1361,11 @@ class RoomLibraryRepository(
     contributors: List<CandidateContributor>,
   ) {
     val cDao = contributorDao ?: return
+    // A translator/illustrator already linked to this work (another edition) is the
+    // same row by continuity of the work itself, not by a global name match.
+    val continuityIds = linkedContributorIds(cDao, workId)
     contributors.forEachIndexed { index, cand ->
-      val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
+      val cid = resolveContributorId(cDao, cand, continuityIds) ?: return@forEachIndexed
       cDao.insertContributionLink(
         ContributionLinkEntity(
           workId = workId,
@@ -1369,79 +1378,191 @@ class RoomLibraryRepository(
     }
   }
 
-  private suspend fun getOrCreateContributorId(
+  private suspend fun linkedContributorIds(
+    cDao: ContributorDao,
+    workId: Long,
+    workLevelOnly: Boolean = false,
+  ): Set<Long> =
+    cDao
+      .getContributorsForWork(workId)
+      .filter { !workLevelOnly || it.editionId == null }
+      .map { it.contributorId }
+      .toSet()
+
+  /**
+   * Marco 2 identity resolution. A name is never an identity:
+   *
+   * - Candidate with external identifiers: the row that already owns one of those
+   *   exact source/id pairs is the same person and is reused; new sources are added
+   *   alongside (OLID and QID coexist). If the identifiers point to more than one
+   *   row, nothing is merged or transferred, every involved row is marked
+   *   [ContributorEntity.IDENTITY_CONFLICT] for future manual resolution, and the
+   *   link goes to the deterministic priority owner. If no row owns them, a new
+   *   contributor is created even when homonyms with the same name already exist.
+   * - Candidate without identifiers: never fused into an existing person by name.
+   *   The only reuse is continuity: exactly one row already linked to this same
+   *   work with the same normalized name (editing this work, another edition of
+   *   this work). Otherwise a new unresolved contributor is created.
+   */
+  private suspend fun resolveContributorId(
     cDao: ContributorDao,
     candidate: CandidateContributor,
+    continuityIds: Set<Long> = emptySet(),
   ): Long? {
     val trimmed = candidate.name.trim()
     val norm = BibliographicMath.normalizeText(trimmed)
     if (trimmed.isEmpty() || norm.isEmpty()) return null
-    cDao.findByNormalizedName(norm)?.let { existing ->
-      mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
-      return existing.id
-    }
-    val externalIdsJson =
-      candidate.resolvedExternalIds.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
-    val insertedId =
-      runCatching {
-        cDao.insertContributor(
-          ContributorEntity(
-            name = trimmed,
-            normalizedName = norm,
-            externalIdsJson = externalIdsJson,
+    val incomingIds = cleanExternalIds(candidate.resolvedExternalIds)
+
+    if (incomingIds.isNotEmpty()) {
+      val owners = findExternalIdOwners(cDao, incomingIds)
+      val distinctOwners = owners.values.distinctBy { it.id }
+      when {
+        distinctOwners.size == 1 -> {
+          val owner = distinctOwners.single()
+          val conflict = mergeContributorExternalIds(cDao, owner, incomingIds, owners)
+          cDao.updateContributorIdentityState(
+            owner.id,
+            if (conflict) {
+              ContributorEntity.IDENTITY_CONFLICT
+            } else {
+              ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+            },
           )
-        )
-      }.getOrNull()
-    if (insertedId != null) return insertedId
-    // Lost a race against the unique normalized-name index: merge into the winner.
-    return cDao.findByNormalizedName(norm)?.also { existing ->
-      mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
-    }?.id
+          return owner.id
+        }
+        distinctOwners.size > 1 -> {
+          distinctOwners.forEach { owner ->
+            cDao.updateContributorIdentityState(owner.id, ContributorEntity.IDENTITY_CONFLICT)
+          }
+          val prioritySource =
+            listOf(
+                CandidateContributor.KEY_OPENLIBRARY_AUTHOR,
+                CandidateContributor.KEY_WIKIDATA_AUTHOR,
+              )
+              .firstOrNull { it in owners }
+              ?: owners.keys.sorted().first()
+          return owners.getValue(prioritySource).id
+        }
+        else -> {
+          return cDao.insertContributor(
+            ContributorEntity(
+              name = trimmed,
+              normalizedName = norm,
+              externalIdsJson = json.encodeToString(incomingIds),
+              identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
+            )
+          )
+        }
+      }
+    }
+
+    val continuityMatches =
+      continuityIds.mapNotNull { cDao.getContributorById(it) }.filter { it.normalizedName == norm }
+    if (continuityMatches.size == 1) return continuityMatches.single().id
+
+    return cDao.insertContributor(
+      ContributorEntity(name = trimmed, normalizedName = norm)
+    )
+  }
+
+  private fun cleanExternalIds(incoming: Map<String, String>): Map<String, String> =
+    incoming
+      .mapKeys { it.key.trim() }
+      .mapValues { it.value.trim() }
+      .filterKeys { it.isNotEmpty() }
+      .filterValues { it.isNotEmpty() }
+
+  private fun parseExternalIds(raw: String?): Map<String, String>? {
+    val clean = raw?.trim().orEmpty()
+    if (clean.isEmpty()) return emptyMap()
+    return runCatching { json.decodeFromString<Map<String, String>>(clean) }.getOrNull()
+  }
+
+  /** Exact source/id owners among persisted contributors; unparseable rows never match. */
+  private suspend fun findExternalIdOwners(
+    cDao: ContributorDao,
+    incomingIds: Map<String, String>,
+  ): Map<String, ContributorEntity> {
+    if (incomingIds.isEmpty()) return emptyMap()
+    val owners = mutableMapOf<String, ContributorEntity>()
+    cDao.getContributorsWithExternalIds().forEach { row ->
+      val stored = parseExternalIds(row.externalIdsJson) ?: return@forEach
+      incomingIds.forEach { (source, id) ->
+        if (stored[source] == id && source !in owners) owners[source] = row
+      }
+    }
+    return owners
   }
 
   /**
    * Merges structured external identifiers into an existing contributor. Identifiers
    * already stored always win: an update carrying no id, a blank id, or a conflicting
    * id for the same source never erases or replaces a valid stored identifier, while
-   * identifiers from new sources are added alongside the existing ones.
+   * identifiers from new sources are added alongside the existing ones. An identifier
+   * already owned by another contributor is never transferred. Returns true when a
+   * conflict was detected and preserved for future manual resolution.
    */
   private suspend fun mergeContributorExternalIds(
     cDao: ContributorDao,
     existing: ContributorEntity,
     incoming: Map<String, String>,
-  ) {
-    val cleanIncoming =
-      incoming
-        .mapKeys { it.key.trim() }
-        .mapValues { it.value.trim() }
-        .filterKeys { it.isNotEmpty() }
-        .filterValues { it.isNotEmpty() }
-    if (cleanIncoming.isEmpty()) return
-    val storedRaw = existing.externalIdsJson?.trim().orEmpty()
-    val stored =
-      if (storedRaw.isEmpty()) {
-        emptyMap()
-      } else {
-        runCatching { json.decodeFromString<Map<String, String>>(storedRaw) }.getOrNull()
-          ?: return // Unparseable stored value: preserve it untouched rather than lose data.
+    owners: Map<String, ContributorEntity> = emptyMap(),
+  ): Boolean {
+    val cleanIncoming = cleanExternalIds(incoming)
+    if (cleanIncoming.isEmpty()) return false
+    val stored = parseExternalIds(existing.externalIdsJson) ?: return true
+    var conflict = false
+    val merged = stored.toMutableMap()
+    cleanIncoming.forEach { (source, id) ->
+      val storedId = stored[source]
+      val owner = owners[source]
+      when {
+        storedId == id -> Unit
+        storedId != null -> conflict = true
+        owner != null && owner.id != existing.id -> conflict = true
+        else -> merged[source] = id
       }
-    val merged = cleanIncoming + stored
-    if (merged == stored) return
-    cDao.updateContributorExternalIds(existing.id, json.encodeToString(merged))
+    }
+    if (merged != stored) {
+      cDao.updateContributorExternalIds(existing.id, json.encodeToString(merged))
+    }
+    return conflict
   }
 
-  /** Adds identifiers to contributors that already exist, without creating rows or links. */
+  /**
+   * Adds identifiers captured with a new edition to the contributors already linked
+   * to this work, without creating rows or links. Matching is by continuity of this
+   * work plus identifier compatibility, never by a global name search: ambiguous
+   * same-name rows, conflicting identifiers, and identifiers owned by another
+   * contributor are left untouched and marked as conflict where a row is involved.
+   */
   private suspend fun mergeExternalIdsIntoExistingContributors(
+    workId: Long,
     contributors: List<CandidateContributor>,
   ) {
     val cDao = contributorDao ?: return
+    val linkedIds = linkedContributorIds(cDao, workId)
+    if (linkedIds.isEmpty()) return
+    val linkedRows = linkedIds.mapNotNull { cDao.getContributorById(it) }
     contributors.forEach { candidate ->
-      if (candidate.resolvedExternalIds.isEmpty()) return@forEach
+      val incomingIds = cleanExternalIds(candidate.resolvedExternalIds)
+      if (incomingIds.isEmpty()) return@forEach
       val norm = BibliographicMath.normalizeText(candidate.name.trim())
       if (norm.isEmpty()) return@forEach
-      cDao.findByNormalizedName(norm)?.let { existing ->
-        mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
-      }
+      val matches = linkedRows.filter { it.normalizedName == norm }
+      if (matches.size != 1) return@forEach
+      val target = matches.single()
+      val owners = findExternalIdOwners(cDao, incomingIds)
+      val conflict = mergeContributorExternalIds(cDao, target, incomingIds, owners)
+      cDao.updateContributorIdentityState(
+        target.id,
+        if (conflict) {
+          ContributorEntity.IDENTITY_CONFLICT
+        } else {
+          ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+        },
+      )
     }
   }
 

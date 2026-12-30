@@ -993,7 +993,7 @@ class DipeLibrisDatabaseIntegrityTest {
         .build()
     try {
       val writable = migratedDb.openHelper.writableDatabase
-      assertEquals(6, writable.version)
+      assertEquals(7, writable.version)
 
       val workColumns = mutableSetOf<String>()
       writable.query("PRAGMA table_info(`works`)").use { cursor ->
@@ -1043,7 +1043,7 @@ class DipeLibrisDatabaseIntegrityTest {
     try {
       val writable = builtDb.openHelper.writableDatabase
       assertTrue(writable.isOpen)
-      assertEquals(6, writable.version)
+      assertEquals(7, writable.version)
     } finally {
       builtDb.close()
       context.deleteDatabase(DipeLibrisDatabase.DATABASE_NAME)

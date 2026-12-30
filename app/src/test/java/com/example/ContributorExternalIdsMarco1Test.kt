@@ -64,13 +64,16 @@ class ContributorExternalIdsMarco1Test {
     db.close()
   }
 
-  private suspend fun storedIds(name: String): Map<String, String> {
-    val row =
-      db.contributorDao().findByNormalizedName(BibliographicMath.normalizeText(name))
-        ?: return emptyMap()
-    val raw = row.externalIdsJson ?: return emptyMap()
-    return Json.decodeFromString<Map<String, String>>(raw)
-  }
+  /** All identifier maps persisted for rows with this name (homonyms are distinct). */
+  private suspend fun storedIdMaps(name: String): List<Map<String, String>> =
+    db.contributorDao()
+      .findAllByNormalizedName(BibliographicMath.normalizeText(name))
+      .map { row ->
+        row.externalIdsJson?.let { Json.decodeFromString<Map<String, String>>(it) } ?: emptyMap()
+      }
+
+  private suspend fun storedIds(name: String): Map<String, String> =
+    storedIdMaps(name).singleOrNull() ?: emptyMap()
 
   private fun submission(title: String, contributors: List<CandidateContributor>) =
     BookReviewSubmission(title = title, contributors = contributors)
@@ -138,8 +141,10 @@ class ContributorExternalIdsMarco1Test {
       )
     )
 
-    // D: a later book by the same author without identifiers keeps the stored id,
-    // and a new source is added alongside it.
+    // D (Marco 2 semantics): later books never erase the stored id. A QID-only
+    // candidate is not fused into the OLID row by name alone, and a name-only
+    // candidate creates an unresolved row; every identifier stays preserved on
+    // its own row until identity is confirmed.
     repo.saveBookFromReview(
       submission(
         "Quincas Borba",
@@ -157,11 +162,19 @@ class ContributorExternalIdsMarco1Test {
         listOf(CandidateContributor(name = "Machado de Assis")),
       )
     )
-    var stored = storedIds("Machado de Assis")
-    assertEquals("OL123456A", stored[CandidateContributor.KEY_OPENLIBRARY_AUTHOR])
-    assertEquals("Q123456", stored[CandidateContributor.KEY_WIKIDATA_AUTHOR])
+    var maps = storedIdMaps("Machado de Assis")
+    assertEquals(3, maps.size)
+    assertEquals(
+      listOf("OL123456A"),
+      maps.mapNotNull { it[CandidateContributor.KEY_OPENLIBRARY_AUTHOR] },
+    )
+    assertEquals(
+      listOf("Q123456"),
+      maps.mapNotNull { it[CandidateContributor.KEY_WIKIDATA_AUTHOR] },
+    )
 
-    // A conflicting id for the same source does not replace the stored one.
+    // A different OLID under the same name is a distinct homonym row; the stored
+    // identifier is never replaced or transferred.
     repo.saveBookFromReview(
       submission(
         "Iaiá Garcia",
@@ -173,8 +186,12 @@ class ContributorExternalIdsMarco1Test {
         ),
       )
     )
-    stored = storedIds("Machado de Assis")
-    assertEquals("OL123456A", stored[CandidateContributor.KEY_OPENLIBRARY_AUTHOR])
+    maps = storedIdMaps("Machado de Assis")
+    assertEquals(4, maps.size)
+    assertEquals(
+      setOf("OL123456A", "OL999999A"),
+      maps.mapNotNull { it[CandidateContributor.KEY_OPENLIBRARY_AUTHOR] }.toSet(),
+    )
   }
 
   @Test
@@ -189,8 +206,9 @@ class ContributorExternalIdsMarco1Test {
     assertEquals(emptyMap<String, String>(), storedIds("Autora Manual"))
     assertNull(
       db.contributorDao()
-        .findByNormalizedName(BibliographicMath.normalizeText("Autora Manual"))
-        ?.externalIdsJson
+        .findAllByNormalizedName(BibliographicMath.normalizeText("Autora Manual"))
+        .single()
+        .externalIdsJson
     )
 
     // F: identifiers stay on their own contributor, even with similar names.

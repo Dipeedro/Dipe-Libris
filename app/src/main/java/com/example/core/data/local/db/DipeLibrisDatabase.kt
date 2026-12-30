@@ -38,7 +38,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 6,
+  version = 7,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -726,10 +726,60 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
     }
 
     /**
+     * Marco 2: contributor identity. The unique index on `normalizedName` forced
+     * homonyms into a single row; it becomes a plain search index so distinct people
+     * with the same name can coexist. Editorial/identity columns are added in place.
+     * The table is never recreated, so contributor ids, `externalIdsJson` and every
+     * contribution link are preserved untouched. Existing rows are neither split,
+     * merged nor deleted, and no external identity is deduced retroactively: rows
+     * that already carry identifiers captured in Marco 1 are marked confirmed, the
+     * rest stay unresolved.
+     */
+    val MIGRATION_6_7: Migration =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("DROP INDEX IF EXISTS `index_contributors_normalizedName`")
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_contributors_normalizedName` ON `contributors` (`normalizedName`)"
+          )
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `biography` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `biographySource` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `biographyLanguage` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `birthDateText` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `deathDateText` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `nationality` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `photoReference` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `photoSource` TEXT")
+          db.execSQL(
+            "ALTER TABLE `contributors` ADD COLUMN `identityResolutionState` TEXT NOT NULL DEFAULT 'UNRESOLVED'"
+          )
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `lastEnrichmentAtEpochMillis` INTEGER")
+          db.execSQL(
+            "ALTER TABLE `contributors` ADD COLUMN `isEditorialDataCustomized` INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            """
+            UPDATE `contributors`
+            SET `identityResolutionState` = 'CONFIRMED_EXTERNAL'
+            WHERE `externalIdsJson` IS NOT NULL
+              AND TRIM(`externalIdsJson`) NOT IN ('', '{}')
+            """.trimIndent()
+          )
+        }
+      }
+
+    /**
      * Ordered list of explicit schema migrations for database versions.
      */
     val MIGRATIONS: Array<Migration> =
-      arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+      arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+      )
 
     val SEED_CALLBACK: Callback =
       object : Callback() {

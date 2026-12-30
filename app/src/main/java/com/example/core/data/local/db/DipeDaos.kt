@@ -448,8 +448,26 @@ interface ContributorDao {
   )
   suspend fun getContributorsForWork(workId: Long): List<ContributorLinkWithNameRow>
 
-  @Query("SELECT * FROM contributors WHERE normalizedName = :normalizedName LIMIT 1")
-  suspend fun findByNormalizedName(normalizedName: String): ContributorEntity?
+  /**
+   * All contributors sharing a normalized name. Homonyms are distinct rows, so this
+   * must never be used to pick "the" person by name alone.
+   */
+  @Query("SELECT * FROM contributors WHERE normalizedName = :normalizedName ORDER BY id ASC")
+  suspend fun findAllByNormalizedName(normalizedName: String): List<ContributorEntity>
+
+  @Query("SELECT * FROM contributors WHERE id = :id LIMIT 1")
+  suspend fun getContributorById(id: Long): ContributorEntity?
+
+  /**
+   * Every contributor carrying external identifiers. Personal libraries are small;
+   * exact source/id matching is done by parsing [ContributorEntity.externalIdsJson]
+   * instead of fragile LIKE matching on JSON text.
+   */
+  @Query("SELECT * FROM contributors WHERE externalIdsJson IS NOT NULL ORDER BY id ASC")
+  suspend fun getContributorsWithExternalIds(): List<ContributorEntity>
+
+  @Query("UPDATE contributors SET identityResolutionState = :state WHERE id = :id")
+  suspend fun updateContributorIdentityState(id: Long, state: String)
 
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertContributor(contributor: ContributorEntity): Long
