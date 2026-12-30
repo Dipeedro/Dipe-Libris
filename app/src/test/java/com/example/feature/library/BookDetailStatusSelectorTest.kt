@@ -20,14 +20,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
+import com.example.R
 import com.example.core.designsystem.DipeLibrisTheme
+import com.example.core.designsystem.InkColorScheme
+import com.example.core.designsystem.PaperColorScheme
+import com.example.core.designsystem.SepiaColorScheme
+import com.example.core.designsystem.wcagContrastRatio
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.ReadingStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +55,7 @@ class BookDetailStatusSelectorTest {
   }
 
   @Test
-  fun onlySelectedStatusExpandsAndUnselectedStayEqualCirclesOnSingleLine() {
+  fun onlySelectedStatusExpandsInsideCenteredSingleRailWithUniformTouchTargets() {
     val ctx = ptContext()
     var currentStatus by mutableStateOf(ReadingStatus.READING)
 
@@ -68,6 +76,16 @@ class BookDetailStatusSelectorTest {
       }
     }
     composeTestRule.waitForIdle()
+
+    // Single continuous rail centered horizontally inside 364dp.
+    val initialRailBounds =
+      composeTestRule.onNodeWithTag("book_detail_status_rail").assertIsDisplayed().getUnclippedBoundsInRoot()
+    val railHeight = initialRailBounds.bottom - initialRailBounds.top
+    assertEquals(48.dp, railHeight)
+    assertTrue(
+      "Expected rail centered within 364dp, got left=${initialRailBounds.left}, right=${initialRailBounds.right}",
+      initialRailBounds.left > 0.dp && initialRailBounds.right < 364.dp,
+    )
 
     // All 5 statuses rendered on one line, with only READING selected and expanded.
     val rowBounds =
@@ -94,12 +112,12 @@ class BookDetailStatusSelectorTest {
         .getUnclippedBoundsInRoot()
     val labelWidth = labelBounds.right - labelBounds.left
     assertTrue(
-      "Expected selected pill ($readingWidth, label=$labelWidth) wider than unselected circles ($unselectedWidths)",
-      readingWidth > 44.dp + 8.dp && labelWidth > 0.dp,
+      "Expected selected segment ($readingWidth, label=$labelWidth) wider than inactive slots ($unselectedWidths)",
+      readingWidth > 48.dp + 8.dp && labelWidth > 0.dp,
     )
     assertTrue(
-      "Expected all 4 unselected items to be equal circles (44dp), got $unselectedWidths",
-      unselectedWidths.all { it in 43.5.dp..44.5.dp },
+      "Expected all 4 inactive items to reserve 48dp touch width, got $unselectedWidths",
+      unselectedWidths.all { it in 47.5.dp..48.5.dp },
     )
 
     // Only selected label exists in the tree.
@@ -109,14 +127,28 @@ class BookDetailStatusSelectorTest {
     composeTestRule.onNodeWithText("Concluído").assertDoesNotExist()
     composeTestRule.onNodeWithText("Interrompido").assertDoesNotExist()
 
-    // Switching to another status collapses previous and expands the new one exclusively.
+    // Switching to another status preserves vertical band and expands the new one exclusively.
     composeTestRule.onNodeWithTag("book_detail_status_abandoned").performClick()
     composeTestRule.waitForIdle()
     assertEquals(ReadingStatus.ABANDONED, currentStatus)
+    val abandonedRailBounds =
+      composeTestRule.onNodeWithTag("book_detail_status_rail").getUnclippedBoundsInRoot()
+    assertEquals(initialRailBounds.top, abandonedRailBounds.top)
+    assertEquals(initialRailBounds.bottom, abandonedRailBounds.bottom)
     composeTestRule.onNodeWithTag("book_detail_status_abandoned").assertIsSelected()
     composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsNotSelected()
     composeTestRule.onNodeWithText("Interrompido").assertIsDisplayed()
     composeTestRule.onNodeWithText("Em leitura").assertDoesNotExist()
+
+    // Switching to Concluído shows full text without vertical shift.
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(ReadingStatus.FINISHED, currentStatus)
+    val finishedRailBounds =
+      composeTestRule.onNodeWithTag("book_detail_status_rail").getUnclippedBoundsInRoot()
+    assertEquals(initialRailBounds.top, finishedRailBounds.top)
+    assertEquals(initialRailBounds.bottom, finishedRailBounds.bottom)
+    composeTestRule.onNodeWithText("Concluído").assertIsDisplayed()
   }
 
   @Test
@@ -151,33 +183,91 @@ class BookDetailStatusSelectorTest {
 
     val tops = bounds.map { it.top }
     assertTrue("Expected single line on 272dp width, got tops=$tops", tops.all { it == tops.first() })
-    val maxRight = bounds.maxOf { it.right }
-    assertTrue("Expected no horizontal overflow past 272dp, got maxRight=$maxRight", maxRight <= 272.5.dp)
+    val railBounds = composeTestRule.onNodeWithTag("book_detail_status_rail").getUnclippedBoundsInRoot()
+    assertTrue(
+      "Expected no horizontal overflow past 272dp, got railRight=${railBounds.right}",
+      railBounds.right <= 272.5.dp,
+    )
     composeTestRule.onNodeWithText("Interrompido").assertIsDisplayed()
   }
 
   @Test
-  fun reusesExactLibraryControlsPaletteAcrossAllThreeThemes() {
-    val themeExpectations =
-      listOf(
-        Triple(AppThemeMode.PAPER, Color(0xFFBCB7AA), Color(0xFFEDEAE3)),
-        Triple(AppThemeMode.SEPIA, Color(0xFFB8A38C), Color(0xFFF5EFE0)),
-        Triple(AppThemeMode.INK, Color(0xFF5B3423), Color(0xFF1A1815)),
+  fun mapsAllFiveStatesToOfficialMaterialSymbolsDrawablesThatInflateCleanly() {
+    val ctx = ApplicationProvider.getApplicationContext<Context>()
+    val expected =
+      mapOf(
+        ReadingStatus.UNREAD to R.drawable.ic_status_bookmark,
+        ReadingStatus.READING to R.drawable.ic_status_auto_stories,
+        ReadingStatus.PAUSED to R.drawable.ic_status_hourglass_empty,
+        ReadingStatus.FINISHED to R.drawable.ic_status_check,
+        ReadingStatus.ABANDONED to R.drawable.ic_status_close,
       )
-    val captured = mutableListOf<LibraryControlsPalette>()
 
+    expected.forEach { (status, resId) ->
+      assertEquals("Unexpected icon drawable for $status", resId, readingStatusSelectorIconRes(status))
+      val drawable = ContextCompat.getDrawable(ctx, resId)
+      assertNotNull("Drawable failed to inflate for $status", drawable)
+      assertTrue("Expected positive intrinsic width for $status", drawable!!.intrinsicWidth > 0)
+      assertTrue("Expected positive intrinsic height for $status", drawable.intrinsicHeight > 0)
+    }
+  }
+
+  @Test
+  fun statusRailPaletteProvidesAccessibleTonalContrastAcrossAllThemesWithoutChangingLibraryPills() {
+    val schemes =
+      listOf(
+        Triple("PAPER", PaperColorScheme, Color(0xFFBCB7AA) to Color(0xFFEDEAE3)),
+        Triple("SEPIA", SepiaColorScheme, Color(0xFFB8A38C) to Color(0xFFF5EFE0)),
+        Triple("INK", InkColorScheme, Color(0xFF5B3423) to Color(0xFF1A1815)),
+      )
+
+    schemes.forEach { (label, scheme, _) ->
+      val palette = resolveStatusRailPalette(scheme)
+      assertNotEquals(
+        "Rail track must subtly differ from page background in $label",
+        scheme.background,
+        palette.trackContainer,
+      )
+      val inactiveContrast = wcagContrastRatio(palette.inactiveContent, palette.trackContainer)
+      assertTrue(
+        "Expected inactive icon contrast >= 4.5 in $label, got $inactiveContrast",
+        inactiveContrast >= 4.5f,
+      )
+      ReadingStatus.entries.forEach { status ->
+        val colors = palette.selectedColorsFor(status)
+        val fgContrast = wcagContrastRatio(colors.content, colors.container)
+        assertTrue(
+          "Expected $status contrast >= 4.5 in $label, got $fgContrast",
+          fgContrast >= 4.5f,
+        )
+      }
+      // Finished must use soft rosy terracotta paper + deep terracotta (not taupe/white) on light themes.
+      if (label != "INK") {
+        assertTrue(
+          "Expected warm terracotta reddish tint for Finished container in $label",
+          palette.finished.container.red > palette.finished.container.blue,
+        )
+        assertTrue(
+          "Expected dark terracotta ink for Finished content in $label",
+          palette.finished.content.red > palette.finished.content.blue &&
+            palette.finished.content.red < 0.65f,
+        )
+      }
+    }
+
+    // Ensure Library filter pill palette remained completely untouched.
+    val captured = mutableListOf<LibraryControlsPalette>()
     composeTestRule.setContent {
-      themeExpectations.forEach { (mode, _, _) ->
+      listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK).forEach { mode ->
         DipeLibrisTheme(themeMode = mode) {
           captured += rememberLibraryControlsPalette()
         }
       }
     }
     composeTestRule.waitForIdle()
-
-    themeExpectations.forEachIndexed { index, (mode, expectedSelected, expectedUnselected) ->
-      assertEquals("Selected color mismatch for $mode", expectedSelected, captured[index].filterSelectedContainer)
-      assertEquals("Unselected color mismatch for $mode", expectedUnselected, captured[index].filterUnselectedContainer)
+    schemes.forEachIndexed { index, (label, _, expectedLibraryColors) ->
+      assertEquals("Library selected pill changed for $label", expectedLibraryColors.first, captured[index].filterSelectedContainer)
+      assertEquals("Library unselected pill changed for $label", expectedLibraryColors.second, captured[index].filterUnselectedContainer)
     }
   }
 }
