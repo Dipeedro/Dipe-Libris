@@ -428,7 +428,9 @@ interface GenreDao {
 interface ContributorDao {
   @Query(
     """
-    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder
+    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder,
+      c.identityResolutionState, c.isEditorialDataCustomized, c.occupationsJson,
+      c.photoReference, c.photoSource, c.photoLocalPath
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
     WHERE cl.workId = :workId
@@ -439,7 +441,9 @@ interface ContributorDao {
 
   @Query(
     """
-    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder
+    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder,
+      c.identityResolutionState, c.isEditorialDataCustomized, c.occupationsJson,
+      c.photoReference, c.photoSource, c.photoLocalPath
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
     WHERE cl.workId = :workId
@@ -457,6 +461,65 @@ interface ContributorDao {
 
   @Query("SELECT * FROM contributors WHERE id = :id LIMIT 1")
   suspend fun getContributorById(id: Long): ContributorEntity?
+
+  /** Reactive single-row observation by local id, never by name. */
+  @Query("SELECT * FROM contributors WHERE id = :id LIMIT 1")
+  fun observeContributorById(id: Long): Flow<ContributorEntity?>
+
+  /**
+   * Every local work link for one contributor. Grouping by work and role
+   * aggregation happen in the profile repository; homonyms cannot leak into
+   * each other because the only key is the local contributor id.
+   */
+  @Query(
+    """
+    SELECT
+      cl.id AS linkId,
+      cl.contributorId,
+      w.id AS workId,
+      w.title AS workTitle,
+      w.author AS workAuthor,
+      w.subtitle AS workSubtitle,
+      cl.role,
+      cl.displayOrder,
+      cl.editionId,
+      e.isPrimary AS editionIsPrimary,
+      e.coverUri AS editionCoverUri,
+      e.publicationYear AS editionPublicationYear,
+      pe.id AS primaryEditionId,
+      pe.coverUri AS primaryEditionCoverUri,
+      pe.publicationYear AS primaryEditionPublicationYear
+    FROM contribution_links cl
+    INNER JOIN works w ON w.id = cl.workId
+    LEFT JOIN editions e ON e.id = cl.editionId
+    LEFT JOIN editions pe ON pe.id = (
+      SELECT e_primary.id FROM editions e_primary
+      WHERE e_primary.workId = w.id
+      ORDER BY e_primary.isPrimary DESC, e_primary.id ASC
+      LIMIT 1
+    )
+    WHERE cl.contributorId = :contributorId
+    ORDER BY
+      CASE cl.role
+        WHEN 'AUTHOR' THEN 0
+        WHEN 'CO_AUTHOR' THEN 1
+        WHEN 'EDITOR_ORGANIZER' THEN 2
+        WHEN 'TRANSLATOR' THEN 3
+        WHEN 'ILLUSTRATOR' THEN 4
+        WHEN 'PREFACE_BY' THEN 5
+        ELSE 6
+      END ASC,
+      w.title COLLATE NOCASE ASC,
+      cl.displayOrder ASC,
+      cl.id ASC
+    """
+  )
+  fun observeWorkLinksForContributor(
+    contributorId: Long
+  ): Flow<List<ContributorWorkLinkRow>>
+
+  @Query("SELECT photoLocalPath FROM contributors WHERE photoLocalPath IS NOT NULL")
+  suspend fun getContributorPhotoLocalPaths(): List<String>
 
   /**
    * Every contributor carrying external identifiers. Personal libraries are small;
@@ -483,8 +546,12 @@ interface ContributorDao {
       birthDateText = :birthDateText,
       deathDateText = :deathDateText,
       nationality = :nationality,
+      occupationsJson = :occupationsJson,
+      occupationSource = :occupationSource,
       photoReference = :photoReference,
       photoSource = :photoSource,
+      photoLocalPath = :photoLocalPath,
+      photoLocalStoredAtEpochMillis = :photoLocalStoredAtEpochMillis,
       lastEnrichmentAtEpochMillis = :lastEnrichmentAtEpochMillis
     WHERE id = :id
     """
@@ -497,9 +564,28 @@ interface ContributorDao {
     birthDateText: String?,
     deathDateText: String?,
     nationality: String?,
+    occupationsJson: String?,
+    occupationSource: String?,
     photoReference: String?,
     photoSource: String?,
+    photoLocalPath: String?,
+    photoLocalStoredAtEpochMillis: Long?,
     lastEnrichmentAtEpochMillis: Long?,
+  )
+
+  /** Local photograph file only; remote identity/provenance are not writable here. */
+  @Query(
+    """
+    UPDATE contributors SET
+      photoLocalPath = :photoLocalPath,
+      photoLocalStoredAtEpochMillis = :photoLocalStoredAtEpochMillis
+    WHERE id = :id
+    """
+  )
+  suspend fun updateContributorLocalPhoto(
+    id: Long,
+    photoLocalPath: String?,
+    photoLocalStoredAtEpochMillis: Long?,
   )
 
   @Insert(onConflict = OnConflictStrategy.ABORT)

@@ -40,12 +40,16 @@ data class WikidataAuthorData(
   val birthDateText: String? = null,
   val deathDateText: String? = null,
   val nationality: String? = null,
-  val occupation: String? = null,
+  /** Occupation labels in source order, capped by the fetcher. */
+  val occupations: List<String> = emptyList(),
   /** Wikimedia Commons file name from P18, without the "File:" prefix. */
   val imageFileName: String? = null,
   /** License short name from Commons imageinfo, when it could be inspected. */
   val imageLicense: String? = null,
   val imageArtist: String? = null,
+  val imageAttribution: String? = null,
+  val imageCredit: String? = null,
+  val imageLicenseUrl: String? = null,
   /** Cross-reference declared by Wikidata itself (P648 Open Library ID). */
   val openLibraryId: String? = null,
 )
@@ -157,20 +161,31 @@ class HttpContributorEnrichmentSource(
       nationality =
         claimEntityIds(claims, "P27").mapNotNull { refLabels[it] }
           .takeIf { it.isNotEmpty() }?.joinToString(", "),
-      occupation =
+      occupations =
         claimEntityIds(claims, "P106").mapNotNull { refLabels[it] }
-          .takeIf { it.isNotEmpty() }?.joinToString(", "),
+          .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(MAX_OCCUPATIONS),
       imageFileName = imageFileName,
-      imageLicense = license?.first,
-      imageArtist = license?.second,
+      imageLicense = license?.license,
+      imageArtist = license?.artist,
+      imageAttribution = license?.attribution,
+      imageCredit = license?.credit,
+      imageLicenseUrl = license?.licenseUrl,
       openLibraryId =
         claimStringValues(claims, "P648").firstOrNull()
           ?.trim()?.removePrefix("/authors/")?.takeIf { OLID_REGEX.matches(it) },
     )
   }
 
-  /** License short name and artist from Commons extmetadata, when available. */
-  private suspend fun fetchCommonsLicense(fileName: String): Pair<String?, String?>? {
+  private data class CommonsImageMetadata(
+    val license: String?,
+    val artist: String?,
+    val attribution: String?,
+    val credit: String?,
+    val licenseUrl: String?,
+  )
+
+  /** License and attribution metadata from Commons extmetadata, when available. */
+  private suspend fun fetchCommonsLicense(fileName: String): CommonsImageMetadata? {
     val title = URLEncoder.encode("File:$fileName", "UTF-8")
     val url =
       "$commonsApiUrl?action=query&titles=$title&prop=imageinfo&iiprop=extmetadata&format=json"
@@ -184,7 +199,13 @@ class HttpContributorEnrichmentSource(
     fun meta(key: String): String? =
       ext[key]?.jsonObject?.stringOrNull("value")
         ?.let { BibliographicMath.stripHtmlTags(it) }?.takeIf { it.isNotBlank() }
-    return meta("LicenseShortName") to meta("Artist")
+    return CommonsImageMetadata(
+      license = meta("LicenseShortName") ?: meta("UsageTerms"),
+      artist = meta("Artist"),
+      attribution = meta("Attribution"),
+      credit = meta("Credit"),
+      licenseUrl = meta("LicenseUrl"),
+    )
   }
 
   private suspend fun fetchLabels(qids: List<String>): Map<String, String> {
@@ -250,5 +271,6 @@ class HttpContributorEnrichmentSource(
   companion object {
     val OLID_REGEX = Regex("OL[0-9]+A")
     val QID_REGEX = Regex("Q[0-9]+")
+    const val MAX_OCCUPATIONS = 6
   }
 }

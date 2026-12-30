@@ -113,6 +113,8 @@ import com.example.feature.devmode.DevCommitDetailScreen
 import com.example.feature.devmode.DevCommitListScreen
 import com.example.feature.devmode.DevModeHubScreen
 import com.example.feature.devmode.DevModeLockedScreen
+import com.example.feature.author.AuthorDetailScreen
+import com.example.feature.author.AuthorDetailViewModel
 import com.example.feature.diary.DiaryScreen
 import com.example.feature.diary.DiaryViewModel
 import com.example.feature.diary.NewDiaryEntrySheet
@@ -759,6 +761,7 @@ fun DipeNavigationShell(
                         draftStore = it.bibliographicDraftStore,
                         searchActivityCoordinator = it.searchActivityCoordinator,
                         coverIntelligenceEngine = it.coverIntelligenceEngine,
+                        contributorProfileRepository = it.contributorProfileRepository,
                       )
                     }
                 )
@@ -796,6 +799,11 @@ fun DipeNavigationShell(
                   }
                 },
                 onOpenExistingBook = openBookWithSensory,
+                onOpenAuthor = { contributorId ->
+                  navController.navigate(AuthorDetailRoute(contributorId)) {
+                    launchSingleTop = true
+                  }
+                },
                 onDismissDuplicate = searchViewModel::dismissDuplicatePrompt,
                 onDuplicateAddCopy = { candidate, editionId, workId ->
                   searchViewModel.proceedAddCopyToExistingEdition(
@@ -1062,6 +1070,35 @@ fun DipeNavigationShell(
               topInsetPadding = topSafePadding,
             )
 
+                        composable<AuthorDetailRoute> { backStackEntry ->
+              val route = backStackEntry.toRoute<AuthorDetailRoute>()
+              val authorViewModel: AuthorDetailViewModel =
+                viewModel(
+                  key = "author_detail_${route.contributorId}",
+                  factory =
+                    dipeFactory(container) {
+                      AuthorDetailViewModel(
+                        contributorId = route.contributorId,
+                        profileRepository = it.contributorProfileRepository,
+                        enrichmentRepository = it.contributorEnrichmentRepository,
+                      )
+                    },
+                )
+              val authorState by authorViewModel.uiState.collectAsStateWithLifecycle()
+              AuthorDetailScreen(
+                uiState = authorState,
+                widthClass = widthClass,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenWork = { workId ->
+                  // Normal navigation: no shared-cover origin exists here.
+                  sharedCover.clearReturnContext()
+                  navController.navigate(BookDetailRoute(workId))
+                },
+                onRefresh = authorViewModel::refresh,
+                topInsetPadding = topSafePadding,
+              )
+            }
+
             composable<BookDetailRoute> { backStackEntry ->
               val route = backStackEntry.toRoute<BookDetailRoute>()
               val bookDetailViewModel: BookDetailViewModel =
@@ -1124,6 +1161,11 @@ fun DipeNavigationShell(
                 },
                 onUpdateStatus = bookDetailViewModel::updateStatus,
                 onOpenDiary = { navController.navigate(BookDiaryRoute(route.workId)) },
+                onOpenAuthor = { contributorId ->
+                  navController.navigate(AuthorDetailRoute(contributorId)) {
+                    launchSingleTop = true
+                  }
+                },
                 onConfirmDelete = {
                   bookDetailViewModel.deleteBook { navController.popBackStack() }
                 },

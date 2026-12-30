@@ -15,11 +15,14 @@ import com.example.core.bibliographic.network.WikidataAdapter
 import com.example.core.data.local.db.DipeLibrisDatabase
 import com.example.core.data.local.media.CoverStorageManager
 import com.example.core.data.local.media.CoverUpgradeCoordinator
+import com.example.core.data.local.media.ContributorPhotoStorage
+import com.example.core.data.local.media.InternalContributorPhotoStorage
 import com.example.core.data.local.media.InternalCoverStorageManager
 import com.example.core.data.local.preferences.DataStorePreferencesRepository
 import com.example.core.data.local.preferences.PreferencesRepository
 import com.example.core.bibliographic.network.HttpContributorEnrichmentSource
 import com.example.core.data.repository.ContributorEnrichmentRepository
+import com.example.core.data.repository.ContributorProfileRepository
 import com.example.core.data.repository.DefaultMetadataUpdateRepository
 import com.example.core.data.repository.DiaryRepository
 import com.example.core.data.repository.LibraryRepository
@@ -48,6 +51,8 @@ interface AppContainer {
   val metadataUpdateRepository: MetadataUpdateRepository
   val bibliographicDraftStore: BibliographicDraftStore
   val contributorEnrichmentRepository: ContributorEnrichmentRepository? get() = null
+  val contributorProfileRepository: ContributorProfileRepository? get() = null
+  val contributorPhotoStorage: ContributorPhotoStorage? get() = null
   val searchActivityCoordinator: SearchActivityCoordinator? get() = null
   val coverUpgradeCoordinator: CoverUpgradeCoordinator? get() = null
   val coverIntelligenceEngine: CoverIntelligenceEngine? get() = null
@@ -105,10 +110,19 @@ class DefaultAppContainer(context: Context) : AppContainer {
     )
   }
 
+  override val contributorPhotoStorage: ContributorPhotoStorage by lazy {
+    InternalContributorPhotoStorage(appContext)
+  }
+
+  override val contributorProfileRepository: ContributorProfileRepository by lazy {
+    ContributorProfileRepository(contributorDao = database.contributorDao())
+  }
+
   override val contributorEnrichmentRepository: ContributorEnrichmentRepository by lazy {
     ContributorEnrichmentRepository(
       contributorDao = database.contributorDao(),
       source = HttpContributorEnrichmentSource(),
+      photoStorage = contributorPhotoStorage,
     )
   }
 

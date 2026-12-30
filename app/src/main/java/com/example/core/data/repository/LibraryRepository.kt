@@ -1687,6 +1687,12 @@ class RoomLibraryRepository(
       role = role,
       editionId = editionId,
       displayOrder = displayOrder,
+      identityResolutionState = identityResolutionState,
+      isEditorialDataCustomized = isEditorialDataCustomized,
+      occupations = ContributorProfileRepository.parseOccupations(occupationsJson),
+      photoReference = photoReference,
+      photoSource = photoSource,
+      photoLocalPath = photoLocalPath,
     )
 
   private fun MetadataSuggestionEntity.toDomain(): MetadataSuggestion =

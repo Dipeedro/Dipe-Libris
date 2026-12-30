@@ -148,7 +148,7 @@ class ContributorEnrichmentMarco3Test {
         descriptionLanguage = "pt-br",
         birthDateText = "1839-06-21",
         nationality = "Brasil",
-        occupation = "romancista",
+        occupations = listOf("romancista"),
         imageFileName = "Machado de Assis.jpg",
         imageLicense = "Public domain",
         imageArtist = "Augusto Malta",

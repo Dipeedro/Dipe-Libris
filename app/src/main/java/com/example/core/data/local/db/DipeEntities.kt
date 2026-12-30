@@ -169,9 +169,15 @@ data class ContributorEntity(
   /** Death date exactly as received from the source; never reformatted. */
   val deathDateText: String? = null,
   val nationality: String? = null,
+  /** Occupation labels as a JSON array; provenance is kept separately. */
+  val occupationsJson: String? = null,
+  val occupationSource: String? = null,
   /** Photo reference (provider photo id or file reference), not a presumed URL. */
   val photoReference: String? = null,
   val photoSource: String? = null,
+  /** App-private local photo file, only for a known compatible license. */
+  val photoLocalPath: String? = null,
+  val photoLocalStoredAtEpochMillis: Long? = null,
   @ColumnInfo(defaultValue = "'UNRESOLVED'")
   val identityResolutionState: String = IDENTITY_UNRESOLVED,
   val lastEnrichmentAtEpochMillis: Long? = null,
@@ -429,6 +435,31 @@ data class ContributorLinkWithNameRow(
   val name: String,
   val role: ContributorRole,
   val displayOrder: Int,
+  val identityResolutionState: String? = null,
+  val isEditorialDataCustomized: Boolean = false,
+  val occupationsJson: String? = null,
+  val photoReference: String? = null,
+  val photoSource: String? = null,
+  val photoLocalPath: String? = null,
+)
+
+/** One local contribution link joined to its work and linked edition, if any. */
+data class ContributorWorkLinkRow(
+  val linkId: Long,
+  val contributorId: Long,
+  val workId: Long,
+  val workTitle: String,
+  val workAuthor: String,
+  val workSubtitle: String?,
+  val role: ContributorRole,
+  val displayOrder: Int,
+  val editionId: Long?,
+  val editionIsPrimary: Boolean?,
+  val editionCoverUri: String?,
+  val editionPublicationYear: Int?,
+  val primaryEditionId: Long?,
+  val primaryEditionCoverUri: String?,
+  val primaryEditionPublicationYear: Int?,
 )
 
 data class LibraryBookSummaryRow(

@@ -28,6 +28,27 @@ data class WorkContributor(
   val role: ContributorRole = ContributorRole.AUTHOR,
   val editionId: Long? = null,
   val displayOrder: Int = 0,
+  /** Editorial identity/photo data for compact author presentation (Marco 4B). */
+  val identityResolutionState: String? = null,
+  val isEditorialDataCustomized: Boolean = false,
+  val occupations: List<String> = emptyList(),
+  val photoReference: String? = null,
+  val photoSource: String? = null,
+  val photoLocalPath: String? = null,
+)
+
+/** A library work linked to one contributor, grouped across editions. */
+@Immutable
+data class ContributorWorkSummary(
+  val workId: Long,
+  val title: String,
+  val author: String,
+  val subtitle: String? = null,
+  val roles: List<ContributorRole> = emptyList(),
+  val editionIds: List<Long> = emptyList(),
+  val representativeEditionId: Long? = null,
+  val coverUri: String? = null,
+  val publicationYear: Int? = null,
 )
 
 @Immutable

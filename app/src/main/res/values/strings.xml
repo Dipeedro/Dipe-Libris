@@ -510,6 +510,13 @@
     <string name="detail_about_work_section">About the work</string>
     <string name="detail_synopsis_expand">Read more</string>
     <string name="detail_synopsis_collapse">Read less</string>
+    <string name="author_in_your_library">In your library</string>
+    <string name="author_source">Source: %1$s</string>
+    <string name="author_photo_credit">Photo: %1$s</string>
+    <string name="author_refresh">Update information</string>
+    <string name="author_not_found">Author not found</string>
+    <string name="author_loading">Loading author</string>
+    <string name="author_search_result">Author</string>
     <string name="detail_contributors_section">Contributors</string>
     <string name="detail_series_label">Series</string>
     <string name="suggestions_sheet_title">Metadata suggestions</string>

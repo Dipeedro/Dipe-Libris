@@ -82,6 +82,7 @@ import com.example.core.model.Genre
 import com.example.core.model.HybridSearchResponse
 import com.example.core.model.SearchEditionCandidate
 import com.example.core.model.SearchWorkGroup
+import com.example.feature.author.CompactAuthorBlock
 import kotlinx.coroutines.launch
 
 private val SearchDrawerExpandEasing = CubicBezierEasing(0.22f, 0.0f, 0.16f, 1.0f)
@@ -109,6 +110,7 @@ fun BookSearchScreen(
   onSelectEdition: (SearchEditionCandidate) -> Unit,
   onOpenExistingBook: (Long) -> Unit,
   onDismissDuplicate: () -> Unit,
+  onOpenAuthor: (Long) -> Unit = {},
   onDuplicateAddCopy: (SearchEditionCandidate, editionId: Long, workId: Long) -> Unit,
   onDuplicateAddEdition: (SearchEditionCandidate, workId: Long) -> Unit,
   onDuplicateSaveSeparately: (SearchEditionCandidate) -> Unit,
@@ -455,6 +457,24 @@ fun BookSearchScreen(
           ),
         verticalArrangement = Arrangement.Top,
       ) {
+        // Marco 4B: high-confidence author result before any book. The
+        // ViewModel only promotes an unambiguous confirmed identity; book
+        // ordering below is untouched.
+        uiState.promotedAuthor?.let { author ->
+          item(key = "search_promoted_author", contentType = "promoted_author") {
+            Column(modifier = Modifier.padding(top = DipeSpacing.compact)) {
+              EditorialSectionHeader(
+                title = stringResource(R.string.author_search_result),
+              )
+              CompactAuthorBlock(
+                presentation = author,
+                onClick = { onOpenAuthor(author.contributorId) },
+                testTag = "search_promoted_author_block",
+              )
+            }
+          }
+        }
+
         // Live local library matches while typing (before user submits search)
         if (!uiState.hasSearched && uiState.localLiveMatches.isNotEmpty() && !uiState.isSearching) {
           item(key = "search_live_local_header", contentType = "section_header") {

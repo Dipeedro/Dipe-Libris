@@ -7,7 +7,11 @@ import com.example.core.bibliographic.cover.CoverIntelligenceEngine
 import com.example.core.bibliographic.domain.HybridSearchOrchestrator
 import com.example.core.bibliographic.domain.SearchActivityCoordinator
 import com.example.core.data.local.preferences.PreferencesRepository
+import com.example.core.data.repository.ContributorProfileRepository
 import com.example.core.data.repository.LibraryRepository
+import com.example.core.bibliographic.domain.QueryIntentParser
+import com.example.core.model.BibliographicMath
+import com.example.feature.author.AuthorPresentation
 import com.example.core.di.BibliographicDraftStore
 import com.example.core.di.BookReviewMode
 import com.example.core.di.ReviewDraftPayload
@@ -61,6 +65,8 @@ data class BookSearchUiState(
   val hasSearchError: Boolean = false,
   val selectedEditionId: String? = null,
   val refiningGroupIds: Set<String> = emptySet(),
+  /** High-confidence promoted author result, shown before the books. */
+  val promotedAuthor: AuthorPresentation? = null,
 )
 
 class BookSearchViewModel(
@@ -71,6 +77,7 @@ class BookSearchViewModel(
   private val draftStore: BibliographicDraftStore,
   private val searchActivityCoordinator: SearchActivityCoordinator? = null,
   private val coverIntelligenceEngine: CoverIntelligenceEngine? = null,
+  private val contributorProfileRepository: ContributorProfileRepository? = null,
 ) : ViewModel() {
 
   private val query = MutableStateFlow(initialQuery?.trim().orEmpty())
@@ -91,6 +98,8 @@ class BookSearchViewModel(
   private val hasSearchError = MutableStateFlow(false)
   private val selectedEditionId = MutableStateFlow<String?>(null)
   private val refiningGroupIds = MutableStateFlow<Set<String>>(emptySet())
+  private val promotedAuthor = MutableStateFlow<AuthorPresentation?>(null)
+  private var authorPromotionJob: Job? = null
 
   private val searchGenerationId = AtomicLong(0L)
   private var localSearchJob: Job? = null
@@ -163,7 +172,7 @@ class BookSearchViewModel(
       )
     }
 
-  val uiState: StateFlow<BookSearchUiState> =
+  private val baseUiState: StateFlow<BookSearchUiState> =
     combine(
         query,
         isSearching,
@@ -194,6 +203,16 @@ class BookSearchViewModel(
           selectedEditionId = combined.selectedId,
           refiningGroupIds = combined.refiningGroupIds,
         )
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = BookSearchUiState(query = initialQuery?.trim().orEmpty()),
+      )
+
+  val uiState: StateFlow<BookSearchUiState> =
+    combine(baseUiState, promotedAuthor) { state, author ->
+        state.copy(promotedAuthor = author)
       }
       .stateIn(
         scope = viewModelScope,
@@ -255,6 +274,8 @@ class BookSearchViewModel(
    */
   fun setQuery(newQuery: String) {
     query.value = newQuery
+    promotedAuthor.value = null
+    authorPromotionJob?.cancel()
     localSearchJob?.cancel()
     val trimmed = newQuery.trim()
     if (trimmed.isEmpty()) {
@@ -273,6 +294,7 @@ class BookSearchViewModel(
     if (q.isEmpty()) return
 
     val activeGeneration = searchGenerationId.incrementAndGet()
+    resolvePromotedAuthor(q, activeGeneration)
     searchJob?.cancel()
     paginationJob?.cancel()
     cancelCoverRefinements()
@@ -329,6 +351,7 @@ class BookSearchViewModel(
               val prevResp = response.value
               val mergedWithRefined = preserveUnchangedRefinedPresentations(prevResp, curatedResp)
               response.value = mergedWithRefined
+              suppressPromotedAuthorOnTitleCollision(mergedWithRefined)
               hasSearched.value = true
               hasSearchError.value = false
               hasPartialFailureWarning.value = false
@@ -380,6 +403,48 @@ class BookSearchViewModel(
           }
         }
       }
+  }
+
+  /**
+   * Local-only high-confidence author lookup. No external query, no
+   * identity creation: promotion requires the pipeline's person-intent
+   * signal plus exactly one confirmed local contributor with the exact
+   * normalized name and no exact-title collision.
+   */
+  private fun resolvePromotedAuthor(rawQuery: String, generation: Long) {
+    authorPromotionJob?.cancel()
+    promotedAuthor.value = null
+    val repository = contributorProfileRepository ?: return
+    val authorPart =
+      authorQueryPartForPromotion(QueryIntentParser.parse(rawQuery)) ?: return
+    val normalized = BibliographicMath.normalizeText(authorPart)
+    if (normalized.isBlank()) return
+    authorPromotionJob =
+      viewModelScope.launch {
+        val candidates =
+          runCatching { repository.findByNormalizedName(normalized) }
+            .getOrDefault(emptyList())
+        if (searchGenerationId.get() != generation) return@launch
+        val knownTitles =
+          localLiveMatches.value.map { it.title } +
+            response.value?.let { resp ->
+              (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
+                .map { it.canonicalTitle } + resp.localMatches.map { it.title }
+            }.orEmpty()
+        promotedAuthor.value =
+          promotedAuthorForSearch(rawQuery, candidates, knownTitles)
+      }
+  }
+
+  private fun suppressPromotedAuthorOnTitleCollision(resp: HybridSearchResponse) {
+    val author = promotedAuthor.value ?: return
+    val normalizedAuthor = BibliographicMath.normalizeText(author.name)
+    val titles =
+      (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
+        .map { it.canonicalTitle } + resp.localMatches.map { it.title }
+    if (titles.any { BibliographicMath.normalizeText(it) == normalizedAuthor }) {
+      promotedAuthor.value = null
+    }
   }
 
   private fun preserveUnchangedRefinedPresentations(

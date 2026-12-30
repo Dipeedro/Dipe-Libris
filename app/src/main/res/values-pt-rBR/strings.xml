@@ -509,6 +509,13 @@
     <string name="detail_about_work_section">Sobre a obra</string>
     <string name="detail_synopsis_expand">Leia mais</string>
     <string name="detail_synopsis_collapse">Leia menos</string>
+    <string name="author_in_your_library">Na sua biblioteca</string>
+    <string name="author_source">Fonte: %1$s</string>
+    <string name="author_photo_credit">Foto: %1$s</string>
+    <string name="author_refresh">Atualizar informações</string>
+    <string name="author_not_found">Autor não encontrado</string>
+    <string name="author_loading">Carregando autor</string>
+    <string name="author_search_result">Autor</string>
     <string name="detail_contributors_section">Colaboradores</string>
     <string name="detail_series_label">Coleção</string>
     <string name="suggestions_sheet_title">Sugestões de atualização</string>

@@ -110,6 +110,9 @@ import com.example.core.model.ReadingJourneySummary
 import com.example.core.model.ReadingProgressMath
 import com.example.core.model.ReadingStatus
 import com.example.core.model.WorkContributor
+import com.example.feature.author.CompactAuthorBlock
+import com.example.feature.author.primaryAuthorContributors
+import com.example.feature.author.toAuthorPresentation
 
 @Composable
 internal fun PendingSuggestionsBanner(
@@ -989,12 +992,46 @@ internal fun synopsisFadeStops(): Array<Pair<Float, Color>> {
   }
 }
 
+/**
+ * Marco 4B compact author block, immediately after the synopsis: circular
+ * photo/monogram, name and one short occupation line, left-aligned, no
+ * card, section title or divider. Each primary author is one clickable
+ * block keyed by the real local contributor id; people are never merged
+ * or duplicated.
+ */
+@Composable
+internal fun BookDetailAuthorBlockSection(
+  contributors: List<WorkContributor>,
+  onOpenAuthor: (Long) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val authors = primaryAuthorContributors(contributors)
+  if (authors.isEmpty()) return
+  Column(
+    modifier = modifier.testTag("book_detail_author_block_section"),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+  ) {
+    authors.forEach { author ->
+      CompactAuthorBlock(
+        presentation = author.toAuthorPresentation(),
+        onClick = { onOpenAuthor(author.contributorId) },
+        testTag = "book_detail_author_block_${author.contributorId}",
+      )
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorkContributorsSection(
   contributors: List<WorkContributor>,
   modifier: Modifier = Modifier,
+  onOpenAuthor: ((Long) -> Unit)? = null,
 ) {
+  // Exact contributor+role repetitions across editions collapse; the same
+  // person in different roles keeps each role pill.
+  val deduped =
+    contributors.distinctBy { Triple(it.contributorId, it.role, it.name) }
   Column(
     modifier = modifier.testTag("book_detail_contributors_section"),
   ) {
@@ -1002,17 +1039,32 @@ internal fun WorkContributorsSection(
       horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
     ) {
-      contributors.forEach { contrib ->
+      deduped.forEach { contrib ->
+        val clickable = onOpenAuthor != null && contrib.contributorId > 0
         Surface(
           shape = CircleShape,
           color = MaterialTheme.colorScheme.surfaceContainerLow,
+          modifier =
+            Modifier.heightIn(min = 48.dp)
+              .then(
+                if (clickable) {
+                  Modifier.clickable(role = Role.Button) {
+                      onOpenAuthor!!(contrib.contributorId)
+                    }
+                    .testTag("book_detail_contributor_pill_${contrib.contributorId}_${contrib.role.name}")
+                } else {
+                  Modifier
+                }
+              ),
         ) {
-          Text(
-            text = "${contrib.name} · ${contributorRoleLabel(contrib.role)}",
-            style = DipeTheme.typography.uiBodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-          )
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "${contrib.name} · ${contributorRoleLabel(contrib.role)}",
+              style = DipeTheme.typography.uiBodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
         }
       }
     }

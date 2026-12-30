@@ -1,0 +1,188 @@
+package com.example.feature.author
+
+import androidx.compose.runtime.Immutable
+import com.example.core.data.local.db.ContributorEntity
+import com.example.core.data.local.media.ContributorPhotoLicensePolicy
+import com.example.core.data.repository.ContributorEnrichmentRepository
+import com.example.core.data.repository.ContributorProfileRepository
+import com.example.core.model.ContributorRole
+import com.example.core.model.WorkContributor
+import java.io.File
+
+/**
+ * Presentation-safe view of a contributor (Marco 4B).
+ *
+ * Identity rules are enforced here, in the presentation layer only; nothing
+ * is deleted or rewritten:
+ * - CONFIRMED_EXTERNAL may show enriched biography, dates, nationality,
+ *   occupation and photograph with provenance.
+ * - UNRESOLVED shows local identity and works. External enrichment is not
+ *   presented as confirmed; only explicitly customized editorial data may
+ *   appear, because that is the user's own data.
+ * - CONFLICT shows local identity and works only. Biography, occupation and
+ *   photograph (including a locally downloaded file) are suppressed until
+ *   the identity is resolved.
+ */
+@Immutable
+data class AuthorPresentation(
+  val contributorId: Long,
+  val name: String,
+  val identityState: String,
+  val biography: String? = null,
+  val biographySource: String? = null,
+  val biographyLanguage: String? = null,
+  val birthDateText: String? = null,
+  val deathDateText: String? = null,
+  val nationality: String? = null,
+  val occupations: List<String> = emptyList(),
+  val occupationSource: String? = null,
+  /** App-private licensed photo file, preferred offline. */
+  val photoLocalPath: String? = null,
+  /** Derivable remote display URL; never persisted, online only. */
+  val photoRemoteUrl: String? = null,
+  val photoAttribution: String? = null,
+  val photoLicense: String? = null,
+  val photoSourceLabel: String? = null,
+) {
+  val isConfirmed: Boolean
+    get() = identityState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+
+  val isConflict: Boolean
+    get() = identityState == ContributorEntity.IDENTITY_CONFLICT
+
+  /** One short occupation line, never a paragraph. */
+  val occupationLine: String?
+    get() = occupations.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+
+  val datesLine: String?
+    get() {
+      val birth = birthDateText?.takeIf { it.isNotBlank() }
+      val death = deathDateText?.takeIf { it.isNotBlank() }
+      return when {
+        birth != null && death != null -> "$birth – $death"
+        birth != null -> birth
+        death != null -> "– $death"
+        else -> null
+      }
+    }
+
+  /** Local file first (offline), remote reference second (online display). */
+  val photoModel: Any?
+    get() =
+      photoLocalPath
+        ?.takeIf { it.isNotBlank() && File(it).isFile }
+        ?.let { File(it) }
+        ?: photoRemoteUrl
+}
+
+fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
+  val confirmed = identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+  val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
+  val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
+  val photoProvenance = ContributorPhotoLicensePolicy.parsePhotoSource(photoSource)
+  return AuthorPresentation(
+    contributorId = id,
+    name = name,
+    identityState = identityResolutionState,
+    biography = biography?.takeIf { showEditorial && it.isNotBlank() },
+    biographySource = biographySource?.takeIf { showEditorial && it.isNotBlank() },
+    biographyLanguage = biographyLanguage?.takeIf { showEditorial && it.isNotBlank() },
+    birthDateText = birthDateText?.takeIf { showEditorial && it.isNotBlank() },
+    deathDateText = deathDateText?.takeIf { showEditorial && it.isNotBlank() },
+    nationality = nationality?.takeIf { showEditorial && it.isNotBlank() },
+    occupations =
+      if (showEditorial) ContributorProfileRepository.parseOccupations(occupationsJson)
+      else emptyList(),
+    occupationSource = occupationSource?.takeIf { showEditorial && it.isNotBlank() },
+    photoLocalPath = photoLocalPath?.takeIf { showEditorial && it.isNotBlank() },
+    photoRemoteUrl =
+      if (showEditorial) ContributorEnrichmentRepository.photoDisplayUrl(photoReference)
+      else null,
+    photoAttribution =
+      photoProvenance["attribution"]?.takeIf { showEditorial }
+        ?: photoProvenance["artist"]?.takeIf { showEditorial },
+    photoLicense = photoProvenance["license"]?.takeIf { showEditorial },
+    photoSourceLabel = photoProvenance["source"]?.takeIf { showEditorial },
+  )
+}
+
+/** Compact presentation for the Book Detail block and the search result. */
+fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
+  val confirmed =
+    identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+  val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
+  val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
+  val photoProvenance = ContributorPhotoLicensePolicy.parsePhotoSource(photoSource)
+  return AuthorPresentation(
+    contributorId = contributorId,
+    name = name,
+    identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
+    occupations = if (showEditorial) occupations else emptyList(),
+    photoLocalPath = photoLocalPath?.takeIf { showEditorial && it.isNotBlank() },
+    photoRemoteUrl =
+      if (showEditorial) ContributorEnrichmentRepository.photoDisplayUrl(photoReference)
+      else null,
+    photoAttribution =
+      photoProvenance["attribution"]?.takeIf { showEditorial }
+        ?: photoProvenance["artist"]?.takeIf { showEditorial },
+    photoLicense = photoProvenance["license"]?.takeIf { showEditorial },
+    photoSourceLabel = photoProvenance["source"]?.takeIf { showEditorial },
+  )
+}
+
+/**
+ * Primary authors for the compact Book Detail block: work-level author,
+ * co-author and organizer links, deduplicated by local contributor id,
+ * preserving display order. Edition-level roles (translator, illustrator)
+ * stay in the contributor pills; people are never merged by name.
+ */
+fun primaryAuthorContributors(
+  contributors: List<WorkContributor>
+): List<WorkContributor> =
+  contributors
+    .filter {
+      it.contributorId > 0 &&
+        it.editionId == null &&
+        it.role in
+          setOf(
+            ContributorRole.AUTHOR,
+            ContributorRole.CO_AUTHOR,
+            ContributorRole.EDITOR_ORGANIZER,
+          )
+    }
+    .sortedWith(compareBy<WorkContributor> { it.displayOrder }.thenBy { it.contributorId })
+    .distinctBy { it.contributorId }
+
+/**
+ * The Hero author name may only become a link when exactly one primary
+ * contributor exists and its name is exactly the displayed work author.
+ * Anything else keeps the Hero as plain text; the string is never split or
+ * matched by similarity.
+ */
+fun unambiguousHeroAuthor(
+  workAuthor: String,
+  contributors: List<WorkContributor>,
+): WorkContributor? {
+  val primary = primaryAuthorContributors(contributors)
+  val single = primary.singleOrNull() ?: return null
+  return single.takeIf { it.name.trim() == workAuthor.trim() }
+}
+
+/** Editorial monogram initials: first and last name initials. */
+fun authorMonogram(name: String): String {
+  val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+  if (parts.isEmpty()) return "?"
+  val first = parts.first().firstOrNull()?.uppercaseChar() ?: '?'
+  val last =
+    if (parts.size > 1) parts.last().firstOrNull()?.uppercaseChar() else null
+  return if (last != null && last != first) "$first$last" else "$first"
+}
+
+/** Human source label for persisted provenance keys. */
+fun authorSourceLabel(source: String?): String? =
+  when (source?.trim()?.lowercase()) {
+    "openlibrary", "open library" -> "Open Library"
+    "wikidata" -> "Wikidata"
+    "wikimedia-commons", "wikimedia commons" -> "Wikimedia Commons"
+    else -> source?.takeIf { it.isNotBlank() }
+  }

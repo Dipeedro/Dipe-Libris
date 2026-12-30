@@ -285,6 +285,10 @@ internal fun BookDetailHeroSection(
   // (C1 final materials + E layer at rest) for the Marco 3 return snapshot.
   onStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean) -> Unit)? = null,
   onStagePoseProviderChanged: (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit)? = null,
+  // Marco 4B: non-null only for a single unambiguous primary contributor
+  // whose name is exactly the displayed author; otherwise plain text.
+  heroAuthorContributorId: Long? = null,
+  onOpenAuthor: ((Long) -> Unit)? = null,
 ) {
   // Etapa 1: backdrop color comes from the Stage's own settled cover
   // analysis (same colors as spine/back/headband), never a second
@@ -667,7 +671,18 @@ internal fun BookDetailHeroSection(
           style = DipeTheme.typography.bookAuthor.copy(fontSize = 15.sp, lineHeight = 20.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
-          modifier = Modifier.padding(horizontal = horizontalPadding),
+          modifier =
+            Modifier.padding(horizontal = horizontalPadding)
+              .then(
+                if (heroAuthorContributorId != null && onOpenAuthor != null) {
+                  Modifier.clickable(role = Role.Button) {
+                      onOpenAuthor(heroAuthorContributorId)
+                    }
+                    .testTag("book_detail_hero_author_link")
+                } else {
+                  Modifier.testTag("book_detail_hero_author_text")
+                }
+              ),
         )
       }
 

@@ -38,7 +38,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -769,6 +769,25 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
       }
 
     /**
+     * Marco 4A: offline Author Detail foundation. Adds occupation labels with
+     * provenance and the app-private local photograph file reference. The
+     * contributors table is altered in place; ids, external identifiers,
+     * editorial data, customizations and every contribution link are preserved.
+     * No occupation or local photo is invented for existing rows.
+     */
+    val MIGRATION_7_8: Migration =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `occupationsJson` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `occupationSource` TEXT")
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `photoLocalPath` TEXT")
+          db.execSQL(
+            "ALTER TABLE `contributors` ADD COLUMN `photoLocalStoredAtEpochMillis` INTEGER"
+          )
+        }
+      }
+
+    /**
      * Ordered list of explicit schema migrations for database versions.
      */
     val MIGRATIONS: Array<Migration> =
@@ -779,6 +798,7 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
+        MIGRATION_7_8,
       )
 
     val SEED_CALLBACK: Callback =

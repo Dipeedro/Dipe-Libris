@@ -52,6 +52,8 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
+import com.example.feature.author.primaryAuthorContributors
+import com.example.feature.author.unambiguousHeroAuthor
 
 /**
  * Extra top space for the synopsis item so the status pills sit equidistant
@@ -103,6 +105,7 @@ internal fun BookDetailScreen(
   onUpdateStatus: (ReadingStatus) -> Unit,
   onOpenDiary: () -> Unit,
   onConfirmDelete: () -> Unit,
+  onOpenAuthor: (Long) -> Unit = {},
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   onSelectEdition: (Long) -> Unit = {},
@@ -347,6 +350,10 @@ internal fun BookDetailScreen(
                       sharedCoverHeroHidden = sharedCoverHeroHidden,
                       onStageBoundsChanged = onHeroStageBoundsChanged,
                       onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
+                      heroAuthorContributorId =
+                        unambiguousHeroAuthor(work.author, detail.contributors)
+                          ?.contributorId,
+                      onOpenAuthor = onOpenAuthor,
                       targetHeight = heroTargetHeight,
                     )
                   }.first().measure(looseConstraints)
@@ -415,10 +422,21 @@ internal fun BookDetailScreen(
               }
             }
 
+            if (primaryAuthorContributors(detail.contributors).isNotEmpty()) {
+              item(key = "detail_author_block", contentType = "author_block_section") {
+                BookDetailAuthorBlockSection(
+                  contributors = detail.contributors,
+                  onOpenAuthor = onOpenAuthor,
+                  modifier = Modifier.padding(horizontal = horizontalPadding),
+                )
+              }
+            }
+
             if (detail.contributors.isNotEmpty()) {
               item(key = "detail_contributors", contentType = "contributors_section") {
                 WorkContributorsSection(
                   contributors = detail.contributors,
+                  onOpenAuthor = onOpenAuthor,
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
