@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +20,9 @@ import com.example.core.designsystem.DipeLibrisTheme
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,17 +52,42 @@ class BookDetailSynopsisSectionTest {
       ) {
         DipeLibrisTheme {
           Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-            WorkSynopsisSection(synopsis = longSynopsis)
+            WorkSynopsisSection(synopsis = longSynopsis, topSpacing = 64.dp)
           }
         }
       }
     }
     composeTestRule.waitForIdle()
 
-    // EditorialSectionHeader renders the section title in its kicker voice.
-    composeTestRule.onNodeWithText("SOBRE A OBRA").assertIsDisplayed()
+    // Centered accent title, offset by exactly the top compensation.
+    composeTestRule.onNodeWithText("Sobre a obra").assertIsDisplayed()
     composeTestRule.onNodeWithText("SINOPSE").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
+    val sectionBounds =
+      composeTestRule.onNodeWithTag("book_detail_synopsis_section").fetchSemanticsNode().boundsInRoot
+    val titleBounds =
+      composeTestRule.onNodeWithTag("book_detail_synopsis_title").fetchSemanticsNode().boundsInRoot
+    val density = composeTestRule.density.density
+    // Section semantics bounds start after its top padding, so measure
+    // the title against the root top of the test column.
+    assertEquals(64f * density, titleBounds.top, 1f)
+    assertTrue(
+      abs(
+        (titleBounds.left + titleBounds.right) / 2f -
+          (sectionBounds.left + sectionBounds.right) / 2f
+      ) <= 1f
+    )
+
+    // Equidistance: card->pills = bottomInset + md + lg; pills->synopsis
+    // = lg + compensation. They must match, including fold overflow.
+    val lg = 24.dp
+    val md = 16.dp
+    for ((inset, excess) in listOf(48.dp to 0.dp, 48.dp to 20.dp, 48.dp to 90.dp, 0.dp to 0.dp)) {
+      val cardToPills = inset + md + lg - excess.coerceAtMost(inset)
+      val pillsToSynopsis =
+        lg + synopsisTopCompensation(inset, excess, anchoredFirstFold = true)
+      assertEquals(cardToPills, pillsToSynopsis)
+    }
+    assertEquals(md, synopsisTopCompensation(48.dp, anchoredFirstFold = false))
 
     // Long synopsis starts collapsed, expands to the tail, collapses back.
     composeTestRule.onNodeWithText("Ler mais").assertIsDisplayed()

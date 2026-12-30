@@ -71,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -83,7 +84,6 @@ import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.designsystem.components.EditorialProgressBar
-import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.contributorRoleLabel
 import com.example.core.designsystem.components.copyMediaTypeLabel
@@ -828,19 +828,28 @@ internal fun CopySummaryCard(
 internal fun WorkSynopsisSection(
   synopsis: String,
   modifier: Modifier = Modifier,
+  // Extra space above the title, beyond the LazyColumn's DipeSpacing.lg,
+  // so the status pills are equidistant from the reading card and from
+  // this section. Computed by the caller from the real bottom inset.
+  topSpacing: Dp = 0.dp,
 ) {
-  // No card: the text sits directly on the page. The distance to the
-  // previous item is the LazyColumn's DipeSpacing.lg arrangement, the
-  // same token that separates the first fold (reading card) from the
-  // status pills.
+  // No card: the text sits directly on the page in Allo. The title is
+  // centered in the theme accent with a larger hierarchy than the old
+  // gray left-aligned kicker.
   var expanded by remember(synopsis) { mutableStateOf(false) }
   val collapsible = synopsis.length > SYNOPSIS_COLLAPSE_THRESHOLD_CHARS
   Column(
-    modifier = modifier.testTag("book_detail_synopsis_section"),
+    modifier = modifier.padding(top = topSpacing).testTag("book_detail_synopsis_section"),
   ) {
-    EditorialSectionHeader(
-      title = stringResource(R.string.detail_about_work_section),
-      modifier = Modifier.padding(bottom = DipeSpacing.sm),
+    Text(
+      text = stringResource(R.string.detail_about_work_section),
+      style = DipeTheme.typography.uiTitle.copy(fontSize = 20.sp, lineHeight = 26.sp),
+      color = MaterialTheme.colorScheme.secondary,
+      textAlign = TextAlign.Center,
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(bottom = DipeSpacing.md)
+          .testTag("book_detail_synopsis_title"),
     )
     if (collapsible && !expanded) {
       Text(

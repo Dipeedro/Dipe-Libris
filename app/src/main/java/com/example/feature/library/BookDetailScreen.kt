@@ -23,7 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -49,6 +52,31 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
+
+/**
+ * Extra top space for the synopsis item so the status pills sit equidistant
+ * between the reading card and the synopsis title.
+ *
+ * Card→pills is not just the LazyColumn's [DipeSpacing.lg]: the first-fold
+ * item spans the full viewport height while the card anchors to the usable
+ * height, [bottomInsetPadding] above the item's end, with [DipeSpacing.md]
+ * of hero bottom padding below the card. So card→pills =
+ * bottomInset + md + lg, whereas pills→synopsis was only lg. The
+ * compensation is exactly bottomInset + md, reduced by however much the
+ * fold content grew past the usable height (long titles), never below md.
+ * Landscape keeps the natural rhythm, where card→pills is md + lg.
+ */
+internal fun synopsisTopCompensation(
+  bottomInsetPadding: Dp,
+  firstFoldExcessOverUsable: Dp = 0.dp,
+  anchoredFirstFold: Boolean = true,
+): Dp =
+  if (anchoredFirstFold) {
+    (DipeSpacing.md + bottomInsetPadding - firstFoldExcessOverUsable)
+      .coerceAtLeast(DipeSpacing.md)
+  } else {
+    DipeSpacing.md
+  }
 
 internal sealed interface StartJourneyResolution {
   data object NoEdition : StartJourneyResolution
@@ -221,6 +249,11 @@ internal fun BookDetailScreen(
         ) {
           val usableHeight = (maxHeight - bottomInsetPadding).coerceAtLeast(0.dp)
           val anchoredFirstFold = maxWidth <= maxHeight
+          // How far the fold content grew past the usable height; feeds
+          // the synopsis top compensation so the pills stay equidistant
+          // even when a long title makes the fold taller than the screen.
+          var firstFoldExcessOverUsable by
+            remember(work.id) { mutableStateOf(0.dp) }
           LazyColumn(
             state = lazyListState,
             modifier =
@@ -320,6 +353,11 @@ internal fun BookDetailScreen(
 
                 val contentHeightPx =
                   heroPlaceable.height + unitPlaceable.height + bottomPaddingPx
+                val excessOverUsable =
+                  (contentHeightPx - targetPx).coerceAtLeast(0).toDp()
+                if (excessOverUsable != firstFoldExcessOverUsable) {
+                  firstFoldExcessOverUsable = excessOverUsable
+                }
                 // The fold item spans the full viewport height so the
                 // status pills below it never peek into the nav-bar area;
                 // the card itself anchors to the usable height above.
@@ -366,6 +404,12 @@ internal fun BookDetailScreen(
               item(key = "detail_synopsis", contentType = "synopsis_section") {
                 WorkSynopsisSection(
                   synopsis = work.activeSynopsis,
+                  topSpacing =
+                    synopsisTopCompensation(
+                      bottomInsetPadding = bottomInsetPadding,
+                      firstFoldExcessOverUsable = firstFoldExcessOverUsable,
+                      anchoredFirstFold = anchoredFirstFold,
+                    ),
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
