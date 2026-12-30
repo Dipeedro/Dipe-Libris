@@ -24,17 +24,12 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
 import com.example.core.designsystem.DipeLibrisTheme
-import com.example.core.designsystem.InkColorScheme
-import com.example.core.designsystem.PaperColorScheme
-import com.example.core.designsystem.SepiaColorScheme
-import com.example.core.designsystem.wcagContrastRatio
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.ReadingStatus
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -213,61 +208,54 @@ class BookDetailStatusSelectorTest {
   }
 
   @Test
-  fun statusRailPaletteProvidesAccessibleTonalContrastAcrossAllThemesWithoutChangingLibraryPills() {
-    val schemes =
+  fun statusRailReusesLibraryControlsPaletteAcrossAllThemes() {
+    // ReadingStatusSection obtains its colors from rememberLibraryControlsPalette():
+    // track = filterUnselectedContainer, inactive icon = filterUnselectedIcon,
+    // selected segment = filterSelectedContainer/Text/Icon. There is no
+    // status-specific palette left to diverge from the Library filter pills.
+    val expected =
       listOf(
-        Triple("PAPER", PaperColorScheme, Color(0xFFBCB7AA) to Color(0xFFEDEAE3)),
-        Triple("SEPIA", SepiaColorScheme, Color(0xFFB8A38C) to Color(0xFFF5EFE0)),
-        Triple("INK", InkColorScheme, Color(0xFF5B3423) to Color(0xFF1A1815)),
+        LibraryControlsPalette(
+          controlAccentColor = Color(0xFFBCB7AA),
+          filterUnselectedContainer = Color(0xFFEDEAE3),
+          filterUnselectedText = Color(0xFFBCB7AA),
+          filterUnselectedIcon = Color(0xFFBCB7AA),
+          filterSelectedContainer = Color(0xFFBCB7AA),
+          filterSelectedText = Color(0xFFEDEAE3),
+          filterSelectedIcon = Color(0xFFEDEAE3),
+        ),
+        LibraryControlsPalette(
+          controlAccentColor = Color(0xFFB8A38C),
+          filterUnselectedContainer = Color(0xFFF5EFE0),
+          filterUnselectedText = Color(0xFFB8A38C),
+          filterUnselectedIcon = Color(0xFFB8A38C),
+          filterSelectedContainer = Color(0xFFB8A38C),
+          filterSelectedText = Color(0xFFFAF8F3),
+          filterSelectedIcon = Color(0xFFFAF8F3),
+        ),
+        LibraryControlsPalette(
+          controlAccentColor = Color(0xFFB8A38C),
+          filterUnselectedContainer = Color(0xFF1A1815),
+          filterUnselectedText = Color(0xFFB8A38C),
+          filterUnselectedIcon = Color(0xFFB8A38C),
+          filterSelectedContainer = Color(0xFF5B3423),
+          filterSelectedText = Color(0xFFFAF8F3),
+          filterSelectedIcon = Color(0xFFFAF8F3),
+        ),
       )
-
-    schemes.forEach { (label, scheme, _) ->
-      val palette = resolveStatusRailPalette(scheme)
-      assertNotEquals(
-        "Rail track must subtly differ from page background in $label",
-        scheme.background,
-        palette.trackContainer,
-      )
-      val inactiveContrast = wcagContrastRatio(palette.inactiveContent, palette.trackContainer)
-      assertTrue(
-        "Expected inactive icon contrast >= 4.5 in $label, got $inactiveContrast",
-        inactiveContrast >= 4.5f,
-      )
-      ReadingStatus.entries.forEach { status ->
-        val colors = palette.selectedColorsFor(status)
-        val fgContrast = wcagContrastRatio(colors.content, colors.container)
-        assertTrue(
-          "Expected $status contrast >= 4.5 in $label, got $fgContrast",
-          fgContrast >= 4.5f,
-        )
-      }
-      // Finished must use soft rosy terracotta paper + deep terracotta (not taupe/white) on light themes.
-      if (label != "INK") {
-        assertTrue(
-          "Expected warm terracotta reddish tint for Finished container in $label",
-          palette.finished.container.red > palette.finished.container.blue,
-        )
-        assertTrue(
-          "Expected dark terracotta ink for Finished content in $label",
-          palette.finished.content.red > palette.finished.content.blue &&
-            palette.finished.content.red < 0.65f,
-        )
-      }
-    }
-
-    // Ensure Library filter pill palette remained completely untouched.
     val captured = mutableListOf<LibraryControlsPalette>()
     composeTestRule.setContent {
       listOf(AppThemeMode.PAPER, AppThemeMode.SEPIA, AppThemeMode.INK).forEach { mode ->
         DipeLibrisTheme(themeMode = mode) {
           captured += rememberLibraryControlsPalette()
+          ReadingStatusSection(
+            currentStatus = ReadingStatus.FINISHED,
+            onUpdateStatus = {},
+          )
         }
       }
     }
     composeTestRule.waitForIdle()
-    schemes.forEachIndexed { index, (label, _, expectedLibraryColors) ->
-      assertEquals("Library selected pill changed for $label", expectedLibraryColors.first, captured[index].filterSelectedContainer)
-      assertEquals("Library unselected pill changed for $label", expectedLibraryColors.second, captured[index].filterUnselectedContainer)
-    }
+    assertEquals(expected, captured)
   }
 }

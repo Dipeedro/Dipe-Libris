@@ -13,7 +13,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -46,7 +45,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,17 +53,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -82,9 +77,7 @@ import com.example.R
 import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
-import com.example.core.designsystem.InkColorScheme
 import com.example.core.designsystem.LocalDipeTypography
-import com.example.core.designsystem.SepiaColorScheme
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.designsystem.components.EditorialProgressBar
@@ -464,154 +457,13 @@ private fun JourneyCircleIconButton(
   }
 }
 
-@Immutable
-internal data class StatusSegmentColors(
-  val container: Color,
-  val content: Color,
-  val border: Color,
-)
-
-@Immutable
-internal data class StatusRailPalette(
-  val trackContainer: Color,
-  val trackBorder: Color,
-  val inactiveContent: Color,
-  val unread: StatusSegmentColors,
-  val reading: StatusSegmentColors,
-  val paused: StatusSegmentColors,
-  val finished: StatusSegmentColors,
-  val abandoned: StatusSegmentColors,
-) {
-  fun selectedColorsFor(status: ReadingStatus): StatusSegmentColors =
-    when (status) {
-      ReadingStatus.UNREAD -> unread
-      ReadingStatus.READING -> reading
-      ReadingStatus.PAUSED -> paused
-      ReadingStatus.FINISHED -> finished
-      ReadingStatus.ABANDONED -> abandoned
-    }
-}
-
-internal fun resolveStatusRailPalette(colorScheme: ColorScheme): StatusRailPalette =
-  when (colorScheme.background) {
-    InkColorScheme.background ->
-      StatusRailPalette(
-        trackContainer = Color(0xFF1C1A17),
-        trackBorder = colorScheme.outlineVariant,
-        inactiveContent = Color(0xFFAEA69A),
-        unread =
-          StatusSegmentColors(
-            container = Color(0xFF302C27),
-            content = Color(0xFFEEE8DC),
-            border = Color(0xFFEEE8DC).copy(alpha = 0.22f),
-          ),
-        reading =
-          StatusSegmentColors(
-            container = Color(0xFF243227),
-            content = Color(0xFFCAE2CC),
-            border = Color(0xFFCAE2CC).copy(alpha = 0.22f),
-          ),
-        paused =
-          StatusSegmentColors(
-            container = Color(0xFF382D1C),
-            content = Color(0xFFEDD2A4),
-            border = Color(0xFFEDD2A4).copy(alpha = 0.22f),
-          ),
-        finished =
-          StatusSegmentColors(
-            container = Color(0xFF3E271E),
-            content = Color(0xFFF2C0AC),
-            border = Color(0xFFF2C0AC).copy(alpha = 0.24f),
-          ),
-        abandoned =
-          StatusSegmentColors(
-            container = Color(0xFF362524),
-            content = Color(0xFFE6B9B2),
-            border = Color(0xFFE6B9B2).copy(alpha = 0.22f),
-          ),
-      )
-    SepiaColorScheme.background ->
-      StatusRailPalette(
-        trackContainer = colorScheme.surfaceVariant,
-        trackBorder = colorScheme.outlineVariant,
-        inactiveContent = Color(0xFF584A3B),
-        unread =
-          StatusSegmentColors(
-            container = Color(0xFFD3C7AE),
-            content = Color(0xFF2A2117),
-            border = Color(0xFF2A2117).copy(alpha = 0.14f),
-          ),
-        reading =
-          StatusSegmentColors(
-            container = Color(0xFFCCD4BF),
-            content = Color(0xFF273520),
-            border = Color(0xFF273520).copy(alpha = 0.14f),
-          ),
-        paused =
-          StatusSegmentColors(
-            container = Color(0xFFE0CCA2),
-            content = Color(0xFF4F360E),
-            border = Color(0xFF4F360E).copy(alpha = 0.14f),
-          ),
-        finished =
-          StatusSegmentColors(
-            container = Color(0xFFEBCFC0),
-            content = Color(0xFF6F2A16),
-            border = Color(0xFF6F2A16).copy(alpha = 0.16f),
-          ),
-        abandoned =
-          StatusSegmentColors(
-            container = Color(0xFFDAC6BC),
-            content = Color(0xFF4E2B23),
-            border = Color(0xFF4E2B23).copy(alpha = 0.14f),
-          ),
-      )
-    else ->
-      StatusRailPalette(
-        trackContainer = colorScheme.surfaceVariant,
-        trackBorder = colorScheme.outlineVariant,
-        inactiveContent = Color(0xFF59534C),
-        unread =
-          StatusSegmentColors(
-            container = Color(0xFFDDD8CE),
-            content = Color(0xFF2A2722),
-            border = Color(0xFF2A2722).copy(alpha = 0.14f),
-          ),
-        reading =
-          StatusSegmentColors(
-            container = Color(0xFFD6E0D3),
-            content = Color(0xFF24392B),
-            border = Color(0xFF24392B).copy(alpha = 0.14f),
-          ),
-        paused =
-          StatusSegmentColors(
-            container = Color(0xFFEBDCBA),
-            content = Color(0xFF563B10),
-            border = Color(0xFF563B10).copy(alpha = 0.14f),
-          ),
-        finished =
-          StatusSegmentColors(
-            container = Color(0xFFF3DDD4),
-            content = Color(0xFF7C2C1A),
-            border = Color(0xFF7C2C1A).copy(alpha = 0.16f),
-          ),
-        abandoned =
-          StatusSegmentColors(
-            container = Color(0xFFE5D7D3),
-            content = Color(0xFF562F2A),
-            border = Color(0xFF562F2A).copy(alpha = 0.14f),
-          ),
-      )
-  }
-
 @Composable
 internal fun ReadingStatusSection(
   currentStatus: ReadingStatus,
   onUpdateStatus: (ReadingStatus) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val colorScheme = MaterialTheme.colorScheme
-  val palette = remember(colorScheme) { resolveStatusRailPalette(colorScheme) }
+  val palette = rememberLibraryControlsPalette()
   val sensory = rememberSensoryDispatcher()
 
   BoxWithConstraints(
@@ -654,8 +506,7 @@ internal fun ReadingStatusSection(
       modifier =
         Modifier.height(48.dp)
           .clip(CircleShape)
-          .background(palette.trackContainer)
-          .border(width = 0.75.dp, color = palette.trackBorder, shape = CircleShape)
+          .background(palette.filterUnselectedContainer)
           .padding(horizontal = railHorizontalPadding)
           .testTag("book_detail_status_rail"),
       contentAlignment = Alignment.Center,
@@ -672,8 +523,7 @@ internal fun ReadingStatusSection(
             label = readingStatusLabel(status),
             iconRes = readingStatusSelectorIconRes(status),
             selected = selected,
-            selectedColors = palette.selectedColorsFor(status),
-            inactiveContentColor = palette.inactiveContent,
+            palette = palette,
             inactiveSlotWidth = inactiveSlotWidth,
             iconSize = iconSize,
             expandedStartPadding = expandedStartPadding,
@@ -709,8 +559,7 @@ private fun SegmentedStatusRailItem(
   label: String,
   @DrawableRes iconRes: Int,
   selected: Boolean,
-  selectedColors: StatusSegmentColors,
-  inactiveContentColor: Color,
+  palette: LibraryControlsPalette,
   inactiveSlotWidth: Dp,
   iconSize: Dp,
   expandedStartPadding: Dp,
@@ -726,23 +575,23 @@ private fun SegmentedStatusRailItem(
 
   val containerColorState =
     animateColorAsState(
-      targetValue = if (selected) selectedColors.container else Color.Transparent,
+      targetValue = if (selected) palette.filterSelectedContainer else Color.Transparent,
       animationSpec = motion.standardTween(200),
       label = "status_rail_container_${status.name}",
     )
-  val borderColorState =
-    animateColorAsState(
-      targetValue = if (selected) selectedColors.border else Color.Transparent,
-      animationSpec = motion.standardTween(200),
-      label = "status_rail_border_${status.name}",
-    )
   val contentColorState =
     animateColorAsState(
-      targetValue = if (selected) selectedColors.content else inactiveContentColor,
+      targetValue = if (selected) palette.filterSelectedText else palette.filterUnselectedText,
       animationSpec = motion.standardTween(200),
       label = "status_rail_content_${status.name}",
     )
-  val iconColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
+  val iconColorState =
+    animateColorAsState(
+      targetValue = if (selected) palette.filterSelectedIcon else palette.filterUnselectedIcon,
+      animationSpec = motion.standardTween(200),
+      label = "status_rail_icon_${status.name}",
+    )
+  val iconColorProducer = remember(iconColorState) { ColorProducer { iconColorState.value } }
   val textColorProducer = remember(contentColorState) { ColorProducer { contentColorState.value } }
 
   val centeredPad = ((inactiveSlotWidth - iconSize) / 2).coerceAtLeast(0.dp)
@@ -813,16 +662,6 @@ private fun SegmentedStatusRailItem(
             val fill = containerColorState.value
             if (fill.alpha > 0f) {
               drawRect(color = fill)
-            }
-            val strokeColor = borderColorState.value
-            if (strokeColor.alpha > 0f) {
-              val strokeWidth = 0.75.dp.toPx()
-              val corner = size.height / 2f
-              drawRoundRect(
-                color = strokeColor,
-                cornerRadius = CornerRadius(corner, corner),
-                style = Stroke(width = strokeWidth),
-              )
             }
           },
       contentAlignment = Alignment.Center,
