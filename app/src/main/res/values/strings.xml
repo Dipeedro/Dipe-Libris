@@ -507,6 +507,9 @@
     <string name="detail_review_suggestions">Review updates</string>
     <string name="detail_genre_label">Genre</string>
     <string name="detail_synopsis_section">Synopsis</string>
+    <string name="detail_about_work_section">About the work</string>
+    <string name="detail_synopsis_expand">Read more</string>
+    <string name="detail_synopsis_collapse">Read less</string>
     <string name="detail_contributors_section">Contributors</string>
     <string name="detail_series_label">Series</string>
     <string name="suggestions_sheet_title">Metadata suggestions</string>

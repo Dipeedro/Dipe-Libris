@@ -54,7 +54,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +83,7 @@ import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.designsystem.components.EditorialProgressBar
+import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.contributorRoleLabel
 import com.example.core.designsystem.components.copyMediaTypeLabel
@@ -826,21 +829,64 @@ internal fun WorkSynopsisSection(
   synopsis: String,
   modifier: Modifier = Modifier,
 ) {
+  // No card: the text sits directly on the page. The distance to the
+  // previous item is the LazyColumn's DipeSpacing.lg arrangement, the
+  // same token that separates the first fold (reading card) from the
+  // status pills.
+  var expanded by remember(synopsis) { mutableStateOf(false) }
+  val collapsible = synopsis.length > SYNOPSIS_COLLAPSE_THRESHOLD_CHARS
   Column(
     modifier = modifier.testTag("book_detail_synopsis_section"),
   ) {
-    EditorialSurfaceCard(
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-      contentPadding = PaddingValues(DipeSpacing.md),
-    ) {
+    EditorialSectionHeader(
+      title = stringResource(R.string.detail_about_work_section),
+      modifier = Modifier.padding(bottom = DipeSpacing.sm),
+    )
+    if (collapsible && !expanded) {
       Text(
         text = synopsis,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface,
+        maxLines = SYNOPSIS_COLLAPSED_MAX_LINES,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("book_detail_synopsis_text"),
       )
+    } else {
+      Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
+        synopsis.split("\n\n").forEach { paragraph ->
+          Text(
+            text = paragraph,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("book_detail_synopsis_text"),
+          )
+        }
+      }
+    }
+    if (collapsible) {
+      TextButton(
+        onClick = { expanded = !expanded },
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = DipeSpacing.xs),
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .testTag("book_detail_synopsis_toggle"),
+      ) {
+        Text(
+          text =
+            stringResource(
+              if (expanded) R.string.detail_synopsis_collapse
+              else R.string.detail_synopsis_expand
+            ),
+          style = DipeTheme.typography.uiLabel,
+          color = MaterialTheme.colorScheme.secondary,
+        )
+      }
     }
   }
 }
+
+private const val SYNOPSIS_COLLAPSE_THRESHOLD_CHARS = 420
+private const val SYNOPSIS_COLLAPSED_MAX_LINES = 6
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

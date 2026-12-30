@@ -506,6 +506,9 @@
     <string name="detail_review_suggestions">Revisar sugestões</string>
     <string name="detail_genre_label">Gênero</string>
     <string name="detail_synopsis_section">Sinopse</string>
+    <string name="detail_about_work_section">Sobre a obra</string>
+    <string name="detail_synopsis_expand">Ler mais</string>
+    <string name="detail_synopsis_collapse">Ler menos</string>
     <string name="detail_contributors_section">Colaboradores</string>
     <string name="detail_series_label">Coleção</string>
     <string name="suggestions_sheet_title">Sugestões de atualização</string>
