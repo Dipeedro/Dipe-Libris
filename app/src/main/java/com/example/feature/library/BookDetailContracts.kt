@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import com.example.core.designsystem.components.editionFormatLabel
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
-import com.example.core.model.BibliographicMath
 import com.example.core.model.BookCopy
 import com.example.core.model.Edition
 import com.example.core.model.ReadingStatus
@@ -76,12 +75,10 @@ internal data class BookDetailHeroMetadata(
   val yearDisplay: String,
   val editionDisplay: String,
   val secondaryMetaLine: String,
-  val distinctOriginalTitle: String?,
 )
 
 @Composable
 internal fun rememberBookDetailHeroMetadata(
-  work: Work,
   focusedEdition: Edition?,
   language: AppLanguage,
   unspecifiedLabel: String,
@@ -118,19 +115,10 @@ internal fun rememberBookDetailHeroMetadata(
         )
         .joinToString(" · ")
     }
-  val distinctOriginalTitle =
-    remember(work.title, work.originalTitle) {
-      work.originalTitle?.trim()?.takeIf { orig ->
-        orig.isNotEmpty() &&
-          BibliographicMath.normalizeBaseTitle(orig) !=
-            BibliographicMath.normalizeBaseTitle(work.title)
-      }
-    }
   return BookDetailHeroMetadata(
     pagesDisplay = pagesDisplay,
     yearDisplay = yearDisplay,
     editionDisplay = editionDisplay,
     secondaryMetaLine = secondaryMetaLine,
-    distinctOriginalTitle = distinctOriginalTitle,
   )
 }

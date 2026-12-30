@@ -626,18 +626,6 @@ internal fun BookDetailHeroSection(
           modifier = Modifier.padding(horizontal = horizontalPadding),
         )
       }
-      heroMetadata.distinctOriginalTitle?.let { orig ->
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-          text = stringResource(R.string.book_detail_original_title, orig),
-          style = DipeTheme.typography.uiBodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-          modifier =
-            Modifier.padding(horizontal = horizontalPadding)
-              .testTag("book_detail_original_title"),
-        )
-      }
       Spacer(modifier = Modifier.height(DipeSpacing.xs))
       Text(
         text = work.author,

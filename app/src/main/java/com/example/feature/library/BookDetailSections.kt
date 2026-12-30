@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -796,7 +795,7 @@ private fun SegmentedStatusRailItem(
         .selectable(
           selected = selected,
           interactionSource = interactionSource,
-          indication = LocalIndication.current,
+          indication = null,
           role = Role.RadioButton,
           onClick = onClick,
         )

@@ -210,7 +210,6 @@ internal fun BookDetailScreen(
 
       val heroMetadata =
         rememberBookDetailHeroMetadata(
-          work = work,
           focusedEdition = focusedEdition,
           language = language,
           unspecifiedLabel = stringResource(R.string.book_detail_unspecified),
