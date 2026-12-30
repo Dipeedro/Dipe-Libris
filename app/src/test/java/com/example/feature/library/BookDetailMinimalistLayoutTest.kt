@@ -230,12 +230,25 @@ class BookDetailMinimalistLayoutTest {
     composeTestRule.onNodeWithTag("book_detail_pause_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_finish_button").assertIsDisplayed()
 
+    // First-fold anchoring: hero spacers are flexible within their
+    // minimum/maximum rhythm (stage->title 20..68, author->metadata
+    // 24..84, hero bottom padding 12..33 plus the 16dp hero-to-unit gap),
+    // so the reading unit and status pills sit at the viewport base.
     val stageToTitle = titleBounds.top - stageBounds.bottom
-    assertTrue("Expected Stage -> Title gap ~68dp, got $stageToTitle", stageToTitle in 64.dp..74.dp)
+    assertTrue("Expected Stage -> Title gap in 20..68dp, got $stageToTitle", stageToTitle in 19.dp..69.dp)
     val authorToMeta = pagesLabelBounds.top - authorBounds.bottom
-    assertTrue("Expected Author -> Metadata gap ~84dp, got $authorToMeta", authorToMeta >= 80.dp)
+    assertTrue("Expected Author -> Metadata gap in 24..84dp, got $authorToMeta", authorToMeta in 23.dp..85.dp)
     val metaToCard = cardBounds.top - editionBounds.bottom
-    assertTrue("Expected Metadata -> Reading Card gap ~57dp, got $metaToCard", metaToCard in 53.dp..64.dp)
+    assertTrue("Expected Metadata -> Reading Card gap at least 28dp, got $metaToCard", metaToCard >= 27.dp)
+    // Reading unit anchored at the base of the 915dp viewport (no insets
+    // in this test), pills visible in the first fold.
+    val unitBounds =
+      composeTestRule.onNodeWithTag("book_detail_reading_unit").getUnclippedBoundsInRoot()
+    assertTrue(
+      "Expected reading unit bottom at 899dp, got ${unitBounds.bottom}",
+      unitBounds.bottom in 898.dp..900.dp,
+    )
+    composeTestRule.onNodeWithTag("book_detail_status_rail").assertIsDisplayed()
   }
 
   @Test

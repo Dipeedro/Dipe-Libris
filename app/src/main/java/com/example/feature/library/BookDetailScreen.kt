@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,10 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -219,7 +220,8 @@ internal fun BookDetailScreen(
           modifier = modifier.fillMaxSize(),
           contentAlignment = Alignment.TopCenter,
         ) {
-          val firstFoldMinHeight = maxHeight
+          val usableHeight = (maxHeight - bottomInsetPadding).coerceAtLeast(0.dp)
+          val anchoredFirstFold = maxWidth <= maxHeight
           LazyColumn(
             state = lazyListState,
             modifier =
@@ -228,62 +230,113 @@ internal fun BookDetailScreen(
             verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
             item(key = "detail_first_fold", contentType = "first_fold") {
-              Column(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .heightIn(min = firstFoldMinHeight)
-                    .testTag("book_detail_first_fold"),
-                verticalArrangement = Arrangement.Top,
-              ) {
-                BookDetailHeroSection(
-                  work = work,
-                  editions = editions,
-                  focusedEdition = focusedEdition,
-                  heroMetadata = heroMetadata,
-                  focusedIndex = focusedIndex,
-                  onSelectEdition = scrollToEdition,
-                  widthClass = widthClass,
-                  language = language,
-                  horizontalPadding = horizontalPadding,
-                  onNavigateBack = actions.onNavigateBack,
-                  onOpenEditActions = { modalState.showEditActionsSheet = true },
-                  onToggleFavorite = actions.onToggleFavorite,
-                  topInsetPadding = topInsetPadding,
-                  sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
-                  sharedCoverRevealed = sharedCoverRevealed,
-                  sharedCoverHeroHidden = sharedCoverHeroHidden,
-                  onStageBoundsChanged = onHeroStageBoundsChanged,
-                  onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
-                )
+              // First fold: hero + reading unit (journey card and the five
+              // status pills) anchored to the base of the usable viewport.
+              // The unit is measured once, then the hero once with the
+              // remaining budget; its flexible spacers absorb a long title
+              // and, once the budget is exhausted, the fold grows taller
+              // than the viewport and the whole page scrolls. Nothing is
+              // clipped, overlapped or scrolled internally. Landscape
+              // keeps the natural rhythm with no anchoring.
+              SubcomposeLayout(
+                modifier = Modifier.fillMaxWidth().testTag("book_detail_first_fold")
+              ) { constraints ->
+                val looseConstraints =
+                  constraints.copy(
+                    minWidth = 0,
+                    minHeight = 0,
+                    maxHeight = Constraints.Infinity,
+                  )
+                val unitPlaceable =
+                  subcompose("reading_unit") {
+                    Column(
+                      modifier =
+                        Modifier.fillMaxWidth().testTag("book_detail_reading_unit")
+                    ) {
+                      CurrentReadingJourneySection(
+                        activeJourney = activeJourney,
+                        hasPastJourneys = detail.journeys.isNotEmpty(),
+                        workStatus = work.status,
+                        focusedEditionId = focusedEdition?.id,
+                        language = language,
+                        onOpenProgress = { modalState.showQuickProgressSheet = true },
+                        onStartReading = {
+                          when (val resolution = resolveStartJourneyAction(editions)) {
+                            StartJourneyResolution.NoEdition -> Unit
+                            is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null)
+                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = false
+                          }
+                        },
+                        onStartReread = {
+                          when (val resolution = resolveStartJourneyAction(editions)) {
+                            StartJourneyResolution.NoEdition -> Unit
+                            is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null)
+                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = true
+                          }
+                        },
+                        onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
+                        onResume = { activeJourney?.let { actions.onResumeJourney(it.session.id) } },
+                        onFinish = { activeJourney?.let { actions.onCompleteJourney(it.session.id) } },
+                        onJumpToReadingEdition = scrollToEdition,
+                        modifier = Modifier.padding(horizontal = horizontalPadding),
+                      )
+                      Spacer(modifier = Modifier.height(DipeSpacing.compact))
+                      ReadingStatusSection(
+                        currentStatus = work.status,
+                        onUpdateStatus = actions.onUpdateStatus,
+                        modifier = Modifier.padding(horizontal = horizontalPadding),
+                      )
+                    }
+                  }.first().measure(looseConstraints)
 
-                Spacer(modifier = Modifier.height(DipeSpacing.lg))
-                CurrentReadingJourneySection(
-                  activeJourney = activeJourney,
-                  hasPastJourneys = detail.journeys.isNotEmpty(),
-                  workStatus = work.status,
-                  focusedEditionId = focusedEdition?.id,
-                  language = language,
-                  onOpenProgress = { modalState.showQuickProgressSheet = true },
-                  onStartReading = {
-                    when (val resolution = resolveStartJourneyAction(editions)) {
-                      StartJourneyResolution.NoEdition -> Unit
-                      is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null)
-                      StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = false
-                    }
-                  },
-                  onStartReread = {
-                    when (val resolution = resolveStartJourneyAction(editions)) {
-                      StartJourneyResolution.NoEdition -> Unit
-                      is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null)
-                      StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = true
-                    }
-                  },
-                  onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
-                  onResume = { activeJourney?.let { actions.onResumeJourney(it.session.id) } },
-                  onFinish = { activeJourney?.let { actions.onCompleteJourney(it.session.id) } },
-                  onJumpToReadingEdition = scrollToEdition,
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
-                )
+                val gapPx = DipeSpacing.md.roundToPx()
+                val bottomPaddingPx = DipeSpacing.md.roundToPx()
+                val targetPx = usableHeight.roundToPx()
+                val heroTargetHeight =
+                  if (anchoredFirstFold) {
+                    (targetPx - unitPlaceable.height - gapPx - bottomPaddingPx).toDp()
+                  } else {
+                    null
+                  }
+                val heroPlaceable =
+                  subcompose("hero") {
+                    BookDetailHeroSection(
+                      work = work,
+                      editions = editions,
+                      focusedEdition = focusedEdition,
+                      heroMetadata = heroMetadata,
+                      focusedIndex = focusedIndex,
+                      onSelectEdition = scrollToEdition,
+                      widthClass = widthClass,
+                      language = language,
+                      horizontalPadding = horizontalPadding,
+                      onNavigateBack = actions.onNavigateBack,
+                      onOpenEditActions = { modalState.showEditActionsSheet = true },
+                      onToggleFavorite = actions.onToggleFavorite,
+                      topInsetPadding = topInsetPadding,
+                      sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
+                      sharedCoverRevealed = sharedCoverRevealed,
+                      sharedCoverHeroHidden = sharedCoverHeroHidden,
+                      onStageBoundsChanged = onHeroStageBoundsChanged,
+                      onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
+                      targetHeight = heroTargetHeight,
+                    )
+                  }.first().measure(looseConstraints)
+
+                val contentHeightPx =
+                  heroPlaceable.height + gapPx + unitPlaceable.height + bottomPaddingPx
+                val itemHeightPx =
+                  if (anchoredFirstFold) maxOf(targetPx, contentHeightPx) else contentHeightPx
+                val itemWidthPx =
+                  maxOf(heroPlaceable.width, unitPlaceable.width)
+                    .coerceIn(constraints.minWidth, constraints.maxWidth)
+                layout(itemWidthPx, itemHeightPx) {
+                  heroPlaceable.placeRelative(0, 0)
+                  unitPlaceable.placeRelative(
+                    0,
+                    itemHeightPx - bottomPaddingPx - unitPlaceable.height,
+                  )
+                }
               }
             }
 
@@ -295,14 +348,6 @@ internal fun BookDetailScreen(
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }
-            }
-
-            item(key = "detail_status", contentType = "status_selector") {
-              ReadingStatusSection(
-                currentStatus = work.status,
-                onUpdateStatus = actions.onUpdateStatus,
-                modifier = Modifier.padding(horizontal = horizontalPadding),
-              )
             }
 
             if (!work.activeSynopsis.isNullOrBlank()) {

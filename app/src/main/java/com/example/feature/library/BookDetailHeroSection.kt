@@ -55,13 +55,16 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -222,6 +225,53 @@ internal suspend fun awaitAndBeginBookDetailAutoReturn(
   return false
 }
 
+/**
+ * Flexible hero spacers for the first-fold budget. The natural rhythm is
+ * stage→title 68, author→metadata 84, bottom padding 33. A taller title
+ * (or a shorter viewport) consumes, in order: trailing space, bottom
+ * padding (33→12), author→metadata (84→24), then stage→title (68→20).
+ * Past that the spacers stay at their minimums and the hero grows, so the
+ * book, title and metadata are never shrunk, overlapped or clipped.
+ * [availableFlex] is the height left for spacers+trailing once every fixed
+ * child is measured; null means no budget (natural rhythm).
+ */
+internal data class BookDetailHeroSpacers(
+  val stageToTitle: Dp,
+  val authorToMetadata: Dp,
+  val bottomPadding: Dp,
+  val trailing: Dp,
+)
+
+internal fun bookDetailHeroSpacers(availableFlex: Dp?): BookDetailHeroSpacers {
+  val maxStageToTitle = 68.dp
+  val maxAuthorToMetadata = 84.dp
+  val maxBottomPadding = 33.dp
+  val maxTotal = maxStageToTitle + maxAuthorToMetadata + maxBottomPadding
+  if (availableFlex == null) {
+    return BookDetailHeroSpacers(maxStageToTitle, maxAuthorToMetadata, maxBottomPadding, 0.dp)
+  }
+  if (availableFlex >= maxTotal) {
+    return BookDetailHeroSpacers(
+      maxStageToTitle,
+      maxAuthorToMetadata,
+      maxBottomPadding,
+      availableFlex - maxTotal,
+    )
+  }
+  var deficit = maxTotal - availableFlex
+  fun shrink(max: Dp, min: Dp): Dp {
+    val cut = minOf(deficit, max - min)
+    deficit -= cut
+    return max - cut
+  }
+  // Consumption order: bottom padding first, then author→metadata, and
+  // only finally the stage→title breath.
+  val bottomPadding = shrink(maxBottomPadding, 12.dp)
+  val authorToMetadata = shrink(maxAuthorToMetadata, 24.dp)
+  val stageToTitle = shrink(maxStageToTitle, 20.dp)
+  return BookDetailHeroSpacers(stageToTitle, authorToMetadata, bottomPadding, 0.dp)
+}
+
 @Composable
 internal fun BookDetailHeroSection(
   work: Work,
@@ -238,6 +288,14 @@ internal fun BookDetailHeroSection(
   onToggleFavorite: (Boolean) -> Unit,
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
+  // First-fold anchoring: when set, the hero aims for exactly this height
+  // by shrinking its flexible spacers (never the stage, title or metadata).
+  // Extra room beyond the maximum spacers becomes trailing space below the
+  // metadata, inside the gradient. When even the minimum spacers overflow
+  // the target, the hero grows past it instead of clipping anything.
+  // Null keeps the natural rhythm (maximum spacers, no trailing space),
+  // which is what landscape uses.
+  targetHeight: Dp? = null,
   // Marco 2 shared-element: when the grid transition owns the entrance, the
   // E settle-in must not run concurrently; the hero stage stays hidden until
   // handoff reveals it instantly. Other origins keep the E entrance.
@@ -274,32 +332,228 @@ internal fun BookDetailHeroSection(
         isDarkTheme = isDarkTheme,
       )
     }
-  Column(
+  // Flat circular top controls derived from the active Libris theme
+  // (Paper, Sepia, Tinta). HeroCircleButton carries 2.dp transparent touch
+  // padding around its 44.dp visual circle, so horizontal/top offsets
+  // cancel it out while spacedBy(4.dp) gives an 8.dp visual gap between
+  // Favoritar and Editar.
+  val heroButtonColors = bookDetailHeroCircleButtonColors(MaterialTheme.colorScheme)
+
+  // Stage D: one persistent cinematic book for the focused edition.
+  // Horizontal drags rotate it through the decoupled Lab camera;
+  // vertical drags are left unconsumed for the detail scroll. Edition
+  // changes are explicit controls below, never a swipe on the book.
+  val stageCoverWidth = if (widthClass == WindowWidthClass.COMPACT) 200.dp else 220.dp
+  val stageHeight = if (widthClass == WindowWidthClass.COMPACT) 360.dp else 400.dp
+  // Keying the camera by work+edition makes the initial pose
+  // deterministic on every edition change, in the first composition.
+  val stageCamera =
+    remember(work.id, focusedEdition?.id) { BookStage3dCameraState() }
+  val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
+  LaunchedEffect(stageCamera) {
+    for (ignored in stageCamera.frameWakeups) {
+      // Marco 6D: while momentum remains, keep waking per frame and
+      // integrate it by real elapsed time; when neither deltas nor
+      // inertia are active the loop suspends again, as before.
+      var lastFrameNanos: Long? = null
+      while (
+        stageCamera.hasPendingCameraUpdates ||
+          stageCamera.isInertiaActive ||
+          stageCamera.isAutoReturnActive
+      ) {
+        withFrameNanos { frameNanos ->
+          stageCamera.flushPendingCameraUpdates()
+          val previous = lastFrameNanos
+          if (previous != null) {
+            val dtSeconds = (frameNanos - previous) / 1_000_000_000f
+            if (stageCamera.isInertiaActive) {
+              stageCamera.advanceInertia(dtSeconds)
+            } else if (stageCamera.isAutoReturnActive) {
+              // A background gap pauses the return inside
+              // advanceAutoReturn instead of jumping the pose.
+              stageCamera.advanceAutoReturn(dtSeconds)
+            }
+          }
+          lastFrameNanos = frameNanos
+        }
+      }
+    }
+  }
+  val stageParams =
+    remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
+  // Marco 3: register the live camera pose so a return starts from the
+  // exact presented orientation. Capture flushes pending camera deltas
+  // first, so a back press mid-drag does not lose the last movement.
+  // Keyed only by the camera: the shell callback is stable, and a
+  // dispose (hero scrolled out of the LazyColumn) invalidates the
+  // return snapshot in the controller.
+  val latestOnStagePoseProviderChanged by
+    rememberUpdatedState(onStagePoseProviderChanged)
+  val capturePoseProvider =
+    remember(stageCamera) {
+      {
+        stageCamera.flushPendingCameraUpdates()
+        // Marco 6D: back during momentum freezes the exact presented
+        // pose; the hero must not keep turning behind the return
+        // overlay and reappear elsewhere on a fallback.
+        stageCamera.stopInertia()
+        stageCamera.pose
+      }
+    }
+  DisposableEffect(stageCamera) {
+    latestOnStagePoseProviderChanged?.invoke(capturePoseProvider)
+    onDispose {
+      stageCamera.stopInertia()
+      latestOnStagePoseProviderChanged?.invoke(null)
+    }
+  }
+  // Latest stage bounds in a plain holder, not snapshot state: writing
+  // state on every detail-scroll frame would recompose the hero.
+  val stageBoundsHolder = remember { object { var bounds: Rect? = null } }
+
+  // Stage E: cinematic edition transition on the single Stage. The book
+  // recedes briefly in the direction of travel, the edition swaps while
+  // the layer is invisible (so materials never mix), and the new book
+  // settles in only when the C1 gate reports final materials ready.
+  // No fixed delay simulates readiness; reduce-motion snaps via
+  // DipeTheme.motion specs. Rapid requests coalesce: only the latest
+  // target is ever selected.
+  val motion = DipeTheme.motion
+  // Automatic return rest wait: 5 s of foreground time only, after
+  // inertia has fully ended (the camera schedules the wait). Each
+  // resumed segment consumes its elapsed time into the camera, so
+  // backgrounding neither fires the return unseen nor restarts or
+  // jumps it on foreground. Generation checks make a wait callback
+  // from a cancelled interaction inert. Reduce-motion cancels any
+  // armed wait/return and never starts autonomous motion.
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var isResumed by
+    remember(lifecycleOwner) {
+      mutableStateOf(
+        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+      )
+    }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, _ ->
+      isResumed =
+        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    isResumed =
+      lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+  LaunchedEffect(
+    stageCamera,
+    stageCamera.autoReturnPhase,
+    stageCamera.autoReturnGeneration,
+    isResumed,
+    motion.reduceMotion,
+  ) {
+    if (motion.reduceMotion) {
+      stageCamera.cancelAutoReturn()
+      return@LaunchedEffect
+    }
+    if (
+      stageCamera.autoReturnPhase != BookStage3dAutoReturnPhase.WAITING ||
+        !isResumed
+    ) {
+      return@LaunchedEffect
+    }
+    awaitAndBeginBookDetailAutoReturn(
+      camera = stageCamera,
+      generation = stageCamera.autoReturnGeneration,
+    )
+  }
+  val stageAlpha = remember { Animatable(0f) }
+  val stageOffsetXDp = remember { Animatable(0f) }
+  val stageOffsetYDp = remember { Animatable(10f) }
+  val stageScale = remember { Animatable(0.99f) }
+  val editionKey = stageParams.backArtworkKey
+  var readyEditionKey by remember { mutableStateOf<String?>(null) }
+  var presentedEditionKey by remember { mutableStateOf<String?>(null) }
+
+  // Edition changed outside the controls (or first swap after the
+  // fade-out): keep the layer hidden until readiness so the reveal
+  // never pops in at full opacity.
+  LaunchedEffect(editionKey) {
+    if (presentedEditionKey != null && presentedEditionKey != editionKey) {
+      stageAlpha.snapTo(0f)
+      stageOffsetXDp.snapTo(0f)
+      stageOffsetYDp.snapTo(6f)
+      stageScale.snapTo(0.99f)
+    }
+    presentedEditionKey = editionKey
+  }
+  // Marco 2 handoff: reveal instantly, no second entrance animation.
+  LaunchedEffect(sharedCoverRevealed) {
+    if (sharedCoverRevealed) {
+      stageAlpha.snapTo(1f)
+      stageOffsetXDp.snapTo(0f)
+      stageOffsetYDp.snapTo(0f)
+      stageScale.snapTo(1f)
+    }
+  }
+  // Reveal, synced to C1 readiness for the currently focused edition.
+  LaunchedEffect(readyEditionKey, editionKey, sharedCoverSuppressEntrance, sharedCoverRevealed) {
+    if (
+      readyEditionKey == editionKey &&
+        stageAlpha.value < 1f &&
+        !(sharedCoverSuppressEntrance && !sharedCoverRevealed)
+    ) {
+      launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
+      launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
+      launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
+      stageScale.animateTo(1f, motion.standardTween(320))
+    }
+  }
+  // Marco 3: report the real hero presentation for the return snapshot.
+  // Settled means C1 final materials for this edition and the E layer
+  // fully at rest; the return overlay may only take over from there,
+  // otherwise the takeover would jump from a still-settling hero.
+  val heroSettled =
+    readyEditionKey == editionKey &&
+      stageAlpha.value == 1f &&
+      stageOffsetXDp.value == 0f &&
+      stageOffsetYDp.value == 0f &&
+      stageScale.value == 1f
+  val latestStageParams by rememberUpdatedState(stageParams)
+  val latestFocusedEditionId by rememberUpdatedState(focusedEdition?.id)
+  val latestHeroSettled by rememberUpdatedState(heroSettled)
+  val latestOnStageBoundsChanged by rememberUpdatedState(onStageBoundsChanged)
+  fun reportStageBounds(bounds: Rect) {
+    latestOnStageBoundsChanged?.invoke(
+      bounds,
+      stageCoverWidth,
+      stageHeight,
+      latestFocusedEditionId,
+      latestStageParams,
+      latestHeroSettled,
+    )
+  }
+  // Re-report when identity/readiness changes even if bounds did not
+  // move; scroll movement reports directly from onGloballyPositioned.
+  LaunchedEffect(stageParams, focusedEdition?.id, heroSettled) {
+    stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
+  }
+
+  // Custom layout: every child is measured once with unbounded height, so
+  // a long title/author/metadata block is never clipped. The flexible
+  // spacers absorb the difference against [targetHeight] (see
+  // bookDetailHeroSpacers); when even the minimum spacers do not fit, the
+  // hero simply grows taller than the target and the caller scrolls.
+  Layout(
     modifier =
       modifier
         .fillMaxWidth()
         .background(Brush.verticalGradient(colorStops = gradientStops.toTypedArray()))
         .testTag("book_detail_hero_gradient"),
-  ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .padding(
-            top = (topInsetPadding + DipeSpacing.compact - 2.dp).coerceAtLeast(0.dp),
-            bottom = 33.dp,
-          ),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      // Flat circular top controls derived from the active Libris theme
-      // (Paper, Sepia, Tinta). HeroCircleButton carries 2.dp transparent touch
-      // padding around its 44.dp visual circle, so horizontal/top offsets
-      // cancel it out while spacedBy(4.dp) gives an 8.dp visual gap between
-      // Favoritar and Editar.
-      val heroButtonColors = bookDetailHeroCircleButtonColors(MaterialTheme.colorScheme)
+    content = {
       Row(
         modifier =
           Modifier.fillMaxWidth()
-            .padding(horizontal = (horizontalPadding - 2.dp).coerceAtLeast(0.dp)),
+            .padding(horizontal = (horizontalPadding - 2.dp).coerceAtLeast(0.dp))
+            .layoutId("hero_top_bar"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -307,7 +561,7 @@ internal fun BookDetailHeroSection(
           onClick = onNavigateBack,
           testTag = "book_detail_back_button",
           containerColor = heroButtonColors.background,
-        ) {
+      ) {
           Icon(
             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = stringResource(R.string.cd_back),
@@ -347,206 +601,6 @@ internal fun BookDetailHeroSection(
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.sm))
-
-      // Stage D: one persistent cinematic book for the focused edition.
-      // Horizontal drags rotate it through the decoupled Lab camera;
-      // vertical drags are left unconsumed for the detail scroll. Edition
-      // changes are explicit controls below, never a swipe on the book.
-      val stageCoverWidth = if (widthClass == WindowWidthClass.COMPACT) 200.dp else 220.dp
-      val stageHeight = if (widthClass == WindowWidthClass.COMPACT) 360.dp else 400.dp
-      // Keying the camera by work+edition makes the initial pose
-      // deterministic on every edition change, in the first composition.
-      val stageCamera =
-        remember(work.id, focusedEdition?.id) { BookStage3dCameraState() }
-      val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
-      LaunchedEffect(stageCamera) {
-        for (ignored in stageCamera.frameWakeups) {
-          // Marco 6D: while momentum remains, keep waking per frame and
-          // integrate it by real elapsed time; when neither deltas nor
-          // inertia are active the loop suspends again, as before.
-          var lastFrameNanos: Long? = null
-          while (
-            stageCamera.hasPendingCameraUpdates ||
-              stageCamera.isInertiaActive ||
-              stageCamera.isAutoReturnActive
-          ) {
-            withFrameNanos { frameNanos ->
-              stageCamera.flushPendingCameraUpdates()
-              val previous = lastFrameNanos
-              if (previous != null) {
-                val dtSeconds = (frameNanos - previous) / 1_000_000_000f
-                if (stageCamera.isInertiaActive) {
-                  stageCamera.advanceInertia(dtSeconds)
-                } else if (stageCamera.isAutoReturnActive) {
-                  // A background gap pauses the return inside
-                  // advanceAutoReturn instead of jumping the pose.
-                  stageCamera.advanceAutoReturn(dtSeconds)
-                }
-              }
-              lastFrameNanos = frameNanos
-            }
-          }
-        }
-      }
-      val stageParams =
-        remember(work, focusedEdition) { bookDetailStageParams(work, focusedEdition) }
-      // Marco 3: register the live camera pose so a return starts from the
-      // exact presented orientation. Capture flushes pending camera deltas
-      // first, so a back press mid-drag does not lose the last movement.
-      // Keyed only by the camera: the shell callback is stable, and a
-      // dispose (hero scrolled out of the LazyColumn) invalidates the
-      // return snapshot in the controller.
-      val latestOnStagePoseProviderChanged by
-        rememberUpdatedState(onStagePoseProviderChanged)
-      val capturePoseProvider =
-        remember(stageCamera) {
-          {
-            stageCamera.flushPendingCameraUpdates()
-            // Marco 6D: back during momentum freezes the exact presented
-            // pose; the hero must not keep turning behind the return
-            // overlay and reappear elsewhere on a fallback.
-            stageCamera.stopInertia()
-            stageCamera.pose
-          }
-        }
-      DisposableEffect(stageCamera) {
-        latestOnStagePoseProviderChanged?.invoke(capturePoseProvider)
-        onDispose {
-          stageCamera.stopInertia()
-          latestOnStagePoseProviderChanged?.invoke(null)
-        }
-      }
-      // Latest stage bounds in a plain holder, not snapshot state: writing
-      // state on every detail-scroll frame would recompose the hero.
-      val stageBoundsHolder = remember { object { var bounds: Rect? = null } }
-
-      // Stage E: cinematic edition transition on the single Stage. The book
-      // recedes briefly in the direction of travel, the edition swaps while
-      // the layer is invisible (so materials never mix), and the new book
-      // settles in only when the C1 gate reports final materials ready.
-      // No fixed delay simulates readiness; reduce-motion snaps via
-      // DipeTheme.motion specs. Rapid requests coalesce: only the latest
-      // target is ever selected.
-      val motion = DipeTheme.motion
-      // Automatic return rest wait: 5 s of foreground time only, after
-      // inertia has fully ended (the camera schedules the wait). Each
-      // resumed segment consumes its elapsed time into the camera, so
-      // backgrounding neither fires the return unseen nor restarts or
-      // jumps it on foreground. Generation checks make a wait callback
-      // from a cancelled interaction inert. Reduce-motion cancels any
-      // armed wait/return and never starts autonomous motion.
-      val lifecycleOwner = LocalLifecycleOwner.current
-      var isResumed by
-        remember(lifecycleOwner) {
-          mutableStateOf(
-            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-          )
-        }
-      DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, _ ->
-          isResumed =
-            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        isResumed =
-          lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-      }
-      LaunchedEffect(
-        stageCamera,
-        stageCamera.autoReturnPhase,
-        stageCamera.autoReturnGeneration,
-        isResumed,
-        motion.reduceMotion,
-      ) {
-        if (motion.reduceMotion) {
-          stageCamera.cancelAutoReturn()
-          return@LaunchedEffect
-        }
-        if (
-          stageCamera.autoReturnPhase != BookStage3dAutoReturnPhase.WAITING ||
-            !isResumed
-        ) {
-          return@LaunchedEffect
-        }
-        awaitAndBeginBookDetailAutoReturn(
-          camera = stageCamera,
-          generation = stageCamera.autoReturnGeneration,
-        )
-      }
-      val stageAlpha = remember { Animatable(0f) }
-      val stageOffsetXDp = remember { Animatable(0f) }
-      val stageOffsetYDp = remember { Animatable(10f) }
-      val stageScale = remember { Animatable(0.99f) }
-      val editionKey = stageParams.backArtworkKey
-      var readyEditionKey by remember { mutableStateOf<String?>(null) }
-      var presentedEditionKey by remember { mutableStateOf<String?>(null) }
-
-      // Edition changed outside the controls (or first swap after the
-      // fade-out): keep the layer hidden until readiness so the reveal
-      // never pops in at full opacity.
-      LaunchedEffect(editionKey) {
-        if (presentedEditionKey != null && presentedEditionKey != editionKey) {
-          stageAlpha.snapTo(0f)
-          stageOffsetXDp.snapTo(0f)
-          stageOffsetYDp.snapTo(6f)
-          stageScale.snapTo(0.99f)
-        }
-        presentedEditionKey = editionKey
-      }
-      // Marco 2 handoff: reveal instantly, no second entrance animation.
-      LaunchedEffect(sharedCoverRevealed) {
-        if (sharedCoverRevealed) {
-          stageAlpha.snapTo(1f)
-          stageOffsetXDp.snapTo(0f)
-          stageOffsetYDp.snapTo(0f)
-          stageScale.snapTo(1f)
-        }
-      }
-      // Reveal, synced to C1 readiness for the currently focused edition.
-      LaunchedEffect(readyEditionKey, editionKey, sharedCoverSuppressEntrance, sharedCoverRevealed) {
-        if (
-          readyEditionKey == editionKey &&
-            stageAlpha.value < 1f &&
-            !(sharedCoverSuppressEntrance && !sharedCoverRevealed)
-        ) {
-          launch { stageAlpha.animateTo(1f, motion.standardTween(320)) }
-          launch { stageOffsetXDp.animateTo(0f, motion.standardTween(320)) }
-          launch { stageOffsetYDp.animateTo(0f, motion.standardTween(320)) }
-          stageScale.animateTo(1f, motion.standardTween(320))
-        }
-      }
-      // Marco 3: report the real hero presentation for the return snapshot.
-      // Settled means C1 final materials for this edition and the E layer
-      // fully at rest; the return overlay may only take over from there,
-      // otherwise the takeover would jump from a still-settling hero.
-      val heroSettled =
-        readyEditionKey == editionKey &&
-          stageAlpha.value == 1f &&
-          stageOffsetXDp.value == 0f &&
-          stageOffsetYDp.value == 0f &&
-          stageScale.value == 1f
-      val latestStageParams by rememberUpdatedState(stageParams)
-      val latestFocusedEditionId by rememberUpdatedState(focusedEdition?.id)
-      val latestHeroSettled by rememberUpdatedState(heroSettled)
-      val latestOnStageBoundsChanged by rememberUpdatedState(onStageBoundsChanged)
-      fun reportStageBounds(bounds: Rect) {
-        latestOnStageBoundsChanged?.invoke(
-          bounds,
-          stageCoverWidth,
-          stageHeight,
-          latestFocusedEditionId,
-          latestStageParams,
-          latestHeroSettled,
-        )
-      }
-      // Re-report when identity/readiness changes even if bounds did not
-      // move; scroll movement reports directly from onGloballyPositioned.
-      LaunchedEffect(stageParams, focusedEdition?.id, heroSettled) {
-        stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
-      }
-
       Box(
         modifier =
           Modifier.fillMaxWidth()
@@ -557,7 +611,8 @@ internal fun BookDetailHeroSection(
               reportStageBounds(bounds)
             }
             .bookDetailStageRotationGesture(stageCamera, motion.reduceMotion)
-            .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}"),
+            .testTag("book_detail_edition_cover_${focusedEdition?.id ?: 0L}")
+            .layoutId("hero_stage"),
         contentAlignment = Alignment.Center,
       ) {
         Box(
@@ -580,7 +635,7 @@ internal fun BookDetailHeroSection(
                 scaleX = if (sharedCoverRevealed) 1f else stageScale.value
                 scaleY = if (sharedCoverRevealed) 1f else stageScale.value
               }
-        ) {
+      ) {
           CinematicBook3dStage(
             title = stageParams.title,
             author = stageParams.author,
@@ -602,39 +657,41 @@ internal fun BookDetailHeroSection(
         }
       }
 
-      Spacer(modifier = Modifier.height(68.dp))
-
-      Text(
-        text = work.title,
-        style = LocalDipeTypography.current.editorialMasthead,
-        color = MaterialTheme.colorScheme.onBackground,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-      )
-      work.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
-        Spacer(modifier = Modifier.height(2.dp))
+      Column(
+        modifier = Modifier.layoutId("hero_title_block"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
         Text(
-          text = sub,
-          style =
-            DipeTheme.typography.bookListTitle.copy(
-              fontStyle = FontStyle.Italic,
-              fontSize = 16.sp,
-              lineHeight = 22.sp,
-            ),
+          text = work.title,
+          style = LocalDipeTypography.current.editorialMasthead,
+          color = MaterialTheme.colorScheme.onBackground,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(horizontal = horizontalPadding),
+        )
+        work.subtitle?.takeIf { it.isNotBlank() }?.let { sub ->
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = sub,
+            style =
+              DipeTheme.typography.bookListTitle.copy(
+                fontStyle = FontStyle.Italic,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+              ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+          )
+        }
+        Spacer(modifier = Modifier.height(DipeSpacing.xs))
+        Text(
+          text = work.author,
+          style = DipeTheme.typography.bookAuthor.copy(fontSize = 15.sp, lineHeight = 20.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = horizontalPadding),
         )
       }
-      Spacer(modifier = Modifier.height(DipeSpacing.xs))
-      Text(
-        text = work.author,
-        style = DipeTheme.typography.bookAuthor.copy(fontSize = 15.sp, lineHeight = 20.sp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-      )
-      Spacer(modifier = Modifier.height(84.dp))
 
       EditorialMetadataStrip(
         items =
@@ -644,9 +701,65 @@ internal fun BookDetailHeroSection(
             stringResource(R.string.book_detail_edition_label) to heroMetadata.editionDisplay,
           ),
         showDividers = false,
-        modifier = Modifier.padding(horizontal = horizontalPadding).widthIn(max = 540.dp),
+        modifier =
+          Modifier.padding(horizontal = horizontalPadding)
+            .widthIn(max = 540.dp)
+            .layoutId("hero_metadata"),
       )
+    },
+  ) { measurables, constraints ->
+    val looseConstraints =
+      constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+    val placeables =
+      measurables.associate { measurable ->
+        (measurable.layoutId as String) to measurable.measure(looseConstraints)
+      }
+    val topBar = placeables.getValue("hero_top_bar")
+    val stage = placeables.getValue("hero_stage")
+    val titleBlock = placeables.getValue("hero_title_block")
+    val metadataStrip = placeables.getValue("hero_metadata")
 
+    val topPaddingPx =
+      (topInsetPadding + DipeSpacing.compact - 2.dp).coerceAtLeast(0.dp).roundToPx()
+    val topBarToStagePx = DipeSpacing.sm.roundToPx()
+    val fixedHeightPx =
+      topPaddingPx +
+        topBar.height +
+        topBarToStagePx +
+        stage.height +
+        titleBlock.height +
+        metadataStrip.height
+    val spacers =
+      bookDetailHeroSpacers(
+        availableFlex = targetHeight?.let { (it.roundToPx() - fixedHeightPx).toDp() }
+      )
+    val stageToTitlePx = spacers.stageToTitle.roundToPx()
+    val authorToMetadataPx = spacers.authorToMetadata.roundToPx()
+    val bottomPaddingPx = spacers.bottomPadding.roundToPx()
+    val naturalHeightPx =
+      fixedHeightPx + stageToTitlePx + authorToMetadataPx + bottomPaddingPx
+    // When the target is reachable the hero is exactly that tall and any
+    // rounding remainder lands in the trailing space below the metadata;
+    // when it is not, the minimum spacers win and the hero grows.
+    val heightPx =
+      maxOf(naturalHeightPx, targetHeight?.roundToPx() ?: 0)
+        .coerceIn(constraints.minHeight, constraints.maxHeight)
+    val widthPx =
+      if (constraints.hasBoundedWidth) {
+        constraints.maxWidth
+      } else {
+        placeables.values.maxOf { it.width }
+      }.coerceIn(constraints.minWidth, constraints.maxWidth)
+
+    layout(widthPx, heightPx) {
+      var y = topPaddingPx
+      topBar.placeRelative((widthPx - topBar.width) / 2, y)
+      y += topBar.height + topBarToStagePx
+      stage.placeRelative((widthPx - stage.width) / 2, y)
+      y += stage.height + stageToTitlePx
+      titleBlock.placeRelative((widthPx - titleBlock.width) / 2, y)
+      y += titleBlock.height + authorToMetadataPx
+      metadataStrip.placeRelative((widthPx - metadataStrip.width) / 2, y)
     }
   }
 }

@@ -11,14 +11,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.designsystem.DipeLibrisTheme
@@ -44,6 +52,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/**
+ * First-fold contract: the reading unit (journey card + five status pills)
+ * is anchored to the base of the usable viewport (height minus the nav-bar
+ * bottom inset, discounted exactly once), 16dp above that base. A longer
+ * title consumes the hero's flexible spacers; once the budget is exhausted
+ * the fold grows and the page scrolls — nothing is clipped or overlapped.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h915dp-port-xxhdpi")
 class BookDetailFirstFoldAndStabilityTest {
@@ -59,12 +74,15 @@ class BookDetailFirstFoldAndStabilityTest {
     status: ReadingStatus,
     withActiveJourney: Boolean,
     hasPastJourneys: Boolean = false,
+    title: String = "Monet",
+    synopsis: String? = null,
   ): BookDetailUiState.Loaded {
     val work =
       Work(
         id = 1L,
-        title = "Monet",
+        title = title,
         author = "Nathalia Brodskaïa",
+        activeSynopsis = synopsis,
         status = status,
         createdAtEpochMillis = 1_000L,
         updatedAtEpochMillis = 1_000L,
@@ -137,37 +155,34 @@ class BookDetailFirstFoldAndStabilityTest {
     )
   }
 
-  @Test
-  fun firstFoldHidesStatusSelectorOnStandardPhoneAndKeepsItScrollable() {
-    assertFirstFoldExcludesStatusSelector(viewportHeightDp = 915)
-  }
-
-  @Test
-  @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h1000dp-port-xxhdpi")
-  fun firstFoldHidesStatusSelectorOnTallPhoneAndKeepsItScrollable() {
-    assertFirstFoldExcludesStatusSelector(viewportHeightDp = 1000)
-  }
-
-  private fun assertFirstFoldExcludesStatusSelector(viewportHeightDp: Int) {
+  private fun setBookDetailContent(
+    widthDp: Int = 412,
+    heightDp: Int = 915,
+    widthClass: WindowWidthClass = WindowWidthClass.COMPACT,
+    topInset: () -> Dp = { 32.dp },
+    bottomInset: () -> Dp = { 48.dp },
+    fontScale: Float = 1f,
+    uiState: () -> BookDetailUiState.Loaded,
+    onUpdateStatus: (ReadingStatus) -> Unit = {},
+  ) {
     val ctx = ptContext()
-    var updatedStatus: ReadingStatus? = null
-    val viewportHeight = viewportHeightDp.dp
-
     composeTestRule.setContent {
+      val baseDensity = LocalDensity.current
       CompositionLocalProvider(
         LocalContext provides ctx,
         LocalConfiguration provides ctx.resources.configuration,
         LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+        LocalDensity provides Density(baseDensity.density, fontScale),
       ) {
         DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
-          Box(modifier = Modifier.width(412.dp).height(viewportHeight)) {
+          Box(modifier = Modifier.width(widthDp.dp).height(heightDp.dp)) {
             BookDetailScreen(
-              uiState = loadedState(status = ReadingStatus.READING, withActiveJourney = true),
-              widthClass = WindowWidthClass.COMPACT,
-              topInsetPadding = 32.dp,
-              bottomInsetPadding = 48.dp,
+              uiState = uiState(),
+              widthClass = widthClass,
+              topInsetPadding = topInset(),
+              bottomInsetPadding = bottomInset(),
               onToggleFavorite = {},
-              onUpdateStatus = { updatedStatus = it },
+              onUpdateStatus = onUpdateStatus,
               onOpenDiary = {},
               onConfirmDelete = {},
               onNavigateBack = {},
@@ -177,39 +192,429 @@ class BookDetailFirstFoldAndStabilityTest {
       }
     }
     composeTestRule.waitForIdle()
+  }
 
-    // First fold elements must be visible.
-    composeTestRule.onNodeWithTag("book_detail_stage").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("book_detail_active_journey_card").assertIsDisplayed()
+  private fun bounds(tag: String): DpRect =
+    composeTestRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
-    val firstFoldBounds =
-      composeTestRule.onNodeWithTag("book_detail_first_fold").getUnclippedBoundsInRoot()
+  private fun textBounds(text: String): DpRect =
+    composeTestRule.onNodeWithText(text).getUnclippedBoundsInRoot()
+
+  private fun assertDpClose(label: String, expected: Float, actual: Dp, tolerance: Float = 1f) {
     assertTrue(
-      "Expected first fold height >= $viewportHeight, got ${firstFoldBounds.bottom - firstFoldBounds.top}",
-      firstFoldBounds.bottom - firstFoldBounds.top >= viewportHeight - 0.5.dp,
+      "Expected $label ~$expected dp, got ${actual.value} dp",
+      abs(actual.value - expected) <= tolerance,
     )
+  }
 
-    // None of the status selector controls should be composed/visible inside the initial viewport.
+  private fun assertSingleReadingUnitWithFivePills() {
+    assertEquals(
+      1,
+      composeTestRule.onAllNodesWithTag("book_detail_reading_unit").fetchSemanticsNodes().size,
+    )
     ReadingStatus.entries.forEach { status ->
-      val nodes =
+      assertEquals(
+        "Expected exactly one ${status.name} pill",
+        1,
         composeTestRule
           .onAllNodesWithTag("book_detail_status_${status.name.lowercase()}")
           .fetchSemanticsNodes()
-      if (nodes.isNotEmpty()) {
-        val top = nodes.first().boundsInRoot.top
-        assertTrue(
-          "Expected ${status.name} below first fold ($viewportHeight), got topPx=$top",
-          top >= with(composeTestRule.density) { viewportHeight.toPx() } - 1f,
-        )
-      }
+          .size,
+      )
     }
+  }
 
-    // Scrolling reveals status selector above the safe bottom area and keeps it interactive.
+  @Test
+  fun firstFoldAnchorsReadingUnitAndStatusPillsOnStandardPhone() {
+    assertAnchoredFirstFold(viewportHeightDp = 915)
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h1000dp-port-xxhdpi")
+  fun firstFoldAnchorsReadingUnitAndStatusPillsOnTallPhone() {
+    assertAnchoredFirstFold(viewportHeightDp = 1000)
+  }
+
+  private fun assertAnchoredFirstFold(viewportHeightDp: Int) {
+    var updatedStatus: ReadingStatus? = null
+    setBookDetailContent(
+      heightDp = viewportHeightDp,
+      uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
+      onUpdateStatus = { updatedStatus = it },
+    )
+
+    // Hero, journey card and all five status pills share the first fold.
+    composeTestRule.onNodeWithTag("book_detail_stage").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_active_journey_card").assertIsDisplayed()
+    ReadingStatus.entries.forEach { status ->
+      composeTestRule
+        .onNodeWithTag("book_detail_status_${status.name.lowercase()}")
+        .assertIsDisplayed()
+    }
+    assertSingleReadingUnitWithFivePills()
+
+    // Fold height is the usable viewport (915/1000 minus the 48dp nav-bar
+    // inset, discounted once); the unit base sits 16dp above that base.
+    val fold = bounds("book_detail_first_fold")
+    assertDpClose("first fold height", viewportHeightDp - 48f, fold.bottom - fold.top)
+    val unit = bounds("book_detail_reading_unit")
+    assertDpClose("reading unit bottom", viewportHeightDp - 48f - 16f, unit.bottom)
+    // Card above pills inside the unit, 12dp apart.
+    val card = bounds("book_detail_active_journey_card")
+    val rail = bounds("book_detail_status_rail")
+    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
+    assertDpClose("unit top is card top", card.top.value, unit.top)
+    assertDpClose("unit bottom is pills bottom", rail.bottom.value, unit.bottom)
+
+    // Pills are interactive right there, no scrolling needed.
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    assertEquals(ReadingStatus.FINISHED, updatedStatus)
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h1000dp-port-xxhdpi")
+  fun shortAndMediumTitlesKeepUnitAnchoredAtSamePosition() {
+    var title by mutableStateOf("Monet")
+    setBookDetailContent(
+      heightDp = 1000,
+      uiState = {
+        loadedState(status = ReadingStatus.READING, withActiveJourney = true, title = title)
+      },
+    )
+
+    val shortUnit = bounds("book_detail_reading_unit")
+    val shortTitleHeight = textBounds("Monet").let { it.bottom - it.top }
+    assertDpClose("short title unit bottom", 1000f - 48f - 16f, shortUnit.bottom)
+
+    // Multi-line title: the extra lines consume flexible spacers, the unit
+    // does not move. (Robolectric's text measurer never wraps, however
+    // long the title, so explicit line breaks stand in for the wrapped
+    // lines a real device produces.)
+    val mediumTitleText = List(4) { "Memórias Póstumas de Brás Cubas" }.joinToString("\n")
+    title = mediumTitleText
+    composeTestRule.waitForIdle()
+    val mediumTitle = textBounds(mediumTitleText)
+    assertTrue(
+      "Expected medium title to wrap taller than short title " +
+        "(${mediumTitle.bottom - mediumTitle.top} vs $shortTitleHeight)",
+      (mediumTitle.bottom - mediumTitle.top).value >= shortTitleHeight.value + 20f,
+    )
+    val mediumUnit = bounds("book_detail_reading_unit")
+    assertDpClose("medium title unit top", shortUnit.top.value, mediumUnit.top)
+    assertDpClose("medium title unit bottom", shortUnit.bottom.value, mediumUnit.bottom)
+    val fold = bounds("book_detail_first_fold")
+    assertDpClose("fold height stays usable viewport", 1000f - 48f, fold.bottom - fold.top)
+    composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsDisplayed()
+  }
+
+  @Test
+  fun veryLongTitleGrowsFoldWithoutClippingAndScrolls() {
+    // Explicit line breaks stand in for wrapping: Robolectric's text
+    // measurer keeps even a 12k-char title on one line.
+    val longTitle =
+      List(14) { "Memórias póstumas de Brás Cubas e outras histórias" }.joinToString("\n")
+    var updatedStatus: ReadingStatus? = null
+    setBookDetailContent(
+      uiState = {
+        loadedState(
+          status = ReadingStatus.READING,
+          withActiveJourney = true,
+          title = longTitle,
+          synopsis = "Sinopse abaixo da unidade de leitura.",
+        )
+      },
+      onUpdateStatus = { updatedStatus = it },
+    )
+
+    // Budget exhausted: the fold grows past the usable viewport instead of
+    // clipping the title or compressing the card.
+    val fold = bounds("book_detail_first_fold")
+    assertTrue(
+      "Expected fold taller than usable viewport 867dp, got ${fold.bottom - fold.top}",
+      (fold.bottom - fold.top).value > 867f,
+    )
+    val title = textBounds(longTitle)
+    assertTrue(
+      "Expected full long title laid out, height ${title.bottom - title.top}",
+      (title.bottom - title.top).value > 100f,
+    )
+    // Strict vertical order, no overlaps: title, author, metadata, card, pills.
+    val author = textBounds("Nathalia Brodskaïa")
+    val pagesLabel = textBounds("PÁGINAS")
+    val card = bounds("book_detail_active_journey_card")
+    val rail = bounds("book_detail_status_rail")
+    assertTrue("title overlaps author", title.bottom <= author.top + 1.dp)
+    assertTrue("author overlaps metadata", author.bottom <= pagesLabel.top + 1.dp)
+    assertTrue("metadata overlaps card", pagesLabel.bottom <= card.top + 1.dp)
+    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
+    assertSingleReadingUnitWithFivePills()
+
+    // The whole page scrolls to the pills, and the synopsis is below them.
+    // (Swipe: performScrollToNode cannot reach inside an item taller than
+    // the viewport.)
+    repeat(2) {
+      composeTestRule.onNodeWithTag("book_detail_lazy_column").performTouchInput {
+        swipeUp(startY = height * 0.9f, endY = height * 0.1f)
+      }
+      composeTestRule.waitForIdle()
+    }
+    val pillAfterScroll = bounds("book_detail_status_finished")
+    assertTrue(
+      "Expected status pill inside viewport after scroll, bounds $pillAfterScroll",
+      pillAfterScroll.top.value < 915f && pillAfterScroll.bottom.value > 0f,
+    )
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    assertEquals(ReadingStatus.FINISHED, updatedStatus)
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
+    composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
+  }
+
+  @Test
+  fun synopsisStaysBelowAnchoredUnit() {
+    setBookDetailContent(
+      uiState = {
+        loadedState(
+          status = ReadingStatus.READING,
+          withActiveJourney = true,
+          synopsis = "Sinopse abaixo da unidade de leitura.",
+        )
+      },
+    )
+
+    val unit = bounds("book_detail_reading_unit")
+    assertDpClose("unit bottom", 915f - 48f - 16f, unit.bottom)
+    composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsDisplayed()
+
+    // If the synopsis item is already composed, it starts below the fold.
+    val synopsisNodes =
+      composeTestRule.onAllNodesWithTag("book_detail_synopsis_section").fetchSemanticsNodes()
+    if (synopsisNodes.isNotEmpty()) {
+      val synopsisTopPx = synopsisNodes.first().boundsInRoot.top
+      val unitBottomPx = with(composeTestRule.density) { unit.bottom.toPx() }
+      assertTrue(
+        "Expected synopsis below reading unit (topPx=$synopsisTopPx, unitBottomPx=$unitBottomPx)",
+        synopsisTopPx >= unitBottomPx - 1f,
+      )
+    }
+    composeTestRule
+      .onNodeWithTag("book_detail_lazy_column")
+      .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
+    composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
+    assertSingleReadingUnitWithFivePills()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w412dp-h1000dp-port-xxhdpi")
+  fun insetsAreDiscountedExactlyOnce() {
+    var topInset by mutableStateOf(32.dp)
+    var bottomInset by mutableStateOf(48.dp)
+    setBookDetailContent(
+      heightDp = 1000,
+      topInset = { topInset },
+      bottomInset = { bottomInset },
+      uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
+    )
+
+    assertDpClose("unit bottom, bottomInset 48", 1000f - 48f - 16f, bounds("book_detail_reading_unit").bottom)
+    val stageTopWithTopInset32 = bounds("book_detail_stage").top
+
+    // Bottom inset moves the anchor by exactly its own size: no double
+    // discount from the shell (which gives this route zero bottom padding).
+    bottomInset = 0.dp
+    composeTestRule.waitForIdle()
+    assertDpClose("unit bottom, bottomInset 0", 1000f - 16f, bounds("book_detail_reading_unit").bottom)
+    bottomInset = 96.dp
+    composeTestRule.waitForIdle()
+    assertDpClose("unit bottom, bottomInset 96", 1000f - 96f - 16f, bounds("book_detail_reading_unit").bottom)
+    bottomInset = 48.dp
+    composeTestRule.waitForIdle()
+
+    // Top inset lives inside the hero: the stage moves down by the delta,
+    // the anchored unit does not move.
+    topInset = 64.dp
+    composeTestRule.waitForIdle()
+    assertDpClose(
+      "stage top shift from top inset",
+      stageTopWithTopInset32.value + 32f,
+      bounds("book_detail_stage").top,
+    )
+    assertDpClose("unit bottom unchanged by top inset", 1000f - 48f - 16f, bounds("book_detail_reading_unit").bottom)
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w915dp-h412dp-land-xxhdpi")
+  fun landscapeDisablesAnchoringAndKeepsNaturalSpacers() {
+    var updatedStatus: ReadingStatus? = null
+    setBookDetailContent(
+      widthDp = 915,
+      heightDp = 412,
+      widthClass = WindowWidthClass.EXPANDED,
+      uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
+      onUpdateStatus = { updatedStatus = it },
+    )
+
+    // No anchoring in landscape: the fold keeps its natural height (well
+    // past the 412dp viewport) and the spacers stay at their maximums.
+    val fold = bounds("book_detail_first_fold")
+    assertTrue(
+      "Expected natural fold height in landscape, got ${fold.bottom - fold.top}",
+      (fold.bottom - fold.top).value > 900f,
+    )
+    val stage = bounds("book_detail_stage")
+    val title = textBounds("Monet")
+    val author = textBounds("Nathalia Brodskaïa")
+    val pagesLabel = textBounds("PÁGINAS")
+    assertDpClose("landscape stage to title gap", 68f, title.top - stage.bottom, tolerance = 2f)
+    assertDpClose("landscape author to metadata gap", 84f, pagesLabel.top - author.bottom, tolerance = 2f)
+
+    // The fold item is taller than the landscape viewport, so
+    // performScrollToNode cannot bring the pill in; swipe the page instead.
+    repeat(3) {
+      composeTestRule.onNodeWithTag("book_detail_lazy_column").performTouchInput {
+        swipeUp(startY = height * 0.9f, endY = height * 0.1f)
+      }
+      composeTestRule.waitForIdle()
+    }
+    val pillAfterScroll = bounds("book_detail_status_finished")
+    assertTrue(
+      "Expected status pill inside landscape viewport after scroll, bounds $pillAfterScroll",
+      pillAfterScroll.top.value < 412f && pillAfterScroll.bottom.value > 0f,
+    )
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    assertEquals(ReadingStatus.FINISHED, updatedStatus)
+    assertSingleReadingUnitWithFivePills()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "pt-rBR-w800dp-h1280dp-port-xxhdpi")
+  fun tabletPortraitCapsSpacersAndAnchorsUnit() {
+    setBookDetailContent(
+      widthDp = 800,
+      heightDp = 1280,
+      widthClass = WindowWidthClass.EXPANDED,
+      uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
+    )
+
+    // Unit anchored at the base; extra room is trailing space inside the
+    // hero, never inflated spacers past their caps.
+    val fold = bounds("book_detail_first_fold")
+    assertDpClose("tablet fold height", 1280f - 48f, fold.bottom - fold.top)
+    assertDpClose("tablet unit bottom", 1280f - 48f - 16f, bounds("book_detail_reading_unit").bottom)
+    val stage = bounds("book_detail_stage")
+    assertDpClose("tablet stage height", 400f, stage.bottom - stage.top, tolerance = 2f)
+    val title = textBounds("Monet")
+    val author = textBounds("Nathalia Brodskaïa")
+    val pagesLabel = textBounds("PÁGINAS")
+    assertDpClose("tablet stage to title gap capped", 68f, title.top - stage.bottom, tolerance = 2f)
+    assertDpClose("tablet author to metadata gap capped", 84f, pagesLabel.top - author.bottom, tolerance = 2f)
+    composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsDisplayed()
+    assertSingleReadingUnitWithFivePills()
+  }
+
+  @Test
+  fun enlargedFontGrowsNaturallyWithoutOverlap() {
+    var updatedStatus: ReadingStatus? = null
+    setBookDetailContent(
+      fontScale = 1.5f,
+      uiState = { loadedState(status = ReadingStatus.READING, withActiveJourney = true) },
+      onUpdateStatus = { updatedStatus = it },
+    )
+
+    // Scaled text is measured for real: the fold grows past the usable
+    // viewport and every block keeps its order without overlapping.
+    val fold = bounds("book_detail_first_fold")
+    assertTrue(
+      "Expected fold at least usable viewport 867dp, got ${fold.bottom - fold.top}",
+      (fold.bottom - fold.top).value >= 867f - 1f,
+    )
+    val title = textBounds("Monet")
+    val author = textBounds("Nathalia Brodskaïa")
+    val pagesLabel = textBounds("PÁGINAS")
+    val card = bounds("book_detail_active_journey_card")
+    val rail = bounds("book_detail_status_rail")
+    val unit = bounds("book_detail_reading_unit")
+    assertTrue("title overlaps author", title.bottom <= author.top + 1.dp)
+    assertTrue("author overlaps metadata", author.bottom <= pagesLabel.top + 1.dp)
+    assertTrue("metadata overlaps card", pagesLabel.bottom <= card.top + 1.dp)
+    assertDpClose("card to pills gap", 12f, rail.top - card.bottom)
+    assertDpClose("unit bottom is fold bottom minus 16", fold.bottom.value - 16f, unit.bottom)
+
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
       .performScrollToNode(hasTestTag("book_detail_status_finished"))
     composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsDisplayed().performClick()
     assertEquals(ReadingStatus.FINISHED, updatedStatus)
+  }
+
+  @Test
+  fun switchingStatusKeepsUnitPosition() {
+    var status by mutableStateOf(ReadingStatus.READING)
+    setBookDetailContent(
+      uiState = { loadedState(status = status, withActiveJourney = true) },
+      onUpdateStatus = { status = it },
+    )
+
+    val before = bounds("book_detail_reading_unit")
+    composeTestRule.onNodeWithTag("book_detail_status_finished").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(ReadingStatus.FINISHED, status)
+    composeTestRule.onNodeWithTag("book_detail_status_finished").assertIsSelected()
+    val afterFinished = bounds("book_detail_reading_unit")
+    assertDpClose("unit top after status switch", before.top.value, afterFinished.top)
+    assertDpClose("unit bottom after status switch", before.bottom.value, afterFinished.bottom)
+
+    composeTestRule.onNodeWithTag("book_detail_status_unread").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(ReadingStatus.UNREAD, status)
+    composeTestRule.onNodeWithTag("book_detail_status_unread").assertIsSelected()
+    val afterUnread = bounds("book_detail_reading_unit")
+    assertDpClose("unit bottom after second switch", before.bottom.value, afterUnread.bottom)
+    assertSingleReadingUnitWithFivePills()
+  }
+
+
+
+  @Test
+  fun heroSpacersConsumeTrailingBottomAuthorMetadataThenStageTitle() {
+    // No budget (landscape): natural rhythm.
+    assertEquals(
+      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = null),
+    )
+    // Surplus becomes trailing space; spacers stay capped.
+    assertEquals(
+      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 115.dp),
+      bookDetailHeroSpacers(availableFlex = 300.dp),
+    )
+    assertEquals(
+      BookDetailHeroSpacers(68.dp, 84.dp, 33.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = 185.dp),
+    )
+    // Deficit eats bottom padding first (33 to 12)...
+    assertEquals(
+      BookDetailHeroSpacers(68.dp, 84.dp, 12.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = 164.dp),
+    )
+    // ...then author to metadata (84 to 24)...
+    assertEquals(
+      BookDetailHeroSpacers(68.dp, 24.dp, 12.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = 104.dp),
+    )
+    // ...then stage to title (68 to 20), and stays at minimums past that.
+    assertEquals(
+      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = 56.dp),
+    )
+    assertEquals(
+      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = 0.dp),
+    )
+    assertEquals(
+      BookDetailHeroSpacers(20.dp, 24.dp, 12.dp, 0.dp),
+      bookDetailHeroSpacers(availableFlex = (-50).dp),
+    )
   }
 
   @Test

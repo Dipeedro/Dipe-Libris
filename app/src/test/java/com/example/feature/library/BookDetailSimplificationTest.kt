@@ -315,10 +315,11 @@ class BookDetailSimplificationTest {
     composeTestRule.onNodeWithTag("book_detail_edit_edition_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
 
-    // Historical note remains readable
+    // Historical note remains readable (status pills now live in the
+    // anchored first fold, so scroll to the note itself)
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_status_unread"))
+      .performScrollToNode(androidx.compose.ui.test.hasText("Reflexão preservada no histórico."))
     composeTestRule.onNodeWithText("Reflexão preservada no histórico.").assertIsDisplayed()
     assertTrue(
       composeTestRule
