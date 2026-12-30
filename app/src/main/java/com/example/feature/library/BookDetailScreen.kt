@@ -432,16 +432,6 @@ internal fun BookDetailScreen(
               }
             }
 
-            if (detail.contributors.isNotEmpty()) {
-              item(key = "detail_contributors", contentType = "contributors_section") {
-                WorkContributorsSection(
-                  contributors = detail.contributors,
-                  onOpenAuthor = onOpenAuthor,
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
-                )
-              }
-            }
-
             if (diaryNotes.isEmpty()) {
               item(key = "detail_no_notes", contentType = "empty_notes") {
                 Text(

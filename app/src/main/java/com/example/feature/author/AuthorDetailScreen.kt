@@ -230,6 +230,7 @@ private fun AuthorPortrait(
   presentation: AuthorPresentation,
   modifier: Modifier = Modifier,
 ) {
+  var photoVisible by remember(presentation.photoModel) { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
     AuthorPhoto(
       presentation = presentation,
@@ -237,6 +238,7 @@ private fun AuthorPortrait(
       modifier = modifier.aspectRatio(4f / 5f),
       monogramFontSize = 56,
       testTag = "author_detail_portrait",
+      onPhotoVisibilityChanged = { photoVisible = it },
     )
     val credit =
       listOfNotNull(
@@ -248,7 +250,7 @@ private fun AuthorPortrait(
         )
         .distinct()
         .joinToString(" · ")
-    if (credit.isNotBlank() && presentation.photoModel != null) {
+    if (credit.isNotBlank() && photoVisible) {
       Text(
         text = stringResource(R.string.author_photo_credit, credit),
         style = DipeTheme.typography.uiBodySmall,

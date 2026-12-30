@@ -814,10 +814,7 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
     composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
 
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_contributors_section"))
-    composeTestRule.onNodeWithTag("book_detail_contributors_section").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_contributors_section").assertDoesNotExist()
 
     // Open centralized Edit sheet: verify disabled checking state, then open Comparison sheet
     composeTestRule

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,7 @@ fun AuthorPhoto(
   modifier: Modifier = Modifier,
   monogramFontSize: Int = 28,
   testTag: String = "author_photo",
+  onPhotoVisibilityChanged: ((Boolean) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val model = presentation.photoModel
@@ -57,6 +60,7 @@ fun AuthorPhoto(
       )
     }
   val loaded = painter?.state is AsyncImagePainter.State.Success
+  LaunchedEffect(loaded) { onPhotoVisibilityChanged?.invoke(loaded) }
   Box(
     modifier =
       modifier
@@ -88,10 +92,11 @@ fun AuthorPhoto(
 }
 
 /**
- * Compact horizontal author presentation: circular photo/monogram, name with
- * superior hierarchy and one short occupation line when available. The whole
- * block is clickable by local contributor id. Used immediately after the
- * synopsis in Book Detail and as the promoted author search result.
+ * Compact author presentation: circular photo/monogram, name with superior
+ * hierarchy and one short occupation line when available. The whole block
+ * is clickable by local contributor id. The centered variant stacks the
+ * photo above centered text for Book Detail; the default horizontal variant
+ * is the promoted author search result.
  */
 @Composable
 fun CompactAuthorBlock(
@@ -99,48 +104,86 @@ fun CompactAuthorBlock(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   photoSize: Dp = 56.dp,
+  centered: Boolean = false,
   testTag: String = "compact_author_block",
 ) {
-  Row(
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .clickable(role = Role.Button, onClick = onClick)
-        .padding(vertical = DipeSpacing.xs)
-        .testTag(testTag),
-    horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    AuthorPhoto(
-      presentation = presentation,
-      shape = CircleShape,
-      modifier = Modifier.size(photoSize),
-      monogramFontSize = 20,
-      testTag = "${testTag}_photo",
-    )
+  if (centered) {
     Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .clickable(role = Role.Button, onClick = onClick)
+          .padding(vertical = DipeSpacing.xs)
+          .testTag(testTag),
+      verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Text(
-        text = presentation.name,
-        style = DipeTheme.typography.uiTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("${testTag}_name"),
+      AuthorPhoto(
+        presentation = presentation,
+        shape = CircleShape,
+        modifier = Modifier.size(photoSize),
+        monogramFontSize = 20,
+        testTag = "${testTag}_photo",
       )
-      presentation.occupationLine?.let { occupation ->
-        Text(
-          text = occupation,
-          style = DipeTheme.typography.uiBodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.testTag("${testTag}_occupation"),
-        )
+      CompactAuthorTexts(presentation, testTag, centered = true)
+    }
+  } else {
+    Row(
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .clickable(role = Role.Button, onClick = onClick)
+          .padding(vertical = DipeSpacing.xs)
+          .testTag(testTag),
+      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      AuthorPhoto(
+        presentation = presentation,
+        shape = CircleShape,
+        modifier = Modifier.size(photoSize),
+        monogramFontSize = 20,
+        testTag = "${testTag}_photo",
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        CompactAuthorTexts(presentation, testTag, centered = false)
       }
+    }
+  }
+}
+
+@Composable
+private fun CompactAuthorTexts(
+  presentation: AuthorPresentation,
+  testTag: String,
+  centered: Boolean,
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+    horizontalAlignment =
+      if (centered) Alignment.CenterHorizontally else Alignment.Start,
+  ) {
+    Text(
+      text = presentation.name,
+      style = DipeTheme.typography.uiTitle.copy(fontSize = 17.sp, lineHeight = 22.sp),
+      color = MaterialTheme.colorScheme.onSurface,
+      textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.testTag("${testTag}_name"),
+    )
+    presentation.occupationLine?.let { occupation ->
+      Text(
+        text = occupation,
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("${testTag}_occupation"),
+      )
     }
   }
 }

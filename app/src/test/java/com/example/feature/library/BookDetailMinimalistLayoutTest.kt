@@ -328,10 +328,7 @@ class BookDetailMinimalistLayoutTest {
       .performScrollToNode(hasTestTag("book_detail_synopsis_section"))
     composeTestRule.onNodeWithTag("book_detail_synopsis_section").assertIsDisplayed()
 
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_contributors_section"))
-    composeTestRule.onNodeWithTag("book_detail_contributors_section").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_contributors_section").assertDoesNotExist()
 
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")

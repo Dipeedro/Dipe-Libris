@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -231,6 +232,10 @@ class AuthorMarco4BTest {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("author_detail_name").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("author_detail_portrait_monogram", useUnmergedTree = true)
+      .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("author_detail_photo_credit").assertDoesNotExist()
     composeTestRule.onNodeWithText("Machado de Assis").assertIsDisplayed()
     composeTestRule.onNodeWithTag("author_detail_occupation").assertIsDisplayed()
     composeTestRule
@@ -284,6 +289,21 @@ class AuthorMarco4BTest {
     composeTestRule.onNodeWithTag("book_detail_author_block_7_photo_monogram", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("escritor · jornalista").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_author_block_9").assertIsDisplayed()
+    val photoBounds =
+      composeTestRule
+        .onNodeWithTag("book_detail_author_block_7_photo", useUnmergedTree = true)
+        .getUnclippedBoundsInRoot()
+    val nameBounds =
+      composeTestRule
+        .onNodeWithTag("book_detail_author_block_7_name", useUnmergedTree = true)
+        .getUnclippedBoundsInRoot()
+    val photoCenter = (photoBounds.left + photoBounds.right) / 2
+    val nameCenter = (nameBounds.left + nameBounds.right) / 2
+    assertTrue(
+      "author photo and name should share the centered axis: $photoCenter vs $nameCenter",
+      kotlin.math.abs((photoCenter - nameCenter).value) < 2f,
+    )
+    assertTrue(photoBounds.bottom <= nameBounds.top)
     composeTestRule.onNodeWithTag("book_detail_author_block_7").performClick()
     composeTestRule.waitForIdle()
     assertEquals(7L, openedAuthor)
