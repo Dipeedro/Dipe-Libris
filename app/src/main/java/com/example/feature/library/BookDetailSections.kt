@@ -62,8 +62,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -835,9 +838,17 @@ internal fun WorkSynopsisSection(
 ) {
   // No card: the text sits directly on the page in Allo. The title is
   // centered in the theme accent with a larger hierarchy than the old
-  // gray left-aligned kicker.
+  // gray left-aligned kicker. Each paragraph opens with a first-line
+  // indent of DipeSpacing.lg, like a printed page.
   var expanded by remember(synopsis) { mutableStateOf(false) }
   val collapsible = synopsis.length > SYNOPSIS_COLLAPSE_THRESHOLD_CHARS
+  val bodyStyle = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  val paragraphStyle =
+    bodyStyle.copy(
+      textIndent = TextIndent(firstLine = with(density) { DipeSpacing.lg.toSp() })
+    )
+  val lineHeight = with(density) { bodyStyle.lineHeight.toDp() }
   Column(
     modifier = modifier.padding(top = topSpacing).testTag("book_detail_synopsis_section"),
   ) {
@@ -852,43 +863,87 @@ internal fun WorkSynopsisSection(
           .testTag("book_detail_synopsis_title"),
     )
     if (collapsible && !expanded) {
-      Text(
-        text = synopsis,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = SYNOPSIS_COLLAPSED_MAX_LINES,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("book_detail_synopsis_text"),
-      )
+      // Collapsed: the same paragraph column clipped to six lines, with
+      // the last two lines dissolving into the page background. No
+      // ellipsis and no hard cut: a smooth gradient to the exact theme
+      // background, with the expand control centered inside the fade.
+      val pageBackground = MaterialTheme.colorScheme.background
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(lineHeight * SYNOPSIS_COLLAPSED_MAX_LINES)
+            .clip(androidx.compose.ui.graphics.RectangleShape)
+            .testTag("book_detail_synopsis_fade"),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
+          synopsis.split("\n\n").forEach { paragraph ->
+            Text(
+              text = paragraph,
+              style = paragraphStyle,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.testTag("book_detail_synopsis_text"),
+            )
+          }
+        }
+        Box(
+          modifier =
+            Modifier.align(Alignment.BottomCenter)
+              .fillMaxWidth()
+              .height(lineHeight * SYNOPSIS_FADE_LINES)
+              .background(
+                Brush.verticalGradient(
+                  colorStops =
+                    arrayOf(
+                      0f to pageBackground.copy(alpha = 0f),
+                      0.35f to pageBackground.copy(alpha = 0.45f),
+                      0.7f to pageBackground.copy(alpha = 0.85f),
+                      1f to pageBackground,
+                    )
+                )
+              ),
+          contentAlignment = Alignment.Center,
+        ) {
+          TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .testTag("book_detail_synopsis_toggle"),
+          ) {
+            Text(
+              text = stringResource(R.string.detail_synopsis_expand) + " \u2193",
+              style = DipeTheme.typography.uiLabel,
+              color = MaterialTheme.colorScheme.secondary,
+            )
+          }
+        }
+      }
     } else {
       Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
         synopsis.split("\n\n").forEach { paragraph ->
           Text(
             text = paragraph,
-            style = MaterialTheme.typography.bodyLarge,
+            style = paragraphStyle,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("book_detail_synopsis_text"),
           )
         }
       }
-    }
-    if (collapsible) {
-      TextButton(
-        onClick = { expanded = !expanded },
-        contentPadding = PaddingValues(horizontal = 0.dp, vertical = DipeSpacing.xs),
-        modifier =
-          Modifier.minimumInteractiveComponentSize()
-            .testTag("book_detail_synopsis_toggle"),
-      ) {
-        Text(
-          text =
-            stringResource(
-              if (expanded) R.string.detail_synopsis_collapse
-              else R.string.detail_synopsis_expand
-            ),
-          style = DipeTheme.typography.uiLabel,
-          color = MaterialTheme.colorScheme.secondary,
-        )
+      if (collapsible) {
+        TextButton(
+          onClick = { expanded = false },
+          contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+          modifier =
+            Modifier.align(Alignment.CenterHorizontally)
+              .minimumInteractiveComponentSize()
+              .testTag("book_detail_synopsis_toggle"),
+        ) {
+          Text(
+            text = stringResource(R.string.detail_synopsis_collapse) + " \u2191",
+            style = DipeTheme.typography.uiLabel,
+            color = MaterialTheme.colorScheme.secondary,
+          )
+        }
       }
     }
   }
@@ -896,6 +951,7 @@ internal fun WorkSynopsisSection(
 
 private const val SYNOPSIS_COLLAPSE_THRESHOLD_CHARS = 420
 private const val SYNOPSIS_COLLAPSED_MAX_LINES = 6
+private const val SYNOPSIS_FADE_LINES = 2
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

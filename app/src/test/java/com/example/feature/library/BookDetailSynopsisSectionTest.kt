@@ -89,18 +89,21 @@ class BookDetailSynopsisSectionTest {
     }
     assertEquals(md, synopsisTopCompensation(48.dp, anchoredFirstFold = false))
 
-    // Long synopsis starts collapsed, expands to the tail, collapses back.
-    composeTestRule.onNodeWithText("Ler mais").assertIsDisplayed()
+    // Long synopsis starts collapsed behind the two-line fade, with no
+    // ellipsis, expands to the tail, collapses back.
+    composeTestRule.onNodeWithTag("book_detail_synopsis_fade").assertIsDisplayed()
+    composeTestRule.onNodeWithText("\u2026", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Leia mais \u2193").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_synopsis_toggle").performClick()
     composeTestRule.waitForIdle()
     composeTestRule
       .onNodeWithText(tail, substring = true)
       .performScrollTo()
       .assertIsDisplayed()
-    composeTestRule.onNodeWithText("Ler menos").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Leia menos \u2191").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("book_detail_synopsis_toggle").performScrollTo().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Ler mais").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Leia mais \u2193").assertIsDisplayed()
   }
 }
