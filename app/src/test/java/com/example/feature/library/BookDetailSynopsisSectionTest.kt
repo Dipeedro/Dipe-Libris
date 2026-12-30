@@ -6,7 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
@@ -94,6 +99,27 @@ class BookDetailSynopsisSectionTest {
     composeTestRule.onNodeWithTag("book_detail_synopsis_fade").assertIsDisplayed()
     composeTestRule.onNodeWithText("\u2026", substring = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("Leia mais \u2193").assertIsDisplayed()
+
+    // Justified body with automatic syllable hyphenation in pt-BR and
+    // the first-line indent preserved.
+    val style = synopsisParagraphStyle(TextStyle.Default, 24.sp, "pt-BR")
+    assertEquals(TextAlign.Justify, style.textAlign)
+    assertEquals(Hyphens.Auto, style.hyphens)
+    assertEquals(LineBreak.Paragraph, style.lineBreak)
+    assertEquals(24.sp, style.textIndent?.firstLine)
+
+    // Fade stops dissolve fully with no hard edge.
+    val stops = synopsisFadeStops()
+    assertEquals(1f, stops.first().second.alpha, 0.001f)
+    assertEquals(0f, stops.last().second.alpha, 0.001f)
+    assertTrue(stops.toList().zipWithNext().all { it.second.second.alpha <= it.first.second.alpha })
+
+    // The expand control sits below the fade area, never over text.
+    val fadeBounds =
+      composeTestRule.onNodeWithTag("book_detail_synopsis_fade").fetchSemanticsNode().boundsInRoot
+    val toggleBounds =
+      composeTestRule.onNodeWithTag("book_detail_synopsis_toggle").fetchSemanticsNode().boundsInRoot
+    assertTrue(toggleBounds.top >= fadeBounds.bottom - 1f)
     composeTestRule.onNodeWithTag("book_detail_synopsis_toggle").performClick()
     composeTestRule.waitForIdle()
     composeTestRule

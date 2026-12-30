@@ -61,6 +61,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorProducer
@@ -73,6 +77,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +100,7 @@ import com.example.core.designsystem.components.contributorRoleLabel
 import com.example.core.designsystem.components.copyMediaTypeLabel
 import com.example.core.designsystem.components.readingStatusAccentColor
 import com.example.core.designsystem.components.readingStatusLabel
+import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.BookCopy
@@ -845,8 +854,10 @@ internal fun WorkSynopsisSection(
   val bodyStyle = MaterialTheme.typography.bodyLarge
   val density = LocalDensity.current
   val paragraphStyle =
-    bodyStyle.copy(
-      textIndent = TextIndent(firstLine = with(density) { DipeSpacing.lg.toSp() })
+    synopsisParagraphStyle(
+      base = bodyStyle,
+      firstLineIndent = with(density) { DipeSpacing.lg.toSp() },
+      languageTag = LocalAppLanguage.current.tag,
     )
   val lineHeight = with(density) { bodyStyle.lineHeight.toDp() }
   Column(
@@ -864,15 +875,28 @@ internal fun WorkSynopsisSection(
     )
     if (collapsible && !expanded) {
       // Collapsed: the same paragraph column clipped to six lines, with
-      // the last two lines dissolving into the page background. No
-      // ellipsis and no hard cut: a smooth gradient to the exact theme
-      // background, with the expand control centered inside the fade.
-      val pageBackground = MaterialTheme.colorScheme.background
+      // the last two lines dissolving through an alpha mask on the text
+      // itself (smoothstep stops, no background-colored veil, no band,
+      // no ellipsis). The expand control sits below the dissolved area
+      // on clean page background, never over legible text.
       Box(
         modifier =
           Modifier.fillMaxWidth()
             .height(lineHeight * SYNOPSIS_COLLAPSED_MAX_LINES)
             .clip(androidx.compose.ui.graphics.RectangleShape)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+              drawContent()
+              drawRect(
+                brush =
+                  Brush.verticalGradient(
+                    colorStops = synopsisFadeStops(),
+                    startY = size.height * (1f - SYNOPSIS_FADE_LINES.toFloat() / SYNOPSIS_COLLAPSED_MAX_LINES),
+                    endY = size.height,
+                  ),
+                blendMode = BlendMode.DstIn,
+              )
+            }
             .testTag("book_detail_synopsis_fade"),
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -885,38 +909,21 @@ internal fun WorkSynopsisSection(
             )
           }
         }
-        Box(
-          modifier =
-            Modifier.align(Alignment.BottomCenter)
-              .fillMaxWidth()
-              .height(lineHeight * SYNOPSIS_FADE_LINES)
-              .background(
-                Brush.verticalGradient(
-                  colorStops =
-                    arrayOf(
-                      0f to pageBackground.copy(alpha = 0f),
-                      0.35f to pageBackground.copy(alpha = 0.45f),
-                      0.7f to pageBackground.copy(alpha = 0.85f),
-                      1f to pageBackground,
-                    )
-                )
-              ),
-          contentAlignment = Alignment.Center,
-        ) {
-          TextButton(
-            onClick = { expanded = true },
-            contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
-            modifier =
-              Modifier.minimumInteractiveComponentSize()
-                .testTag("book_detail_synopsis_toggle"),
-          ) {
-            Text(
-              text = stringResource(R.string.detail_synopsis_expand) + " \u2193",
-              style = DipeTheme.typography.uiLabel,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-          }
-        }
+      }
+      TextButton(
+        onClick = { expanded = true },
+        contentPadding = PaddingValues(horizontal = DipeSpacing.md, vertical = DipeSpacing.xs),
+        modifier =
+          Modifier.align(Alignment.CenterHorizontally)
+            .padding(top = DipeSpacing.xs)
+            .minimumInteractiveComponentSize()
+            .testTag("book_detail_synopsis_toggle"),
+      ) {
+        Text(
+          text = stringResource(R.string.detail_synopsis_expand) + " \u2193",
+          style = DipeTheme.typography.uiLabel,
+          color = MaterialTheme.colorScheme.secondary,
+        )
       }
     } else {
       Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm)) {
@@ -952,6 +959,35 @@ internal fun WorkSynopsisSection(
 private const val SYNOPSIS_COLLAPSE_THRESHOLD_CHARS = 420
 private const val SYNOPSIS_COLLAPSED_MAX_LINES = 6
 private const val SYNOPSIS_FADE_LINES = 2
+
+/**
+ * Synopsis body: justified Allo with automatic syllable hyphenation in
+ * the app language, paragraph line breaking, and the first-line indent.
+ * Justification without hyphenation opens ugly word gaps in Portuguese;
+ * Hyphens.Auto + LineBreak.Paragraph is the printed-page pairing.
+ */
+internal fun synopsisParagraphStyle(
+  base: TextStyle,
+  firstLineIndent: androidx.compose.ui.unit.TextUnit,
+  languageTag: String,
+): TextStyle =
+  base.copy(
+    textAlign = TextAlign.Justify,
+    hyphens = Hyphens.Auto,
+    lineBreak = LineBreak.Paragraph,
+    localeList = LocaleList(languageTag),
+    textIndent = TextIndent(firstLine = firstLineIndent),
+  )
+
+/** Smoothstep alpha stops across the fade region: 1 -> 0, no hard edge. */
+internal fun synopsisFadeStops(): Array<Pair<Float, Color>> {
+  val steps = 8
+  return Array(steps + 1) { i ->
+    val t = i.toFloat() / steps
+    val smooth = t * t * (3f - 2f * t)
+    t to Color.Black.copy(alpha = 1f - smooth)
+  }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
