@@ -18,6 +18,8 @@ import com.example.core.data.local.media.CoverUpgradeCoordinator
 import com.example.core.data.local.media.InternalCoverStorageManager
 import com.example.core.data.local.preferences.DataStorePreferencesRepository
 import com.example.core.data.local.preferences.PreferencesRepository
+import com.example.core.bibliographic.network.HttpContributorEnrichmentSource
+import com.example.core.data.repository.ContributorEnrichmentRepository
 import com.example.core.data.repository.DefaultMetadataUpdateRepository
 import com.example.core.data.repository.DiaryRepository
 import com.example.core.data.repository.LibraryRepository
@@ -45,6 +47,7 @@ interface AppContainer {
   val hybridSearchOrchestrator: HybridSearchOrchestrator
   val metadataUpdateRepository: MetadataUpdateRepository
   val bibliographicDraftStore: BibliographicDraftStore
+  val contributorEnrichmentRepository: ContributorEnrichmentRepository? get() = null
   val searchActivityCoordinator: SearchActivityCoordinator? get() = null
   val coverUpgradeCoordinator: CoverUpgradeCoordinator? get() = null
   val coverIntelligenceEngine: CoverIntelligenceEngine? get() = null
@@ -99,6 +102,13 @@ class DefaultAppContainer(context: Context) : AppContainer {
       genreDao = database.genreDao(),
       contributorDao = database.contributorDao(),
       metadataSuggestionDao = database.metadataSuggestionDao(),
+    )
+  }
+
+  override val contributorEnrichmentRepository: ContributorEnrichmentRepository by lazy {
+    ContributorEnrichmentRepository(
+      contributorDao = database.contributorDao(),
+      source = HttpContributorEnrichmentSource(),
     )
   }
 

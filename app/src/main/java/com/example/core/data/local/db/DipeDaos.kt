@@ -469,6 +469,39 @@ interface ContributorDao {
   @Query("UPDATE contributors SET identityResolutionState = :state WHERE id = :id")
   suspend fun updateContributorIdentityState(id: Long, state: String)
 
+  /**
+   * Marco 3 enrichment write: editorial fields only. Identity columns
+   * (name, externalIdsJson, identityResolutionState, customization flag) are
+   * deliberately not writable through this query.
+   */
+  @Query(
+    """
+    UPDATE contributors SET
+      biography = :biography,
+      biographySource = :biographySource,
+      biographyLanguage = :biographyLanguage,
+      birthDateText = :birthDateText,
+      deathDateText = :deathDateText,
+      nationality = :nationality,
+      photoReference = :photoReference,
+      photoSource = :photoSource,
+      lastEnrichmentAtEpochMillis = :lastEnrichmentAtEpochMillis
+    WHERE id = :id
+    """
+  )
+  suspend fun updateContributorEnrichment(
+    id: Long,
+    biography: String?,
+    biographySource: String?,
+    biographyLanguage: String?,
+    birthDateText: String?,
+    deathDateText: String?,
+    nationality: String?,
+    photoReference: String?,
+    photoSource: String?,
+    lastEnrichmentAtEpochMillis: Long?,
+  )
+
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertContributor(contributor: ContributorEntity): Long
 
