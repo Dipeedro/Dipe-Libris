@@ -454,6 +454,9 @@ interface ContributorDao {
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertContributor(contributor: ContributorEntity): Long
 
+  @Query("UPDATE contributors SET externalIdsJson = :externalIdsJson WHERE id = :id")
+  suspend fun updateContributorExternalIds(id: Long, externalIdsJson: String?)
+
   @Insert(onConflict = OnConflictStrategy.ABORT)
   suspend fun insertContributionLink(link: ContributionLinkEntity): Long
 

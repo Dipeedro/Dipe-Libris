@@ -799,9 +799,22 @@ object EditionIdentityEngine {
         val existing = result[existingIdx]
         // Prefer longer/fuller display name (e.g. "J. K. Rowling" or "Joanne K. Rowling" over "Rowling, J.")
         val candCleaner = ',' !in cand.name && (',' in existing.name || cand.name.length > existing.name.length + 2)
-        if (candCleaner) {
-          result[existingIdx] = existing.copy(name = cand.name, externalId = existing.externalId ?: cand.externalId)
-        }
+        // External identifiers only merge on an exact normalized-name match, never on
+        // similarity alone, so an id cannot move to a merely similar contributor.
+        val exactNameMatch =
+          normalizeComparisonText(existing.name) == normalizeComparisonText(cand.name)
+        val mergedIds =
+          if (exactNameMatch) {
+            cand.resolvedExternalIds + existing.resolvedExternalIds
+          } else {
+            existing.resolvedExternalIds
+          }
+        result[existingIdx] =
+          existing.copy(
+            name = if (candCleaner) cand.name else existing.name,
+            externalId = existing.externalId ?: cand.externalId?.takeIf { exactNameMatch },
+            externalIds = mergedIds,
+          )
       } else {
         result.add(cand)
       }

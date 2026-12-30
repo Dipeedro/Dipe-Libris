@@ -585,7 +585,13 @@ class OpenLibraryAdapter(
         runCatching { json.decodeFromString<OlAuthorRecord>(body) }.getOrNull()?.name
       } ?: return null
     val clean = BibliographicMath.sanitizeDisplayText(name) ?: return null
-    return CandidateContributor(name = clean, role = ContributorRole.AUTHOR, externalId = aKey)
+    return CandidateContributor(
+      name = clean,
+      role = ContributorRole.AUTHOR,
+      externalId = aKey,
+      externalIds =
+        mapOf(CandidateContributor.KEY_OPENLIBRARY_AUTHOR to aKey.removePrefix("/authors/")),
+    )
   }
 
   private suspend fun executeSearchUrl(
@@ -623,6 +629,12 @@ class OpenLibraryAdapter(
             name = cleanName,
             role = if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR,
             externalId = doc.authorKeys.getOrNull(idx),
+            externalIds =
+              doc.authorKeys.getOrNull(idx)?.trim()?.takeIf { it.isNotEmpty() }?.let { key ->
+                mapOf(
+                  CandidateContributor.KEY_OPENLIBRARY_AUTHOR to key.removePrefix("/authors/")
+                )
+              } ?: emptyMap(),
           )
         }
       val workLangs = doc.language.mapNotNull { BibliographicMath.normalizeLanguageCode(it) }.distinct()

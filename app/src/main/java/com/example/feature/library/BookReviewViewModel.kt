@@ -51,6 +51,8 @@ data class EditableContributorRow(
   val localKey: Int,
   val name: String,
   val role: ContributorRole,
+  val externalIds: Map<String, String> = emptyMap(),
+  val sourceName: String? = null,
 )
 
 @Immutable
@@ -438,7 +440,21 @@ class BookReviewViewModel(
       state.contributors
         .mapNotNull { row ->
           val trimmed = row.name.trim()
-          if (trimmed.isEmpty()) null else CandidateContributor(trimmed, row.role)
+          if (trimmed.isEmpty()) {
+            null
+          } else {
+            // An external id belongs to the person it arrived with: if the reviewer
+            // renamed the row to someone else, the id must not follow the new name.
+            val samePerson =
+              row.sourceName == null ||
+                BibliographicMath.normalizeText(row.sourceName) ==
+                  BibliographicMath.normalizeText(trimmed)
+            CandidateContributor(
+              name = trimmed,
+              role = row.role,
+              externalIds = if (samePerson) row.externalIds else emptyMap(),
+            )
+          }
         }
 
     if (state.mode != BookReviewMode.ADD_COPY_TO_EDITION) {
@@ -607,7 +623,13 @@ internal fun buildInitialReviewState(payload: ReviewDraftPayload): BookReviewUiS
     val contribRows =
       if (candidate.contributors.isNotEmpty()) {
         candidate.contributors.mapIndexed { idx, c ->
-          EditableContributorRow(localKey = idx + 1, name = c.name, role = c.role)
+          EditableContributorRow(
+            localKey = idx + 1,
+            name = c.name,
+            role = c.role,
+            externalIds = c.resolvedExternalIds,
+            sourceName = c.name,
+          )
         }
       } else {
         listOf(EditableContributorRow(1, "", ContributorRole.AUTHOR))

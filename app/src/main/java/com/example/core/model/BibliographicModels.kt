@@ -9,7 +9,29 @@ data class CandidateContributor(
   val name: String,
   val role: ContributorRole = ContributorRole.AUTHOR,
   val externalId: String? = null,
-)
+  val externalIds: Map<String, String> = emptyMap(),
+) {
+  /** Structured external identifiers by source, including the legacy single-id field. */
+  val resolvedExternalIds: Map<String, String>
+    get() =
+      buildMap {
+        externalIds.forEach { (source, id) ->
+          val cleanId = id.trim()
+          if (source.isNotBlank() && cleanId.isNotEmpty()) put(source.trim(), cleanId)
+        }
+        val legacy = externalId?.trim().orEmpty()
+        when {
+          legacy.matches(Regex("Q[0-9]+")) -> if (KEY_WIKIDATA_AUTHOR !in this) put(KEY_WIKIDATA_AUTHOR, legacy)
+          legacy.removePrefix("/authors/").matches(Regex("OL[0-9]+A")) ->
+            if (KEY_OPENLIBRARY_AUTHOR !in this) put(KEY_OPENLIBRARY_AUTHOR, legacy.removePrefix("/authors/"))
+        }
+      }
+
+  companion object {
+    const val KEY_OPENLIBRARY_AUTHOR = "openlibrary_author"
+    const val KEY_WIKIDATA_AUTHOR = "wikidata_author"
+  }
+}
 
 @Immutable
 @Serializable

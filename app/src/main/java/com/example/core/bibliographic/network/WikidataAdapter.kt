@@ -223,6 +223,8 @@ class WikidataAdapter(
                           name = name,
                           role = if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR,
                           externalId = aq,
+                          externalIds =
+                            mapOf(CandidateContributor.KEY_WIKIDATA_AUTHOR to aq),
                         )
                       }
                     }

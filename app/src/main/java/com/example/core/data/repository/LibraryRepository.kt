@@ -683,6 +683,9 @@ class RoomLibraryRepository(
         editionId = editionId,
         contributors = submission.contributors.filter { it.role.isEditionSpecificByDefault },
       )
+      // Work-level contributors keep their existing links, but identifiers captured
+      // with this edition still land on the contributor rows that already exist.
+      mergeExternalIdsIntoExistingContributors(submission.contributors)
       syncWorkFtsIndexInternal(workId)
       editionId
     }
@@ -1313,7 +1316,7 @@ class RoomLibraryRepository(
     // Fallback if only edition-level roles existed and we missed saving them to links
     if (editionId == null && editionLevel.isNotEmpty()) {
       editionLevel.forEachIndexed { idx, cand ->
-        val cid = getOrCreateContributorId(cDao, cand.name) ?: return@forEachIndexed
+        val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
         cDao.insertContributionLink(
           ContributionLinkEntity(
             workId = workId,
@@ -1333,7 +1336,7 @@ class RoomLibraryRepository(
   ) {
     val cDao = contributorDao ?: return
     contributors.forEachIndexed { index, cand ->
-      val cid = getOrCreateContributorId(cDao, cand.name) ?: return@forEachIndexed
+      val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
       cDao.insertContributionLink(
         ContributionLinkEntity(
           workId = workId,
@@ -1353,7 +1356,7 @@ class RoomLibraryRepository(
   ) {
     val cDao = contributorDao ?: return
     contributors.forEachIndexed { index, cand ->
-      val cid = getOrCreateContributorId(cDao, cand.name) ?: return@forEachIndexed
+      val cid = getOrCreateContributorId(cDao, cand) ?: return@forEachIndexed
       cDao.insertContributionLink(
         ContributionLinkEntity(
           workId = workId,
@@ -1366,14 +1369,80 @@ class RoomLibraryRepository(
     }
   }
 
-  private suspend fun getOrCreateContributorId(cDao: ContributorDao, rawName: String): Long? {
-    val trimmed = rawName.trim()
+  private suspend fun getOrCreateContributorId(
+    cDao: ContributorDao,
+    candidate: CandidateContributor,
+  ): Long? {
+    val trimmed = candidate.name.trim()
     val norm = BibliographicMath.normalizeText(trimmed)
     if (trimmed.isEmpty() || norm.isEmpty()) return null
-    cDao.findByNormalizedName(norm)?.let { return it.id }
-    return runCatching {
-      cDao.insertContributor(ContributorEntity(name = trimmed, normalizedName = norm))
-    }.getOrNull() ?: cDao.findByNormalizedName(norm)?.id
+    cDao.findByNormalizedName(norm)?.let { existing ->
+      mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
+      return existing.id
+    }
+    val externalIdsJson =
+      candidate.resolvedExternalIds.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
+    val insertedId =
+      runCatching {
+        cDao.insertContributor(
+          ContributorEntity(
+            name = trimmed,
+            normalizedName = norm,
+            externalIdsJson = externalIdsJson,
+          )
+        )
+      }.getOrNull()
+    if (insertedId != null) return insertedId
+    // Lost a race against the unique normalized-name index: merge into the winner.
+    return cDao.findByNormalizedName(norm)?.also { existing ->
+      mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
+    }?.id
+  }
+
+  /**
+   * Merges structured external identifiers into an existing contributor. Identifiers
+   * already stored always win: an update carrying no id, a blank id, or a conflicting
+   * id for the same source never erases or replaces a valid stored identifier, while
+   * identifiers from new sources are added alongside the existing ones.
+   */
+  private suspend fun mergeContributorExternalIds(
+    cDao: ContributorDao,
+    existing: ContributorEntity,
+    incoming: Map<String, String>,
+  ) {
+    val cleanIncoming =
+      incoming
+        .mapKeys { it.key.trim() }
+        .mapValues { it.value.trim() }
+        .filterKeys { it.isNotEmpty() }
+        .filterValues { it.isNotEmpty() }
+    if (cleanIncoming.isEmpty()) return
+    val storedRaw = existing.externalIdsJson?.trim().orEmpty()
+    val stored =
+      if (storedRaw.isEmpty()) {
+        emptyMap()
+      } else {
+        runCatching { json.decodeFromString<Map<String, String>>(storedRaw) }.getOrNull()
+          ?: return // Unparseable stored value: preserve it untouched rather than lose data.
+      }
+    val merged = cleanIncoming + stored
+    if (merged == stored) return
+    cDao.updateContributorExternalIds(existing.id, json.encodeToString(merged))
+  }
+
+  /** Adds identifiers to contributors that already exist, without creating rows or links. */
+  private suspend fun mergeExternalIdsIntoExistingContributors(
+    contributors: List<CandidateContributor>,
+  ) {
+    val cDao = contributorDao ?: return
+    contributors.forEach { candidate ->
+      if (candidate.resolvedExternalIds.isEmpty()) return@forEach
+      val norm = BibliographicMath.normalizeText(candidate.name.trim())
+      if (norm.isEmpty()) return@forEach
+      cDao.findByNormalizedName(norm)?.let { existing ->
+        mergeContributorExternalIds(cDao, existing, candidate.resolvedExternalIds)
+      }
+    }
   }
 
   private fun formatPrimaryAuthors(contributors: List<CandidateContributor>): String =
