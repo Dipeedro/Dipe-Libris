@@ -198,8 +198,7 @@ internal fun BookDetailScreen(
         remember(editions, uiState.focusedEditionId) {
           editions.indexOfFirst { it.edition.id == uiState.focusedEditionId }.takeIf { it >= 0 } ?: 0
         }
-      val focusedEditionWithCopies: EditionWithBookCopies? = editions.getOrNull(focusedIndex)
-      val focusedEdition = focusedEditionWithCopies?.edition
+      val focusedEdition = editions.getOrNull(focusedIndex)?.edition
 
       val lazyListState = rememberLazyListState()
       val scrollToEdition: (Long) -> Unit = { targetEditionId ->
@@ -305,18 +304,6 @@ internal fun BookDetailScreen(
                 onUpdateStatus = actions.onUpdateStatus,
                 modifier = Modifier.padding(horizontal = horizontalPadding),
               )
-            }
-
-            if (focusedEdition != null) {
-              item(key = "detail_copies", contentType = "copies_section") {
-                EditionCopiesSection(
-                  copies = focusedEditionWithCopies.copies,
-                  activeJourney = activeJourney,
-                  onEditCopy = { copy -> modalState.editingCopy = copy },
-                  onSwitchToCopy = actions.onSwitchActiveCopy,
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
-                )
-              }
             }
 
             if (!work.activeSynopsis.isNullOrBlank()) {

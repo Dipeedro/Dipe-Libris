@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -282,16 +283,23 @@ class BookDetailMinimalistLayoutTest {
       .performScrollToNode(hasTestTag("book_detail_status_reading"))
     composeTestRule.onNodeWithTag("book_detail_status_reading").assertIsDisplayed()
 
-    // Redundant Add Copy and Open Diary actions are no longer duplicated inline in Book Detail
+    // Redundant Add Copy, Edit Copy, and Open Diary actions are no longer inline in Book Detail
     composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
-
-    // Existing copy card remains visible
-    assertTrue(
+    composeTestRule.onNodeWithTag("book_detail_copy_100").assertDoesNotExist()
+    val statusBounds =
+      composeTestRule.onNodeWithTag("book_detail_status_reading").getUnclippedBoundsInRoot()
+    val inlineCopyLabelsBelowStatus =
       composeTestRule
         .onAllNodes(androidx.compose.ui.test.hasText("Estante sala"))
         .fetchSemanticsNodes()
-        .isNotEmpty()
+        .filter { node ->
+          node.boundsInRoot.top >
+            with(composeTestRule.density) { statusBounds.top.toPx() }
+        }
+    assertTrue(
+      "Expected no copy card/label below status pills, found $inlineCopyLabelsBelowStatus",
+      inlineCopyLabelsBelowStatus.isEmpty(),
     )
 
     // Synopsis, contributors, and historical diary note remain visible
@@ -310,13 +318,25 @@ class BookDetailMinimalistLayoutTest {
       .performScrollToNode(androidx.compose.ui.test.hasText("Anotação sobre a ambiguidade do narrador."))
     composeTestRule.onNodeWithText("Anotação sobre a ambiguidade do narrador.").assertIsDisplayed()
 
-    // Edit sheet headers remain intact and still provide Edit Edition + Add Copy
+    // Edit sheet headers remain intact and provide Edit Edition, Edit Copy, and Add Copy
     composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_work).uppercase()).assertIsDisplayed()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_editions).uppercase()).assertIsDisplayed()
     composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_library).uppercase()).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("copy_label_input")
+      .assert(androidx.compose.ui.test.hasText("Estante sala"))
+    composeTestRule.onNodeWithTag("copy_cancel_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet_add_copy_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()

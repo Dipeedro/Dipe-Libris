@@ -751,7 +751,7 @@ class Phase2UiFlowsTest {
     var uiState by
       mutableStateOf<BookDetailUiState>(BookDetailUiState.Loading)
     var updatedWorkDetails: Work? = null
-    var switchedCopyPair: Pair<Long, Long>? = null
+    var updatedCopyPair: Pair<Long, Boolean>? = null
     var updatedStatus: ReadingStatus? = null
 
     composeTestRule.setContent {
@@ -771,7 +771,7 @@ class Phase2UiFlowsTest {
                 uiState = current.copy(focusedEditionId = targetId)
               }
             },
-            onSwitchActiveCopy = { sessionId, copyId -> switchedCopyPair = sessionId to copyId },
+            onUpdateCopy = { copy, setAsActive -> updatedCopyPair = copy.id to setAsActive },
             onUpdateWorkDetails = { updatedWorkDetails = it },
           )
         }
@@ -838,18 +838,26 @@ class Phase2UiFlowsTest {
       .performScrollToNode(hasText("Penguin"))
     composeTestRule.onNodeWithText("Penguin").performScrollTo().assertIsDisplayed()
 
-    // Copy on edition 2 is not active -> can switch active copy
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_read_copy_701"))
-    composeTestRule.onNodeWithTag("book_detail_read_copy_701").performClick()
-    assertEquals(800L to 701L, switchedCopyPair)
+    // Copy card is no longer inline; open Edit sheet -> Edit copy -> switch active copy -> Save
+    composeTestRule.onNodeWithTag("book_detail_copy_701").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_active_switch").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("copy_save_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertDoesNotExist()
+    assertEquals(701L to true, updatedCopyPair)
 
     // Jump back to active reading edition (70L) via CurrentReadingJourneySection button
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
     composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_jump_reading_edition_button"))
-    composeTestRule.onNodeWithTag("book_detail_jump_reading_edition_button").performClick()
+      .onNodeWithTag("book_detail_jump_reading_edition_button")
+      .performScrollTo()
+      .performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000) {
       (uiState as? BookDetailUiState.Loaded)?.focusedEditionId == 70L
     }

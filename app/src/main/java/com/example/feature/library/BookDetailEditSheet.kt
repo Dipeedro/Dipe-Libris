@@ -16,15 +16,23 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +46,9 @@ import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.components.EditorialModalBottomSheet
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.HairlineDivider
+import com.example.core.designsystem.components.copyMediaTypeLabel
+import com.example.core.model.BookCopy
+import com.example.core.model.CopyMediaType
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 
@@ -50,6 +61,8 @@ import com.example.core.model.EditionWithBookCopies
 internal fun BookDetailEditSheet(
   editions: List<EditionWithBookCopies>,
   focusedEdition: Edition?,
+  focusedEditionCopies: List<BookCopy> = emptyList(),
+  activeReadingCopyId: Long? = null,
   isCheckingUpdates: Boolean,
   isFeaturedOnHome: Boolean,
   isDeleting: Boolean,
@@ -58,6 +71,7 @@ internal fun BookDetailEditSheet(
   onCheckMetadataUpdates: () -> Unit,
   onToggleFeaturedOnHome: (Boolean) -> Unit,
   onOpenEditionEdit: (Edition) -> Unit,
+  onOpenEditCopy: (BookCopy) -> Unit = {},
   onOpenAddCopy: (Edition) -> Unit = {},
   onSetPrimaryEdition: (Long) -> Unit,
   onOpenAddEdition: () -> Unit,
@@ -65,6 +79,7 @@ internal fun BookDetailEditSheet(
   onRequestDeleteEdition: (Edition) -> Unit,
   onRequestDeleteBook: () -> Unit,
 ) {
+  var copiesExpanded by remember(focusedEdition?.id) { mutableStateOf(false) }
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetTestTag = "book_detail_edit_sheet",
@@ -148,6 +163,62 @@ internal fun BookDetailEditSheet(
             showChevron = true,
             onClick = { onOpenEditionEdit(focusedEdition) },
           )
+          if (focusedEditionCopies.size == 1) {
+            val singleCopy = focusedEditionCopies.single()
+            val singleCopyLabel =
+              singleCopy.label?.takeIf { it.isNotBlank() }
+                ?: copyMediaTypeLabel(singleCopy.mediaType)
+            EditSheetActionRow(
+              label = stringResource(R.string.copy_edit_title),
+              supportingText = singleCopyLabel,
+              icon =
+                if (singleCopy.mediaType == CopyMediaType.DIGITAL) Icons.Outlined.TabletAndroid
+                else Icons.Outlined.AutoStories,
+              testTag = "book_detail_edit_sheet_edit_copy_button",
+              showChevron = true,
+              onClick = { onOpenEditCopy(singleCopy) },
+            )
+          } else if (focusedEditionCopies.size >= 2) {
+            EditSheetActionRow(
+              label = stringResource(R.string.copy_edit_title),
+              icon = Icons.Outlined.AutoStories,
+              testTag = "book_detail_edit_sheet_edit_copy_button",
+              trailingIcon =
+                if (copiesExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+              onClick = { copiesExpanded = !copiesExpanded },
+            )
+            if (copiesExpanded) {
+              val activeBadgeLabel = stringResource(R.string.copy_active_reading_badge)
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(start = DipeSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
+              ) {
+                focusedEditionCopies.forEach { copy ->
+                  val isActiveCopy = activeReadingCopyId == copy.id
+                  val copyTitle =
+                    copy.label?.takeIf { it.isNotBlank() } ?: copyMediaTypeLabel(copy.mediaType)
+                  val copyMeta =
+                    listOfNotNull(
+                      copyMediaTypeLabel(copy.mediaType),
+                      copy.locationOrPlatform?.takeIf { it.isNotBlank() },
+                      copy.physicalFormat?.takeIf { it.isNotBlank() },
+                      if (isActiveCopy) activeBadgeLabel else null,
+                    ).joinToString(" · ")
+                  EditSheetActionRow(
+                    label = copyTitle,
+                    supportingText = copyMeta,
+                    icon =
+                      if (copy.mediaType == CopyMediaType.DIGITAL) Icons.Outlined.TabletAndroid
+                      else Icons.AutoMirrored.Outlined.MenuBook,
+                    accentTint = if (isActiveCopy) MaterialTheme.colorScheme.secondary else null,
+                    testTag = "book_detail_edit_sheet_copy_${copy.id}",
+                    showChevron = true,
+                    onClick = { onOpenEditCopy(copy) },
+                  )
+                }
+              }
+            }
+          }
           EditSheetActionRow(
             label = stringResource(R.string.book_detail_add_copy),
             icon = Icons.Outlined.Add,
@@ -229,6 +300,7 @@ private fun EditSheetActionRow(
   isDestructive: Boolean = false,
   isolatedDestructive: Boolean = false,
   showChevron: Boolean = false,
+  trailingIcon: ImageVector? = null,
   accentTint: Color? = null,
   supportingText: String? = null,
   supportingTestTag: String? = null,
@@ -291,9 +363,11 @@ private fun EditSheetActionRow(
           )
         }
       }
-      if (showChevron) {
+      val resolvedTrailingIcon =
+        trailingIcon ?: if (showChevron) Icons.AutoMirrored.Outlined.KeyboardArrowRight else null
+      if (resolvedTrailingIcon != null) {
         Icon(
-          imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+          imageVector = resolvedTrailingIcon,
           contentDescription = null,
           tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
           modifier = Modifier.size(18.dp),

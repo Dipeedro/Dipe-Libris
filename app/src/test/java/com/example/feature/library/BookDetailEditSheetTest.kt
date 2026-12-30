@@ -11,9 +11,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.designsystem.DipeLibrisTheme
@@ -24,7 +27,9 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
+import com.example.core.model.BookCopy
 import com.example.core.model.BookDetailAggregate
+import com.example.core.model.CopyMediaType
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.ReadingStatus
@@ -200,6 +205,8 @@ class BookDetailEditSheetTest {
     composeTestRule.onNodeWithTag("book_detail_check_updates_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_feature_home_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_edit_edition_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_add_copy_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_add_edition_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().assertIsDisplayed()
 
@@ -322,5 +329,138 @@ class BookDetailEditSheetTest {
     composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_delete_confirm_button").performClick()
     assertTrue(deletedBook)
+  }
+
+  @Test
+  fun singleCopyEditActionIsMovedToEditSheetAndSavesSameCopy() {
+    val ctx = ptContext()
+    val copy = BookCopy(id = 201L, editionId = 10L, label = "Estante sala")
+    var savedCopy: BookCopy? = null
+    val state =
+      BookDetailUiState.Loaded(
+        detail =
+          BookDetailAggregate(
+            work = sampleWork().copy(activeSynopsis = "Sinopse de teste."),
+            editions = listOf(EditionWithBookCopies(editionOne(), listOf(copy))),
+            activeJourney = null,
+            journeys = emptyList(),
+          ),
+        diaryNotes = emptyList(),
+        focusedEditionId = 10L,
+      )
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides ctx,
+        LocalConfiguration provides ctx.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme {
+          BookDetailScreen(
+            uiState = state,
+            widthClass = WindowWidthClass.COMPACT,
+            onToggleFavorite = {},
+            onUpdateStatus = {},
+            onOpenDiary = {},
+            onConfirmDelete = {},
+            onNavigateBack = {},
+            onUpdateCopy = { updated, _ -> savedCopy = updated },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Not present inline between status pills and synopsis
+    composeTestRule.onNodeWithTag("book_detail_copy_201").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Estante sala").assertDoesNotExist()
+
+    // Present once in the Edit sheet alongside Editar edição and Novo exemplar
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(
+      1,
+      composeTestRule.onAllNodesWithTag("book_detail_edit_sheet_edit_copy_button").fetchSemanticsNodes().size,
+    )
+    composeTestRule.onNodeWithTag("book_detail_edit_edition_button").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Editar exemplar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_label_input").performTextReplacement("Estante escritório")
+    composeTestRule.onNodeWithTag("copy_save_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(201L, savedCopy?.id)
+    assertEquals("Estante escritório", savedCopy?.label)
+  }
+
+  @Test
+  fun multipleCopiesExpandInEditSheetAndEditExactSelectedCopy() {
+    val ctx = ptContext()
+    val copyA = BookCopy(id = 201L, editionId = 10L, label = "Capa dura", mediaType = CopyMediaType.PHYSICAL)
+    val copyB = BookCopy(id = 202L, editionId = 10L, label = "Kindle", mediaType = CopyMediaType.DIGITAL)
+    var savedCopy: BookCopy? = null
+    val state =
+      BookDetailUiState.Loaded(
+        detail =
+          BookDetailAggregate(
+            work = sampleWork().copy(activeSynopsis = "Sinopse de teste."),
+            editions = listOf(EditionWithBookCopies(editionOne(), listOf(copyA, copyB))),
+            activeJourney = null,
+            journeys = emptyList(),
+          ),
+        diaryNotes = emptyList(),
+        focusedEditionId = 10L,
+      )
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides ctx,
+        LocalConfiguration provides ctx.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme {
+          BookDetailScreen(
+            uiState = state,
+            widthClass = WindowWidthClass.COMPACT,
+            onToggleFavorite = {},
+            onUpdateStatus = {},
+            onOpenDiary = {},
+            onConfirmDelete = {},
+            onNavigateBack = {},
+            onUpdateCopy = { updated, _ -> savedCopy = updated },
+          )
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_copy_201").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_copy_202").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(
+      1,
+      composeTestRule.onAllNodesWithTag("book_detail_edit_sheet_edit_copy_button").fetchSemanticsNodes().size,
+    )
+    // Expand inline copy picker
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_copy_201").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_copy_202").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("copy_editor_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Kindle").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("copy_label_input").performTextReplacement("Kobo Clara")
+    composeTestRule.onNodeWithTag("copy_save_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(202L, savedCopy?.id)
+    assertEquals("Kobo Clara", savedCopy?.label)
   }
 }

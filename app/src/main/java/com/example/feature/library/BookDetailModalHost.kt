@@ -31,9 +31,13 @@ internal fun BookDetailModalHost(
   val activeJourney = detail.activeJourney
 
   if (modalState.showEditActionsSheet) {
+    val focusedEditionCopies =
+      editions.firstOrNull { it.edition.id == focusedEdition?.id }?.copies.orEmpty()
     BookDetailEditSheet(
       editions = editions,
       focusedEdition = focusedEdition,
+      focusedEditionCopies = focusedEditionCopies,
+      activeReadingCopyId = activeJourney?.copy?.id,
       isCheckingUpdates = isCheckingUpdates,
       isFeaturedOnHome = isFeaturedOnHome,
       isDeleting = isDeleting,
@@ -50,6 +54,10 @@ internal fun BookDetailModalHost(
       onOpenEditionEdit = { edition ->
         modalState.showEditActionsSheet = false
         modalState.editingEdition = edition
+      },
+      onOpenEditCopy = { copy ->
+        modalState.showEditActionsSheet = false
+        modalState.editingCopy = copy
       },
       onOpenAddCopy = { edition ->
         modalState.showEditActionsSheet = false
