@@ -116,6 +116,24 @@ class BookDetailViewModel(
   private val isDeleting = MutableStateFlow(false)
   private val isCheckingUpdates = MutableStateFlow(false)
   private val focusedEditionId = MutableStateFlow<Long?>(null)
+  private var missingSynopsisCheckStarted = false
+
+  init {
+    val updater = metadataUpdateRepository
+    if (updater != null) {
+      viewModelScope.launch {
+        libraryRepository.observeBookDetail(workId).collect { detail ->
+          if (!missingSynopsisCheckStarted && detail != null && detail.work.activeSynopsis.isNullOrBlank()) {
+            missingSynopsisCheckStarted = true
+            val preferredLang = preferencesRepository?.preferences?.first()?.language?.tag
+            runCatching {
+              updater.checkMissingSynopsisForWork(workId = workId, preferredLanguage = preferredLang)
+            }
+          }
+        }
+      }
+    }
+  }
 
   val uiState: StateFlow<BookDetailUiState> =
     combine(

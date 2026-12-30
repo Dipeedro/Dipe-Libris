@@ -3,10 +3,13 @@ package com.example.core.data.repository
 import androidx.room.withTransaction
 import com.example.core.bibliographic.domain.HybridSearchOrchestrator
 import com.example.core.bibliographic.domain.MetadataDiffAnalyzer
+import com.example.core.bibliographic.domain.SynopsisSelector
+import com.example.core.bibliographic.domain.WorkEditMask
 import com.example.core.data.local.db.BookDao
 import com.example.core.data.local.db.DipeLibrisDatabase
 import com.example.core.data.local.db.EditionDao
 import com.example.core.data.local.db.MetadataSuggestionDao
+import com.example.core.data.local.db.MetadataSuggestionEntity
 import com.example.core.data.local.media.CoverStorageManager
 import com.example.core.model.BibliographicMath
 import com.example.core.model.MetadataSuggestionScope
@@ -24,6 +27,8 @@ interface MetadataUpdateRepository {
 
   suspend fun checkUpdatesForWork(workId: Long, preferredLanguage: String? = null): Int
 
+  suspend fun checkMissingSynopsisForWork(workId: Long, preferredLanguage: String? = null): Int
+
   suspend fun checkUpdatesForLibrary(preferredLanguage: String? = null): LibraryUpdateCheckSummary
 
   suspend fun acceptSuggestion(suggestionId: Long)
@@ -40,6 +45,10 @@ class DefaultMetadataUpdateRepository(
   private val coverStorageManager: CoverStorageManager,
   private val database: DipeLibrisDatabase,
 ) : MetadataUpdateRepository {
+
+  private val missingSynopsisLock = Any()
+  private val missingSynopsisInFlight = mutableSetOf<Long>()
+  private val missingSynopsisAttempted = mutableSetOf<Long>()
 
   override fun observePendingSuggestionsCount(): Flow<Int> =
     suggestionDao.observeTotalPendingCount()
@@ -76,6 +85,94 @@ class DefaultMetadataUpdateRepository(
     }
     return discovered.size
   }
+
+  override suspend fun checkMissingSynopsisForWork(
+    workId: Long,
+    preferredLanguage: String?,
+  ): Int {
+    synchronized(missingSynopsisLock) {
+      if (workId in missingSynopsisInFlight || workId in missingSynopsisAttempted) return 0
+      missingSynopsisInFlight.add(workId)
+    }
+    try {
+      val detail = libraryRepository.observeBookDetail(workId).first() ?: return 0
+      if (!canSearchMissingSynopsis(detail.work.activeSynopsis, detail.work.isSynopsisCustomized, detail.work.userEditedMask)) {
+        return 0
+      }
+      val existing = suggestionDao.getAllForWork(workId)
+      if (existing.any {
+          it.fieldName == MetadataDiffAnalyzer.FIELD_SYNOPSIS &&
+            it.status == MetadataSuggestionStatus.PENDING
+        }
+      ) {
+        return 0
+      }
+      val isbns =
+        detail.editions.flatMap { ed ->
+          listOfNotNull(ed.edition.isbn13, ed.edition.isbn10, ed.edition.isbn)
+        }.distinct()
+      val candidates =
+        orchestrator.fetchCandidatesForBookUpdate(
+          title = detail.work.title,
+          author = detail.work.author,
+          isbns = isbns,
+          preferredLanguage = preferredLanguage,
+        )
+      val primaryEdition =
+        detail.editions.firstOrNull { it.edition.isPrimary }?.edition
+          ?: detail.editions.firstOrNull()?.edition
+      val best =
+        SynopsisSelector.rankAndDeduplicate(
+          candidates = candidates.flatMap { it.synopsisCandidates },
+          preferredLanguage = preferredLanguage,
+          editionLanguage = primaryEdition?.language,
+        ).firstOrNull() ?: return 0
+      if (existing.any {
+          it.fieldName == MetadataDiffAnalyzer.FIELD_SYNOPSIS &&
+            it.suggestedValue == best.text &&
+            (it.status == MetadataSuggestionStatus.PENDING ||
+              it.status == MetadataSuggestionStatus.REJECTED)
+        }
+      ) {
+        return 0
+      }
+      val latest = libraryRepository.observeBookDetail(workId).first() ?: return 0
+      if (!canSearchMissingSynopsis(latest.work.activeSynopsis, latest.work.isSynopsisCustomized, latest.work.userEditedMask)) {
+        return 0
+      }
+      suggestionDao.insertSuggestions(
+        listOf(
+          MetadataSuggestionEntity(
+            workId = workId,
+            editionId = null,
+            scope = MetadataSuggestionScope.WORK,
+            fieldName = MetadataDiffAnalyzer.FIELD_SYNOPSIS,
+            currentValue = null,
+            suggestedValue = best.text,
+            sourceName = best.source.displayName,
+            reason = MetadataDiffAnalyzer.REASON_MISSING_FIELD,
+            confidenceScore = best.score,
+            status = MetadataSuggestionStatus.PENDING,
+          )
+        )
+      )
+      return 1
+    } finally {
+      synchronized(missingSynopsisLock) {
+        missingSynopsisInFlight.remove(workId)
+        missingSynopsisAttempted.add(workId)
+      }
+    }
+  }
+
+  private fun canSearchMissingSynopsis(
+    activeSynopsis: String?,
+    isSynopsisCustomized: Boolean,
+    userEditedMask: Long,
+  ): Boolean =
+    activeSynopsis.isNullOrBlank() &&
+      !isSynopsisCustomized &&
+      !WorkEditMask.isLocked(userEditedMask, WorkEditMask.SYNOPSIS)
 
   override suspend fun checkUpdatesForLibrary(preferredLanguage: String?): LibraryUpdateCheckSummary {
     val allBooks = libraryRepository.observeAllBooks().first()
