@@ -514,6 +514,7 @@ class ContributorIdentityRepository(
         "photoLocalStoredAtEpochMillis" to {
           it.photoLocalStoredAtEpochMillis?.toString()
         },
+        "photoReferencesJson" to { it.photoReferencesJson },
       )
     fun clean(value: String?): String? = value?.trim()?.takeIf { it.isNotBlank() }
     return fields.mapNotNull { (field, value) ->
@@ -623,7 +624,8 @@ internal fun ContributorEntity.hasProtectedCustomizedPhotoPackage(): Boolean =
     (!photoReference.isNullOrBlank() ||
       !photoSource.isNullOrBlank() ||
       !photoLocalPath.isNullOrBlank() ||
-      photoLocalStoredAtEpochMillis != null)
+      photoLocalStoredAtEpochMillis != null ||
+      !photoReferencesJson.isNullOrBlank())
 
 /** Null when the stored JSON is present but unparseable. */
 internal fun parseContributorExternalIds(raw: String?): Map<String, String>? {

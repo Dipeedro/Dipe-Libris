@@ -490,6 +490,7 @@
     <string name="detail_synopsis_collapse">Leia menos</string>
     <string name="author_in_your_library">Na sua biblioteca</string>
     <string name="author_source">Fonte: %1$s</string>
+    <string name="author_photo_credit_prefix">Foto:</string>
     <string name="author_photo_credit">Foto: %1$s</string>
     <string name="author_refresh">Atualizar informações</string>
     <string name="author_not_found">Autor não encontrado</string>

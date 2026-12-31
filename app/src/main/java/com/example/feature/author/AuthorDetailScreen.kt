@@ -377,7 +377,9 @@ private fun AuthorPortrait(
   presentation: AuthorPresentation,
   modifier: Modifier = Modifier,
 ) {
-  var photoVisible by remember(presentation.photoModel) { mutableStateOf(false) }
+  var displayedPhoto by remember(presentation.photos) {
+    mutableStateOf<AuthorPhotoOption?>(null)
+  }
   Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
     AuthorPhoto(
       presentation = presentation,
@@ -385,25 +387,24 @@ private fun AuthorPortrait(
       modifier = modifier.aspectRatio(4f / 5f),
       monogramFontSize = 56,
       testTag = "author_detail_portrait",
-      onPhotoVisibilityChanged = { photoVisible = it },
+      onDisplayedPhotoChanged = { displayedPhoto = it },
     )
-    val credit =
-      listOfNotNull(
-          presentation.photoAttribution,
-          presentation.photoLicense?.takeIf {
-            !it.contains("not-provided", ignoreCase = true)
-          },
-          authorSourceLabel(presentation.photoSourceLabel),
+    displayedPhoto?.takeIf { it.creditText.isNotBlank() }?.let { option ->
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+        verticalAlignment = Alignment.Top,
+      ) {
+        Text(
+          text = stringResource(R.string.author_photo_credit_prefix),
+          style = DipeTheme.typography.uiBodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        .distinct()
-        .joinToString(" · ")
-    if (credit.isNotBlank() && photoVisible) {
-      Text(
-        text = stringResource(R.string.author_photo_credit, credit),
-        style = DipeTheme.typography.uiBodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.testTag("author_detail_photo_credit"),
-      )
+        AuthorPhotoCredit(
+          option = option,
+          modifier = Modifier.weight(1f, fill = false),
+          testTag = "author_detail_photo_credit",
+        )
+      }
     }
   }
 }

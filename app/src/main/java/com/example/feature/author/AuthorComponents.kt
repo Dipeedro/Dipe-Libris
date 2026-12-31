@@ -16,6 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +29,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,10 +48,13 @@ import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 
 /**
- * Author photograph with an editorial Libron monogram fallback. The local
- * licensed file is preferred (offline); a remote reference is online display
- * only. A missing/corrupt file or a failed remote load falls back to the
- * monogram, never to a broken-image placeholder.
+ * Author photograph with an editorial Libron monogram fallback.
+ *
+ * Marco 5B.1: eligible references are attempted in deterministic order.
+ * A local file is tried before its own remote reference, then the next
+ * photograph. Each attempt advances at most once, so there is no retry
+ * loop; failure never deletes the persisted reference. The displayed
+ * option is reported so credit always matches the image actually shown.
  */
 @Composable
 fun AuthorPhoto(
@@ -50,17 +64,43 @@ fun AuthorPhoto(
   monogramFontSize: Int = 28,
   testTag: String = "author_photo",
   onPhotoVisibilityChanged: ((Boolean) -> Unit)? = null,
+  onDisplayedPhotoChanged: ((AuthorPhotoOption?) -> Unit)? = null,
 ) {
   val context = LocalContext.current
-  val model = presentation.photoModel
+  val options = presentation.photos
+  val optionsKey =
+    options.joinToString("|") { "${it.stableId}:${it.model}" }
+  var attemptIndex by remember(optionsKey) { mutableIntStateOf(0) }
+  val option = options.getOrNull(attemptIndex)
   val painter =
-    model?.let {
+    option?.let {
       rememberAsyncImagePainter(
-        model = ImageRequest.Builder(context).data(it).crossfade(false).build()
+        model =
+          ImageRequest.Builder(context)
+            .data(it.model)
+            // The painter is only attached after success, so it cannot
+            // learn its draw size from the Image. Give Coil an explicit
+            // bounded portrait target instead of leaving the request
+            // waiting for a size that would never arrive.
+            .size(800, 1000)
+            .crossfade(false)
+            .build()
       )
     }
   val loaded = painter?.state is AsyncImagePainter.State.Success
-  LaunchedEffect(loaded) { onPhotoVisibilityChanged?.invoke(loaded) }
+  val failed = painter?.state is AsyncImagePainter.State.Error
+  LaunchedEffect(optionsKey, attemptIndex, loaded, failed) {
+    if (loaded) {
+      onPhotoVisibilityChanged?.invoke(true)
+      onDisplayedPhotoChanged?.invoke(option)
+    } else {
+      onPhotoVisibilityChanged?.invoke(false)
+      onDisplayedPhotoChanged?.invoke(null)
+      if (failed && attemptIndex < options.lastIndex) {
+        attemptIndex++
+      }
+    }
+  }
   Box(
     modifier =
       modifier
@@ -92,6 +132,69 @@ fun AuthorPhoto(
 }
 
 /**
+ * Discreet credit for the photograph actually displayed. When a license
+ * URL is known, the license portion opens it; the rest stays plain text.
+ */
+@Composable
+fun AuthorPhotoCredit(
+  option: AuthorPhotoOption?,
+  modifier: Modifier = Modifier,
+  testTag: String = "author_photo_credit",
+  centered: Boolean = false,
+) {
+  val credit = option?.creditText?.takeIf { it.isNotBlank() } ?: return
+  val license = option.license?.takeIf {
+    !it.contains("not-provided", ignoreCase = true)
+  }
+  val licenseUrl = option.licenseUrl?.takeIf { it.startsWith("https://") }
+  val style =
+    DipeTheme.typography.uiBodySmall.copy(
+      fontSize = 11.sp,
+      lineHeight = 15.sp,
+      textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+    )
+  val color = MaterialTheme.colorScheme.onSurfaceVariant
+  if (license == null || licenseUrl == null || !credit.contains(license)) {
+    Text(
+      text = credit,
+      style = style,
+      color = color,
+      textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+      modifier = modifier.testTag(testTag),
+    )
+    return
+  }
+  val annotated =
+    buildAnnotatedString {
+      val licenseStart = credit.indexOf(license)
+      append(credit.substring(0, licenseStart))
+      withLink(
+        LinkAnnotation.Url(
+          url = licenseUrl,
+          styles =
+            TextLinkStyles(
+              style =
+                SpanStyle(
+                  color = color,
+                  textDecoration = TextDecoration.Underline,
+                )
+            ),
+        )
+      ) {
+        append(license)
+      }
+      append(credit.substring(licenseStart + license.length))
+    }
+  Text(
+    text = annotated,
+    style = style,
+    color = color,
+    textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+    modifier = modifier.testTag(testTag),
+  )
+}
+
+/**
  * Compact author presentation: circular photo/monogram, name with superior
  * hierarchy and one short occupation line when available. The whole block
  * is clickable by local contributor id. The centered variant stacks the
@@ -107,6 +210,9 @@ fun CompactAuthorBlock(
   centered: Boolean = false,
   testTag: String = "compact_author_block",
 ) {
+  var displayedPhoto by remember(presentation.photos) {
+    mutableStateOf<AuthorPhotoOption?>(null)
+  }
   if (centered) {
     Column(
       modifier =
@@ -125,8 +231,14 @@ fun CompactAuthorBlock(
         modifier = Modifier.size(photoSize),
         monogramFontSize = 20,
         testTag = "${testTag}_photo",
+        onDisplayedPhotoChanged = { displayedPhoto = it },
       )
       CompactAuthorTexts(presentation, testTag, centered = true)
+      AuthorPhotoCredit(
+        option = displayedPhoto,
+        testTag = "${testTag}_photo_credit",
+        centered = true,
+      )
     }
   } else {
     Row(
@@ -146,9 +258,14 @@ fun CompactAuthorBlock(
         modifier = Modifier.size(photoSize),
         monogramFontSize = 20,
         testTag = "${testTag}_photo",
+        onDisplayedPhotoChanged = { displayedPhoto = it },
       )
       Column(modifier = Modifier.weight(1f)) {
         CompactAuthorTexts(presentation, testTag, centered = false)
+        AuthorPhotoCredit(
+          option = displayedPhoto,
+          testTag = "${testTag}_photo_credit",
+        )
       }
     }
   }

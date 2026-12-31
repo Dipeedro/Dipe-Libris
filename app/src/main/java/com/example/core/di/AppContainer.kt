@@ -144,6 +144,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
       contributorDao = database.contributorDao(),
       source = HttpContributorEnrichmentSource(),
       photoStorage = contributorPhotoStorage,
+      identityRepository = contributorIdentityRepository,
     )
   }
 

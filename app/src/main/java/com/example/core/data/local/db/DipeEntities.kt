@@ -193,6 +193,12 @@ data class ContributorEntity(
   /** App-private local photo file, only for a known compatible license. */
   val photoLocalPath: String? = null,
   val photoLocalStoredAtEpochMillis: Long? = null,
+  /**
+   * Marco 5B.1: JSON collection of independently provenanced photograph
+   * references. When present this is the source of truth; the single-photo
+   * columns above mirror its first item for compatibility.
+   */
+  val photoReferencesJson: String? = null,
   @ColumnInfo(defaultValue = "'UNRESOLVED'")
   val identityResolutionState: String = IDENTITY_UNRESOLVED,
   val lastEnrichmentAtEpochMillis: Long? = null,
@@ -457,6 +463,13 @@ data class ContributorLinkWithNameRow(
   val photoReference: String? = null,
   val photoSource: String? = null,
   val photoLocalPath: String? = null,
+  val photoReferencesJson: String? = null,
+)
+
+/** Legacy local path plus the 5B.1 collection, for orphan cleanup. */
+data class ContributorPhotoStorageRow(
+  val photoLocalPath: String?,
+  val photoReferencesJson: String?,
 )
 
 /** One local contribution link joined to its work and linked edition, if any. */

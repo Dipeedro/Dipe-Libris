@@ -537,7 +537,7 @@ class AuthorDetailViewModel(
     // never combined into one apparently coherent provenance.
     val useOwnBiography = own.biography != null
     val useOwnOccupations = own.occupations.isNotEmpty()
-    val useOwnPhoto = own.photoLocalPath != null || own.photoRemoteUrl != null
+    val useOwnPhoto = own.photos.isNotEmpty()
     return base.copy(
       biography = if (useOwnBiography) own.biography else base.biography,
       biographySource =
@@ -557,6 +557,7 @@ class AuthorDetailViewModel(
       photoLicense = if (useOwnPhoto) own.photoLicense else base.photoLicense,
       photoSourceLabel =
         if (useOwnPhoto) own.photoSourceLabel else base.photoSourceLabel,
+      photos = if (useOwnPhoto) own.photos else base.photos,
     )
   }
 }

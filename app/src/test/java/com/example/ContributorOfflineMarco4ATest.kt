@@ -264,7 +264,7 @@ class ContributorOfflineMarco4ATest {
         .allowMainThreadQueries()
         .build()
     try {
-      assertEquals(9, migratedDb.openHelper.writableDatabase.version) // chain continues through Marco 5A 8->9
+      assertEquals(10, migratedDb.openHelper.writableDatabase.version) // chain continues through Marco 5B.1 9->10
       val machado = migratedDb.contributorDao().getContributorById(41)!!
       assertEquals("Bio preservada", machado.biography)
       assertEquals("wikimedia-commons:Machado.jpg", machado.photoReference)
@@ -413,7 +413,8 @@ class ContributorOfflineMarco4ATest {
     // The deterministic filename belongs to the inserted row id; rewrite the
     // local path through the DAO using that row's own expected file.
     val ownOldFile = photoStorage.writeValid(row.id, oldReference)
-    db.contributorDao().updateContributorLocalPhoto(row.id, ownOldFile.absolutePath, now - 1000)
+    db.contributorDao().updateContributorLocalPhoto(
+      row.id, row.photoReference, row.photoSource, ownOldFile.absolutePath, now - 1000)
     val newReference = "wikimedia-commons:Nova.jpg"
     photoStorage.failReferences += newReference
     source.wikidata =
@@ -502,7 +503,8 @@ class ContributorOfflineMarco4ATest {
         }
       }
     withTimeout(5_000) { firstEmission.await() }
-    db.contributorDao().updateContributorLocalPhoto(row.id, "/tmp/photo.jpg", now)
+    db.contributorDao().updateContributorLocalPhoto(
+      row.id, row.photoReference, row.photoSource, "/tmp/photo.jpg", now)
     val values = emissions.await()
     assertEquals(row.id, values[0]!!.id)
     assertNull(values[0]!!.photoLocalPath)

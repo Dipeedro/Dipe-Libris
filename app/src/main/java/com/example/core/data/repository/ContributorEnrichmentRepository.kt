@@ -6,7 +6,8 @@ import com.example.core.bibliographic.network.OpenLibraryAuthorData
 import com.example.core.bibliographic.network.WikidataAuthorData
 import com.example.core.data.local.db.ContributorDao
 import com.example.core.data.local.db.ContributorEntity
-import com.example.core.data.local.media.ContributorPhotoLicensePolicy
+import com.example.core.data.local.media.ContributorPhotoReference
+import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.data.local.media.ContributorPhotoStorage
 import com.example.core.data.local.media.InternalContributorPhotoStorage
 import com.example.core.model.CandidateContributor
@@ -56,10 +57,12 @@ data class ContributorEnrichmentResult(
  * - Only CONFIRMED_EXTERNAL rows are enriched automatically. UNRESOLVED and
  *   CONFLICT rows are never queried, and lookup is by OLID/QID only, never by
  *   name.
- * - Identifiers are never transferred and contributors are never merged here.
- * - When both OLID and QID exist, the cross-references each source declares
- *   about the other are checked before combining. A contradiction marks the
- *   row CONFLICT and merges nothing.
+ * - Contributors are never merged here and identifiers are never copied to
+ *   aliases. Marco 5B.1: a cross-reference declared by the already confirmed
+ *   source itself may complete the OLID/QID pair on the canonical row, but
+ *   only through the Marco 5A ownership validation. A contradiction or an
+ *   identifier owned by another group marks the row CONFLICT and merges
+ *   nothing; name matching never creates identity.
  * - Manually customized editorial data is never overwritten; external data
  *   only fills absent fields on customized rows. On non-customized rows a
  *   refresh may update fields, but empty/partial/failed responses never erase
@@ -67,11 +70,13 @@ data class ContributorEnrichmentResult(
  * - Biography selection: Portuguese first, otherwise the Open Library text in
  *   its original language. Fragments from different sources are never mixed
  *   into an artificial biography, and nothing is machine-translated.
- * - Photographs come only from the confirmed identifier. A Commons photograph
- *   with a known compatible license is preferred and stored in app-private
- *   persistent storage for offline use. An Open Library photograph without a
- *   declared license remains a remote reference with provenance and is never
- *   downloaded permanently or represented as offline.
+ * - Photographs come only from the confirmed identifier and coexist as
+ *   independently provenanced references. A Commons photograph with a known
+ *   compatible license and complete attribution is preferred and stored in
+ *   app-private persistent storage for offline use. An Open Library
+ *   photograph without a declared license remains a remote reference with
+ *   provenance and is never downloaded permanently or represented as
+ *   offline. Load failures never delete a reference.
  */
 class ContributorEnrichmentRepository(
   private val contributorDao: ContributorDao,
@@ -79,7 +84,10 @@ class ContributorEnrichmentRepository(
   private val photoStorage: ContributorPhotoStorage? = null,
   private val clock: () -> Long = { System.currentTimeMillis() },
   private val freshnessMillis: Long = DEFAULT_FRESHNESS_MILLIS,
+  identityRepository: ContributorIdentityRepository? = null,
 ) {
+  private val identityRepository =
+    identityRepository ?: ContributorIdentityRepository(contributorDao)
   private val inFlightLocks = ConcurrentHashMap<Long, Mutex>()
 
   suspend fun enrichIfNeeded(
@@ -114,7 +122,7 @@ class ContributorEnrichmentRepository(
     val ensured = ensureLocalPhoto(row, now)
     if (ensured != row) {
       val storedNewPhoto =
-        ensured.photoLocalPath != null && ensured.photoLocalPath != row.photoLocalPath
+        photoLocalPaths(ensured).any { it !in photoLocalPaths(row) }
       row = ensured
       if (storedNewPhoto && !forceRefresh) {
         return ContributorEnrichmentResult(ContributorEnrichmentOutcome.ENRICHED, row)
@@ -122,11 +130,11 @@ class ContributorEnrichmentRepository(
     }
 
     val ids = parseExternalIds(row.externalIdsJson).orEmpty()
-    val olid =
+    var olid =
       ids[CandidateContributor.KEY_OPENLIBRARY_AUTHOR]
         ?.trim()?.removePrefix("/authors/")
         ?.takeIf { HttpContributorEnrichmentSource.OLID_REGEX.matches(it) }
-    val qid =
+    var qid =
       ids[CandidateContributor.KEY_WIKIDATA_AUTHOR]
         ?.trim()?.takeIf { HttpContributorEnrichmentSource.QID_REGEX.matches(it) }
     if (olid == null && qid == null) {
@@ -146,10 +154,66 @@ class ContributorEnrichmentRepository(
     // Inside the freshness window, a missing offline photograph is the only
     // reason to consult a source again, and Wikidata/Commons is the only
     // source that can provide a licensed downloadable photograph.
-    val openLibrary =
+    var openLibrary =
       if (needsLicensedPhotoDiscovery) null
       else olid?.let { source.fetchOpenLibraryAuthor(it) }
-    val wikidata = qid?.let { source.fetchWikidataAuthor(it) }
+    var wikidata = qid?.let { source.fetchWikidataAuthor(it) }
+
+    // Marco 5B.1 cross-reference completion. Only the identifier declared
+    // by the already confirmed source is offered, and only for the missing
+    // side of the pair. Persistence goes through the 5A identity layer:
+    // existing identifiers are preserved, aliases receive nothing, and an
+    // identifier owned by another canonical group is a conflict, never a
+    // copy or an automatic local association.
+    var crossReferenceAdded = false
+    val declaredOlid =
+      if (olid == null) {
+        wikidata?.openLibraryId?.trim()?.removePrefix("/authors/")
+          ?.takeIf { HttpContributorEnrichmentSource.OLID_REGEX.matches(it) }
+      } else {
+        null
+      }
+    val declaredQid =
+      if (qid == null) {
+        openLibrary?.wikidataQid?.trim()
+          ?.takeIf { HttpContributorEnrichmentSource.QID_REGEX.matches(it) }
+      } else {
+        null
+      }
+    if (declaredOlid != null || declaredQid != null) {
+      if (!stillCanonicalSnapshot(row)) {
+        return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
+      }
+      val confirmation =
+        identityRepository.confirmExternalIdentity(
+          contributorId = row.id,
+          openLibraryOlid = declaredOlid,
+          wikidataQid = declaredQid,
+        )
+      if (!confirmation.succeeded) {
+        contributorDao.updateContributorIdentityState(
+          row.id,
+          ContributorEntity.IDENTITY_CONFLICT,
+        )
+        return ContributorEnrichmentResult(
+          ContributorEnrichmentOutcome.CONFLICT_DETECTED,
+          row.copy(identityResolutionState = ContributorEntity.IDENTITY_CONFLICT),
+        )
+      }
+      crossReferenceAdded = true
+      olid = olid ?: declaredOlid
+      qid = qid ?: declaredQid
+      row = contributorDao.getContributorById(row.id) ?: row
+      // The newly validated identifier makes the other source accessible in
+      // this same enrichment. Its failure does not undo the validated
+      // cross-reference or discard the first source's data.
+      if (declaredQid != null && wikidata == null) {
+        wikidata = source.fetchWikidataAuthor(declaredQid)
+      }
+      if (declaredOlid != null && openLibrary == null && !needsLicensedPhotoDiscovery) {
+        openLibrary = source.fetchOpenLibraryAuthor(declaredOlid)
+      }
+    }
 
     if (openLibrary == null && wikidata == null) {
       // Every applicable source failed to answer. Nothing is written, not even
@@ -182,9 +246,9 @@ class ContributorEnrichmentRepository(
     val plan = merge(row, openLibrary, wikidata, now)
     val merged = plan.contributor
     if (!stillCanonicalSnapshot(row)) {
-      if (merged.photoLocalPath != null && merged.photoLocalPath != row.photoLocalPath) {
-        runCatching { photoStorage?.deleteManaged(merged.photoLocalPath) }
-      }
+      plan.downloadedLocalPaths
+        .filter { it !in photoLocalPaths(row) }
+        .forEach { runCatching { photoStorage?.deleteManaged(it) } }
       return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
     }
     contributorDao.updateContributorEnrichment(
@@ -201,21 +265,21 @@ class ContributorEnrichmentRepository(
       photoSource = merged.photoSource,
       photoLocalPath = merged.photoLocalPath,
       photoLocalStoredAtEpochMillis = merged.photoLocalStoredAtEpochMillis,
+      photoReferencesJson = merged.photoReferencesJson,
       lastEnrichmentAtEpochMillis = merged.lastEnrichmentAtEpochMillis,
     )
-    // The previous file is removed only after the database points at its
-    // validated replacement (or at no local file).
-    if (
-      plan.previousLocalPathToDelete != null &&
-        plan.previousLocalPathToDelete != merged.photoLocalPath
-    ) {
-      runCatching { photoStorage?.deleteManaged(plan.previousLocalPathToDelete) }
-    }
-    if (merged.photoLocalPath != null && merged.photoLocalPath != row.photoLocalPath) {
+    // A replaced invalid file is removed only after the database points at
+    // its validated replacement. Files still referenced by any photograph
+    // in the collection are never deleted here.
+    plan.previousLocalPathsToDelete
+      .filter { it !in photoLocalPaths(merged) }
+      .forEach { runCatching { photoStorage?.deleteManaged(it) } }
+    if (photoLocalPaths(merged).any { it !in photoLocalPaths(row) }) {
       cleanupPhotoOrphans()
     }
     val changed =
-      merged.copy(lastEnrichmentAtEpochMillis = row.lastEnrichmentAtEpochMillis) != row
+      crossReferenceAdded ||
+        merged.copy(lastEnrichmentAtEpochMillis = row.lastEnrichmentAtEpochMillis) != row
     return ContributorEnrichmentResult(
       if (changed) ContributorEnrichmentOutcome.ENRICHED
       else ContributorEnrichmentOutcome.NO_DATA,
@@ -244,15 +308,21 @@ class ContributorEnrichmentRepository(
   ): Boolean {
     if (photoStorage == null || qid == null) return false
     if (row.hasProtectedCustomizedPhotoPackage()) return false
-    if (isLocalPhotoValid(row)) return false
-    return !ContributorPhotoLicensePolicy.isDownloadAllowed(row.photoReference, row.photoSource)
+    val references = effectivePhotoReferences(row)
+    if (references.any { it.downloadAllowed && isLocalPhotoValid(row.id, it) }) {
+      return false
+    }
+    // A known downloadable candidate is materialized by ensureLocalPhoto;
+    // only an author with no such candidate needs Wikidata discovery.
+    return references.none { it.downloadAllowed }
   }
 
   /**
-   * Downloads the already-persisted licensed photograph, if needed. A valid
-   * existing file is reused without network access. A missing/corrupt file is
-   * represented honestly by clearing the local path if re-download fails; the
-   * remote reference and provenance are preserved.
+   * Downloads an already-persisted licensed photograph, if needed. Every
+   * reference keeps its own local file. A valid existing file is reused
+   * without network access; a missing/corrupt file is cleared only on its
+   * own item when re-download fails, preserving the remote reference,
+   * provenance and every fallback reference.
    */
   private suspend fun ensureLocalPhoto(
     row: ContributorEntity,
@@ -262,40 +332,69 @@ class ContributorEnrichmentRepository(
     // deleted, whichever component of it is present.
     if (row.hasProtectedCustomizedPhotoPackage()) return row
     val storage = photoStorage ?: return row
-    val reference = row.photoReference?.trim().orEmpty()
-    if (!ContributorPhotoLicensePolicy.isDownloadAllowed(reference, row.photoSource)) {
-      return row
+    var references = effectivePhotoReferences(row)
+    var changed = false
+    for (item in references.filter { it.downloadAllowed }) {
+      if (isLocalPhotoValid(row.id, item)) continue
+      val downloadUrl = photoDisplayUrl(item.reference)
+      val stored =
+        downloadUrl?.let {
+          runCatching { storage.store(row.id, item.reference, it) }.getOrNull()
+        }
+      if (stored != null) {
+        if (!stillCanonicalSnapshot(row)) {
+          runCatching { storage.deleteManaged(stored.path) }
+          return row
+        }
+        references =
+          references.map {
+            if (it.reference == item.reference) {
+              it.copy(localPath = stored.path, localStoredAtEpochMillis = now)
+            } else {
+              it
+            }
+          }
+        changed = true
+        break
+      }
+      if (item.localPath != null || item.localStoredAtEpochMillis != null) {
+        references =
+          references.map {
+            if (it.reference == item.reference) {
+              it.copy(localPath = null, localStoredAtEpochMillis = null)
+            } else {
+              it
+            }
+          }
+        changed = true
+      }
+      // A transient failure on one reference does not delete it and does
+      // not prevent trying another downloadable reference.
     }
-    if (isLocalPhotoValid(row)) return row
-
-    val downloadUrl = photoDisplayUrl(reference) ?: return clearInvalidLocalPhoto(row)
-    val stored = runCatching { storage.store(row.id, reference, downloadUrl) }.getOrNull()
-      ?: return clearInvalidLocalPhoto(row)
-    if (!stillCanonicalSnapshot(row)) {
-      runCatching { storage.deleteManaged(stored.path) }
-      return row
-    }
-    contributorDao.updateContributorLocalPhoto(row.id, stored.path, now)
-    if (row.photoLocalPath != null && row.photoLocalPath != stored.path) {
-      runCatching { storage.deleteManaged(row.photoLocalPath) }
-    }
-    cleanupPhotoOrphans()
-    return row.copy(photoLocalPath = stored.path, photoLocalStoredAtEpochMillis = now)
-  }
-
-  private suspend fun clearInvalidLocalPhoto(row: ContributorEntity): ContributorEntity {
-    if (row.photoLocalPath == null && row.photoLocalStoredAtEpochMillis == null) return row
+    if (!changed) return row
     if (!stillCanonicalSnapshot(row)) return row
-    contributorDao.updateContributorLocalPhoto(row.id, null, null)
-    return row.copy(photoLocalPath = null, photoLocalStoredAtEpochMillis = null)
+    val updated = row.withPhotoReferences(references)
+    contributorDao.updateContributorLocalPhoto(
+      id = row.id,
+      photoReference = updated.photoReference,
+      photoSource = updated.photoSource,
+      photoLocalPath = updated.photoLocalPath,
+      photoLocalStoredAtEpochMillis = updated.photoLocalStoredAtEpochMillis,
+      photoReferencesJson = updated.photoReferencesJson,
+    )
+    cleanupPhotoOrphans()
+    return updated
   }
 
-  private suspend fun isLocalPhotoValid(row: ContributorEntity): Boolean {
+  private suspend fun isLocalPhotoValid(
+    contributorId: Long,
+    item: ContributorPhotoReference,
+  ): Boolean {
     val storage = photoStorage ?: return false
-    val reference = row.photoReference?.trim().orEmpty()
-    val localPath = row.photoLocalPath ?: return false
-    if (reference.isBlank()) return false
-    if (File(localPath).name != InternalContributorPhotoStorage.fileNameFor(row.id, reference)) {
+    val localPath = item.localPath ?: return false
+    if (File(localPath).name !=
+      InternalContributorPhotoStorage.fileNameFor(contributorId, item.reference)
+    ) {
       return false
     }
     return storage.resolveValidFile(localPath) != null
@@ -304,19 +403,57 @@ class ContributorEnrichmentRepository(
   private suspend fun cleanupPhotoOrphans() {
     val storage = photoStorage ?: return
     runCatching {
-      storage.cleanupOrphans(contributorDao.getContributorPhotoLocalPaths().toSet())
+      val validPaths =
+        contributorDao.getContributorPhotoStorageRows().flatMap { stored ->
+          buildList {
+            stored.photoLocalPath?.let { add(it) }
+            ContributorPhotoReferences.parse(stored.photoReferencesJson)
+              .mapNotNullTo(this) { it.localPath }
+          }
+        }.toSet()
+      storage.cleanupOrphans(validPaths)
     }
   }
 
-  private data class PhotoCandidate(
-    val reference: String,
-    val source: String,
-    val downloadAllowed: Boolean,
-  )
+  private fun effectivePhotoReferences(
+    row: ContributorEntity
+  ): List<ContributorPhotoReference> =
+    ContributorPhotoReferences.effective(
+      photoReferencesJson = row.photoReferencesJson,
+      photoReference = row.photoReference,
+      photoSource = row.photoSource,
+      photoLocalPath = row.photoLocalPath,
+      photoLocalStoredAtEpochMillis = row.photoLocalStoredAtEpochMillis,
+    )
+
+  private fun photoLocalPaths(row: ContributorEntity): Set<String> =
+    buildSet {
+      row.photoLocalPath?.let { add(it) }
+      effectivePhotoReferences(row).mapNotNullTo(this) { it.localPath }
+    }
+
+  /**
+   * Writes the collection as source of truth and mirrors its first item
+   * into the legacy single-photo columns.
+   */
+  private fun ContributorEntity.withPhotoReferences(
+    references: List<ContributorPhotoReference>
+  ): ContributorEntity {
+    val normalized = ContributorPhotoReferences.normalize(references)
+    val primary = normalized.firstOrNull()
+    return copy(
+      photoReference = primary?.reference,
+      photoSource = primary?.let { ContributorPhotoReferences.encodeLegacySource(it) },
+      photoLocalPath = primary?.localPath,
+      photoLocalStoredAtEpochMillis = primary?.localStoredAtEpochMillis,
+      photoReferencesJson = ContributorPhotoReferences.encode(normalized),
+    )
+  }
 
   private data class MergePlan(
     val contributor: ContributorEntity,
-    val previousLocalPathToDelete: String?,
+    val downloadedLocalPaths: List<String> = emptyList(),
+    val previousLocalPathsToDelete: List<String> = emptyList(),
   )
 
   private suspend fun merge(
@@ -367,98 +504,115 @@ class ContributorEnrichmentRepository(
 
     val commonsCandidate =
       wikidata?.imageFileName?.takeIf { it.isNotBlank() }?.let { fileName ->
-        val reference = "wikimedia-commons:$fileName"
-        val source = commonsPhotoSource(wikidata)
-        PhotoCandidate(
-          reference = reference,
-          source = source,
-          downloadAllowed =
-            ContributorPhotoLicensePolicy.isDownloadAllowed(reference, source),
+        ContributorPhotoReference(
+          reference = "wikimedia-commons:$fileName",
+          source = "wikimedia-commons",
+          externalId = fileName,
+          license = wikidata.imageLicense?.takeIf { it.isNotBlank() } ?: "unknown",
+          licenseUrl = wikidata.imageLicenseUrl?.takeIf { it.isNotBlank() },
+          artist = wikidata.imageArtist?.takeIf { it.isNotBlank() },
+          // No generic attribution is synthesized: a CC BY photograph
+          // without its own attribution/artist stays ineligible for display.
+          attribution = wikidata.imageAttribution?.takeIf { it.isNotBlank() },
+          credit = wikidata.imageCredit?.takeIf { it.isNotBlank() },
+          validationState = ContributorPhotoReference.VALIDATION_METADATA_VERIFIED,
         )
       }
-    val openLibraryCandidate =
-      openLibrary?.photoIds?.firstOrNull()?.let { photoId ->
-        PhotoCandidate(
+    val openLibraryCandidates =
+      openLibrary?.photoIds.orEmpty().distinct().filter { it > 0 }.map { photoId ->
+        ContributorPhotoReference(
           reference = "openlibrary:$photoId",
-          source = "openlibrary;license=not-provided-by-api;attribution=Open Library",
-          downloadAllowed = false,
+          source = "openlibrary",
+          externalId = photoId.toString(),
+          license = "not-provided-by-api",
+          attribution = "Open Library",
         )
       }
+    val incomingCandidates = listOfNotNull(commonsCandidate) + openLibraryCandidates
 
-    // A licensed Commons photograph wins because it can be stored offline.
-    // Otherwise Open Library remains the primary online display source, with
-    // Commons as fallback. A downloadable existing photograph is never
-    // downgraded to a remote-only replacement.
-    val existingDownloadAllowed =
-      ContributorPhotoLicensePolicy.isDownloadAllowed(row.photoReference, row.photoSource)
-    val incomingPhoto =
-      when {
-        commonsCandidate?.downloadAllowed == true -> commonsCandidate
-        existingDownloadAllowed && !row.photoReference.isNullOrBlank() -> null
-        openLibraryCandidate != null -> openLibraryCandidate
-        else -> commonsCandidate
-      }
+    val protectedPhotoPackage = row.hasProtectedCustomizedPhotoPackage()
+    val existingReferences = effectivePhotoReferences(row)
+    var references = existingReferences
+    val downloadedLocalPaths = mutableListOf<String>()
+    val previousLocalPathsToDelete = mutableListOf<String>()
 
-    var photoReference = row.photoReference
-    var photoSource = row.photoSource
-    var photoLocalPath = row.photoLocalPath
-    var photoLocalStoredAt = row.photoLocalStoredAtEpochMillis
-    var previousLocalPathToDelete: String? = null
-
-    val mayAcceptPhoto =
-      incomingPhoto != null && !row.hasProtectedCustomizedPhotoPackage()
-    if (mayAcceptPhoto) {
-      val sameReference = incomingPhoto.reference == row.photoReference
-      if (sameReference) {
-        // Provenance may become more complete (for example, a license that
-        // was unknown in Marco 3); the photograph itself does not change.
-        photoSource = incomingPhoto.source
-        if (incomingPhoto.downloadAllowed && !isLocalPhotoValid(row)) {
-          val stored = storeCandidate(row.id, incomingPhoto)
-          if (stored != null) {
-            previousLocalPathToDelete = row.photoLocalPath
-            photoLocalPath = stored
-            photoLocalStoredAt = now
-          } else if (photoLocalPath != null) {
-            // The old path was missing/corrupt; do not claim offline access.
-            previousLocalPathToDelete = photoLocalPath
-            photoLocalPath = null
-            photoLocalStoredAt = null
+    if (!protectedPhotoPackage && incomingCandidates.isNotEmpty()) {
+      val existingPrimaryReference = existingReferences.firstOrNull()?.reference
+      val incomingReferences = incomingCandidates.map { it.reference }.toSet()
+      val mergedByReference = linkedMapOf<String, ContributorPhotoReference>()
+      existingReferences.forEach { mergedByReference[it.reference] = it }
+      incomingCandidates.forEach { candidate ->
+        val existing = mergedByReference[candidate.reference]
+        mergedByReference[candidate.reference] =
+          if (existing == null) {
+            candidate.copy(preferenceOrder = mergedByReference.size)
+          } else {
+            mergePhotoMetadata(existing, candidate)
           }
-        }
-      } else if (incomingPhoto.downloadAllowed && photoStorage != null) {
-        val stored = storeCandidate(row.id, incomingPhoto)
-        if (stored != null) {
-          previousLocalPathToDelete = row.photoLocalPath
-          photoReference = incomingPhoto.reference
-          photoSource = incomingPhoto.source
-          photoLocalPath = stored
-          photoLocalStoredAt = now
-        } else if (row.photoReference.isNullOrBlank()) {
-          // No previous photograph to protect: keep the remote reference for
-          // online display and a later local-storage retry.
-          photoReference = incomingPhoto.reference
-          photoSource = incomingPhoto.source
-          photoLocalPath = null
-          photoLocalStoredAt = null
-        }
-        // If a previous photograph exists and the replacement download
-        // failed, every previous photo field is preserved untouched.
-      } else {
-        // Remote-only replacement (including Open Library without a declared
-        // license). Any previous local file no longer represents the current
-        // reference and is deleted only after the database update.
-        previousLocalPathToDelete = row.photoLocalPath
-        photoReference = incomingPhoto.reference
-        photoSource = incomingPhoto.source
-        photoLocalPath = null
-        photoLocalStoredAt = null
       }
+      references = mergedByReference.values.toList()
+
+      // Materialize only an incoming downloadable reference. Existing
+      // downloadable references were already attempted by ensureLocalPhoto
+      // before the source query; retrying them here would duplicate work.
+      val downloadable =
+        references.firstOrNull {
+          it.reference in incomingReferences &&
+            it.downloadAllowed &&
+            !isLocalPhotoValid(row.id, it)
+        }
+      if (downloadable != null && photoStorage != null) {
+        val stored = storeCandidate(row.id, downloadable)
+        if (stored != null) {
+          downloadedLocalPaths += stored
+          downloadable.localPath
+            ?.takeIf { it != stored }
+            ?.let { previousLocalPathsToDelete += it }
+          references =
+            references.map {
+              if (it.reference == downloadable.reference) {
+                it.copy(localPath = stored, localStoredAtEpochMillis = now)
+              } else {
+                it
+              }
+            }
+        } else if (downloadable.localPath != null) {
+          // The previous local claim was missing/corrupt. Clear only this
+          // item's local path; its remote reference and all fallbacks stay.
+          references =
+            references.map {
+              if (it.reference == downloadable.reference) {
+                it.copy(localPath = null, localStoredAtEpochMillis = null)
+              } else {
+                it
+              }
+            }
+        }
+        // Download failure never deletes the reference, whether it is new
+        // or pre-existing, and never discards the previous photograph.
+      }
+
+      references =
+        orderPhotoReferences(
+          references = references,
+          existingPrimaryReference = existingPrimaryReference,
+          incomingReferences = incomingReferences,
+          contributorId = row.id,
+        )
     }
+
+    val photoRow =
+      if (protectedPhotoPackage || incomingCandidates.isEmpty()) {
+        // Preserve the customized package byte-for-byte, including a null
+        // collection on a pre-5B.1 customized row.
+        row
+      } else {
+        row.withPhotoReferences(references)
+      }
 
     return MergePlan(
       contributor =
-        row.copy(
+        photoRow.copy(
           biography = if (acceptBio) incomingBio!!.first else row.biography,
           biographySource = if (acceptBio) incomingBio!!.second else row.biographySource,
           biographyLanguage = if (acceptBio) incomingBio!!.third else row.biographyLanguage,
@@ -471,45 +625,73 @@ class ContributorEnrichmentRepository(
             if (acceptOccupations) incomingOccupationsJson else row.occupationsJson,
           occupationSource =
             if (acceptOccupations) SOURCE_WIKIDATA else row.occupationSource,
-          photoReference = photoReference,
-          photoSource = photoSource,
-          photoLocalPath = photoLocalPath,
-          photoLocalStoredAtEpochMillis = photoLocalStoredAt,
           lastEnrichmentAtEpochMillis = now,
         ),
-      previousLocalPathToDelete = previousLocalPathToDelete,
+      downloadedLocalPaths = downloadedLocalPaths,
+      previousLocalPathsToDelete = previousLocalPathsToDelete,
     )
   }
 
-  private suspend fun storeCandidate(contributorId: Long, candidate: PhotoCandidate): String? {
+  /**
+   * Deterministic preference: valid local licensed photograph, previous
+   * primary, incoming Commons, incoming Open Library, other eligible
+   * references, then ineligible references retained for provenance.
+   * Relative order inside each band is the stored/source order.
+   */
+  private suspend fun orderPhotoReferences(
+    references: List<ContributorPhotoReference>,
+    existingPrimaryReference: String?,
+    incomingReferences: Set<String>,
+    contributorId: Long,
+  ): List<ContributorPhotoReference> {
+    val localValid = mutableSetOf<String>()
+    references.forEach { item ->
+      if (item.downloadAllowed && isLocalPhotoValid(contributorId, item)) {
+        localValid += item.reference
+      }
+    }
+    fun band(item: ContributorPhotoReference): Int =
+      when {
+        item.reference in localValid -> 0
+        !ContributorPhotoReferences.isDisplayEligible(item) -> 5
+        item.reference == existingPrimaryReference -> 1
+        item.reference in incomingReferences &&
+          item.source == "wikimedia-commons" -> 2
+        item.reference in incomingReferences -> 3
+        else -> 4
+      }
+    return references
+      .withIndex()
+      .sortedWith(compareBy({ band(it.value) }, { it.index }))
+      .mapIndexed { index, indexed -> indexed.value.copy(preferenceOrder = index) }
+  }
+
+  private fun mergePhotoMetadata(
+    existing: ContributorPhotoReference,
+    incoming: ContributorPhotoReference,
+  ): ContributorPhotoReference {
+    val incomingLicense =
+      incoming.license?.takeUnless {
+        it.equals("unknown", ignoreCase = true) &&
+          !existing.license.isNullOrBlank() &&
+          !existing.license.equals("unknown", ignoreCase = true)
+      }
+    return ContributorPhotoReferences.mergeMetadata(
+      existing,
+      incoming.copy(license = incomingLicense),
+    ).copy(preferenceOrder = existing.preferenceOrder)
+  }
+
+  private suspend fun storeCandidate(
+    contributorId: Long,
+    candidate: ContributorPhotoReference,
+  ): String? {
     val storage = photoStorage ?: return null
     val downloadUrl = photoDisplayUrl(candidate.reference) ?: return null
     return runCatching { storage.store(contributorId, candidate.reference, downloadUrl) }
       .getOrNull()
       ?.path
   }
-
-  private fun commonsPhotoSource(wikidata: WikidataAuthorData): String =
-    buildString {
-      append("wikimedia-commons")
-      append(";license=").append(sanitizeProvenance(wikidata.imageLicense ?: "unknown"))
-      wikidata.imageArtist?.takeIf { it.isNotBlank() }?.let {
-        append(";artist=").append(sanitizeProvenance(it))
-      }
-      val attribution = wikidata.imageAttribution?.takeIf { it.isNotBlank() }
-        ?: wikidata.imageArtist?.takeIf { it.isNotBlank() }
-        ?: "Wikimedia Commons"
-      append(";attribution=").append(sanitizeProvenance(attribution))
-      wikidata.imageCredit?.takeIf { it.isNotBlank() }?.let {
-        append(";credit=").append(sanitizeProvenance(it))
-      }
-      wikidata.imageLicenseUrl?.takeIf { it.isNotBlank() }?.let {
-        append(";licenseUrl=").append(sanitizeProvenance(it))
-      }
-    }
-
-  private fun sanitizeProvenance(value: String): String =
-    value.replace(';', ',').replace('\n', ' ').replace('\r', ' ').trim()
 
   private fun parseExternalIds(raw: String?): Map<String, String>? {
     if (raw.isNullOrBlank()) return null

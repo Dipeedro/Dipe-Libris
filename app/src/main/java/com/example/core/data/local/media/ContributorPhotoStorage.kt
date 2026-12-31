@@ -74,7 +74,13 @@ object ContributorPhotoLicensePolicy {
       license.startsWith("creative commons attribution")
   }
 
-  /** Parses the structured `key=value;key=value` provenance written by Marco 3/4A. */
+  /**
+   * Parses the structured `key=value;key=value` provenance written by
+   * Marco 3/4A. Marco 5B.1.1 writers percent-escape free-text values so
+   * attribution containing `;` or `=` round-trips literally; decoding here
+   * is the exact inverse and leaves unescaped legacy values untouched
+   * (only the escape sequences the writer can produce are decoded).
+   */
   fun parsePhotoSource(photoSource: String?): Map<String, String> {
     if (photoSource.isNullOrBlank()) return emptyMap()
     return buildMap {
@@ -82,15 +88,23 @@ object ContributorPhotoLicensePolicy {
         val separator = part.indexOf('=')
         if (separator > 0) {
           val key = part.substring(0, separator).trim().lowercase()
-          val value = part.substring(separator + 1).trim()
+          val value = decodeLegacyValue(part.substring(separator + 1).trim())
           if (key.isNotBlank() && value.isNotBlank()) put(key, value)
         } else {
-          val source = part.trim()
+          val source = decodeLegacyValue(part.trim())
           if (source.isNotBlank() && !containsKey("source")) put("source", source)
         }
       }
     }
   }
+
+  private fun decodeLegacyValue(value: String): String =
+    value
+      .replace("%3B", ";", ignoreCase = true)
+      .replace("%3D", "=", ignoreCase = true)
+      .replace("%0A", "\n", ignoreCase = true)
+      .replace("%0D", "\r", ignoreCase = true)
+      .replace("%25", "%", ignoreCase = true)
 }
 
 data class StoredContributorPhoto(

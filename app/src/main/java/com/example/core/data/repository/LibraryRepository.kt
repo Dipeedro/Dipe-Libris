@@ -1786,6 +1786,7 @@ class RoomLibraryRepository(
       photoReference = photoReference,
       photoSource = photoSource,
       photoLocalPath = photoLocalPath,
+      photoReferencesJson = photoReferencesJson,
     )
 
   private fun MetadataSuggestionEntity.toDomain(): MetadataSuggestion =

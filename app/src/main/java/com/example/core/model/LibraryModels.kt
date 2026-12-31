@@ -37,6 +37,7 @@ data class WorkContributor(
   val photoReference: String? = null,
   val photoSource: String? = null,
   val photoLocalPath: String? = null,
+  val photoReferencesJson: String? = null,
 )
 
 /** A library work linked to one contributor, grouped across editions. */

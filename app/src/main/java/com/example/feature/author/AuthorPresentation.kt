@@ -2,7 +2,8 @@ package com.example.feature.author
 
 import androidx.compose.runtime.Immutable
 import com.example.core.data.local.db.ContributorEntity
-import com.example.core.data.local.media.ContributorPhotoLicensePolicy
+import com.example.core.data.local.media.ContributorPhotoReference
+import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.data.repository.ContributorEnrichmentRepository
 import com.example.core.data.repository.ContributorProfileRepository
 import com.example.core.model.ContributorRole
@@ -23,6 +24,36 @@ import java.io.File
  *   photograph (including a locally downloaded file) are suppressed until
  *   the identity is resolved.
  */
+/**
+ * One displayable photograph attempt. Local and remote models of the same
+ * reference are separate attempts sharing the same credit, so a corrupt
+ * local file can fall back to its remote reference before the next photo.
+ */
+@Immutable
+data class AuthorPhotoOption(
+  val stableId: String,
+  val model: Any,
+  val attribution: String? = null,
+  val artist: String? = null,
+  val credit: String? = null,
+  val license: String? = null,
+  val licenseUrl: String? = null,
+  val sourceLabel: String? = null,
+) {
+  /** Credit for exactly this photograph, never borrowed from another. */
+  val creditText: String
+    get() =
+      listOfNotNull(
+          attribution,
+          artist?.takeIf { it != attribution },
+          credit?.takeIf { it != attribution && it != artist },
+          license?.takeIf { !it.contains("not-provided", ignoreCase = true) },
+          authorSourceLabel(sourceLabel),
+        )
+        .distinct()
+        .joinToString(" · ")
+}
+
 @Immutable
 data class AuthorPresentation(
   val contributorId: Long,
@@ -51,6 +82,8 @@ data class AuthorPresentation(
   val photoAttribution: String? = null,
   val photoLicense: String? = null,
   val photoSourceLabel: String? = null,
+  /** Eligible photographs in deterministic preference order (Marco 5B.1). */
+  val photos: List<AuthorPhotoOption> = emptyList(),
 ) {
   val isConfirmed: Boolean
     get() = identityState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
@@ -74,20 +107,29 @@ data class AuthorPresentation(
       }
     }
 
-  /** Local file first (offline), remote reference second (online display). */
+  /** First eligible photograph attempt, if any. */
   val photoModel: Any?
-    get() =
-      photoLocalPath
-        ?.takeIf { it.isNotBlank() && File(it).isFile }
-        ?.let { File(it) }
-        ?: photoRemoteUrl
+    get() = photos.firstOrNull()?.model
 }
 
 fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
   val confirmed = identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
   val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
   val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
-  val photoProvenance = ContributorPhotoLicensePolicy.parsePhotoSource(photoSource)
+  val photos =
+    if (showEditorial) {
+      ContributorPhotoReferences.effective(
+          photoReferencesJson = photoReferencesJson,
+          photoReference = photoReference,
+          photoSource = photoSource,
+          photoLocalPath = photoLocalPath,
+          photoLocalStoredAtEpochMillis = photoLocalStoredAtEpochMillis,
+        )
+        .toAuthorPhotoOptions()
+    } else {
+      emptyList()
+    }
+  val primaryPhoto = photos.firstOrNull()
   return AuthorPresentation(
     contributorId = id,
     name = name,
@@ -102,17 +144,47 @@ fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
       if (showEditorial) ContributorProfileRepository.parseOccupations(occupationsJson)
       else emptyList(),
     occupationSource = occupationSource?.takeIf { showEditorial && it.isNotBlank() },
-    photoLocalPath = photoLocalPath?.takeIf { showEditorial && it.isNotBlank() },
+    photoLocalPath =
+      (primaryPhoto?.model as? File)?.absolutePath
+        ?.takeIf { showEditorial && it.isNotBlank() },
     photoRemoteUrl =
-      if (showEditorial) ContributorEnrichmentRepository.photoDisplayUrl(photoReference)
-      else null,
-    photoAttribution =
-      photoProvenance["attribution"]?.takeIf { showEditorial }
-        ?: photoProvenance["artist"]?.takeIf { showEditorial },
-    photoLicense = photoProvenance["license"]?.takeIf { showEditorial },
-    photoSourceLabel = photoProvenance["source"]?.takeIf { showEditorial },
+      (primaryPhoto?.model as? String)?.takeIf { showEditorial && it.isNotBlank() },
+    photoAttribution = primaryPhoto?.attribution ?: primaryPhoto?.artist,
+    photoLicense = primaryPhoto?.license,
+    photoSourceLabel = primaryPhoto?.sourceLabel,
+    photos = photos,
   )
 }
+
+/**
+ * Eligible display attempts in stored preference order. Ineligible
+ * references (for example a CC BY photograph without attribution) are
+ * retained in persistence but never offered to Coil or credited.
+ */
+fun List<ContributorPhotoReference>.toAuthorPhotoOptions(): List<AuthorPhotoOption> =
+  filter { ContributorPhotoReferences.isDisplayEligible(it) }
+    .flatMap { item ->
+      val models =
+        buildList<Any> {
+          item.localPath
+            ?.takeIf { it.isNotBlank() && File(it).isFile }
+            ?.let { add(File(it)) }
+          ContributorEnrichmentRepository.photoDisplayUrl(item.reference)
+            ?.let { add(it) }
+        }
+      models.map { model ->
+        AuthorPhotoOption(
+          stableId = item.stableId,
+          model = model,
+          attribution = item.attribution,
+          artist = item.artist,
+          credit = item.credit,
+          license = item.license,
+          licenseUrl = item.licenseUrl,
+          sourceLabel = item.source,
+        )
+      }
+    }
 
 /** Compact presentation for the Book Detail block and the search result. */
 fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
@@ -123,22 +195,32 @@ fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
     identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
   val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
   val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
-  val photoProvenance = ContributorPhotoLicensePolicy.parsePhotoSource(photoSource)
+  val photos =
+    if (showEditorial) {
+      ContributorPhotoReferences.effective(
+          photoReferencesJson = photoReferencesJson,
+          photoReference = photoReference,
+          photoSource = photoSource,
+          photoLocalPath = photoLocalPath,
+          photoLocalStoredAtEpochMillis = null,
+        )
+        .toAuthorPhotoOptions()
+    } else {
+      emptyList()
+    }
+  val primaryPhoto = photos.firstOrNull()
   return AuthorPresentation(
     contributorId = canonicalContributorId ?: contributorId,
     originContributorId = contributorId,
     name = name,
     identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
     occupations = if (showEditorial) occupations else emptyList(),
-    photoLocalPath = photoLocalPath?.takeIf { showEditorial && it.isNotBlank() },
-    photoRemoteUrl =
-      if (showEditorial) ContributorEnrichmentRepository.photoDisplayUrl(photoReference)
-      else null,
-    photoAttribution =
-      photoProvenance["attribution"]?.takeIf { showEditorial }
-        ?: photoProvenance["artist"]?.takeIf { showEditorial },
-    photoLicense = photoProvenance["license"]?.takeIf { showEditorial },
-    photoSourceLabel = photoProvenance["source"]?.takeIf { showEditorial },
+    photoLocalPath = (primaryPhoto?.model as? File)?.absolutePath,
+    photoRemoteUrl = primaryPhoto?.model as? String,
+    photoAttribution = primaryPhoto?.attribution ?: primaryPhoto?.artist,
+    photoLicense = primaryPhoto?.license,
+    photoSourceLabel = primaryPhoto?.sourceLabel,
+    photos = photos,
   )
 }
 

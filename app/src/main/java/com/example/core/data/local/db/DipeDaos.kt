@@ -436,7 +436,8 @@ interface ContributorDao {
       CASE WHEN canon.id IS NOT NULL THEN canon.occupationsJson ELSE c.occupationsJson END AS occupationsJson,
       CASE WHEN canon.id IS NOT NULL THEN canon.photoReference ELSE c.photoReference END AS photoReference,
       CASE WHEN canon.id IS NOT NULL THEN canon.photoSource ELSE c.photoSource END AS photoSource,
-      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoReferencesJson ELSE c.photoReferencesJson END AS photoReferencesJson
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
     LEFT JOIN contributors canon ON canon.id = c.canonicalContributorId
@@ -456,7 +457,8 @@ interface ContributorDao {
       CASE WHEN canon.id IS NOT NULL THEN canon.occupationsJson ELSE c.occupationsJson END AS occupationsJson,
       CASE WHEN canon.id IS NOT NULL THEN canon.photoReference ELSE c.photoReference END AS photoReference,
       CASE WHEN canon.id IS NOT NULL THEN canon.photoSource ELSE c.photoSource END AS photoSource,
-      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoReferencesJson ELSE c.photoReferencesJson END AS photoReferencesJson
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
     LEFT JOIN contributors canon ON canon.id = c.canonicalContributorId
@@ -625,6 +627,12 @@ interface ContributorDao {
   @Query("SELECT photoLocalPath FROM contributors WHERE photoLocalPath IS NOT NULL")
   suspend fun getContributorPhotoLocalPaths(): List<String>
 
+  @Query(
+    "SELECT photoLocalPath, photoReferencesJson FROM contributors " +
+      "WHERE photoLocalPath IS NOT NULL OR photoReferencesJson IS NOT NULL"
+  )
+  suspend fun getContributorPhotoStorageRows(): List<ContributorPhotoStorageRow>
+
   /**
    * Every contributor carrying external identifiers. Personal libraries are small;
    * exact source/id matching is done by parsing [ContributorEntity.externalIdsJson]
@@ -656,6 +664,7 @@ interface ContributorDao {
       photoSource = :photoSource,
       photoLocalPath = :photoLocalPath,
       photoLocalStoredAtEpochMillis = :photoLocalStoredAtEpochMillis,
+      photoReferencesJson = :photoReferencesJson,
       lastEnrichmentAtEpochMillis = :lastEnrichmentAtEpochMillis
     WHERE id = :id
     """
@@ -674,22 +683,34 @@ interface ContributorDao {
     photoSource: String?,
     photoLocalPath: String?,
     photoLocalStoredAtEpochMillis: Long?,
+    photoReferencesJson: String?,
     lastEnrichmentAtEpochMillis: Long?,
   )
 
-  /** Local photograph file only; remote identity/provenance are not writable here. */
+  /**
+   * Complete legacy photo mirror write (Marco 5B.1.1): reference, source,
+   * local path and timestamp always describe the same photograph and are
+   * written together, so a divergent legacy row can never end up pairing
+   * one photograph's file with another photograph's identity/provenance.
+   */
   @Query(
     """
     UPDATE contributors SET
+      photoReference = :photoReference,
+      photoSource = :photoSource,
       photoLocalPath = :photoLocalPath,
-      photoLocalStoredAtEpochMillis = :photoLocalStoredAtEpochMillis
+      photoLocalStoredAtEpochMillis = :photoLocalStoredAtEpochMillis,
+      photoReferencesJson = COALESCE(:photoReferencesJson, photoReferencesJson)
     WHERE id = :id
     """
   )
   suspend fun updateContributorLocalPhoto(
     id: Long,
+    photoReference: String?,
+    photoSource: String?,
     photoLocalPath: String?,
     photoLocalStoredAtEpochMillis: Long?,
+    photoReferencesJson: String? = null,
   )
 
   @Insert(onConflict = OnConflictStrategy.ABORT)

@@ -347,7 +347,7 @@ class ContributorIdentityMarco2Test {
         .build()
     try {
       val writable = migratedDb.openHelper.writableDatabase
-      assertEquals(9, writable.version) // chain continues through Marco 5A 8->9
+      assertEquals(10, writable.version) // chain continues through Marco 5B.1 9->10
 
       val dao = migratedDb.contributorDao()
       val machado = dao.getContributorById(41)!!

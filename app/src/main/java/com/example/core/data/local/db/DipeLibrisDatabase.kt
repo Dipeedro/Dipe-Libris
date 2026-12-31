@@ -9,6 +9,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.model.BibliographicMath
 
 /**
@@ -38,7 +39,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 9,
+  version = 10,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -812,6 +813,58 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
       }
 
     /**
+     * Marco 5B.1: multiple independently provenanced photograph references.
+     * Adds one nullable JSON collection column in place and converts each
+     * pre-existing single photograph into its first item, preserving the
+     * legacy columns, provenance, license, attribution and local file.
+     * No network access, no author association, no reference is deleted
+     * for being temporarily unavailable, and aliases keep their own rows.
+     * A legacy package without a usable reference is preserved as an
+     * unresolved item plus the untouched legacy columns.
+     */
+    val MIGRATION_9_10: Migration =
+      object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `photoReferencesJson` TEXT")
+          val rows = mutableListOf<Pair<Long, String>>()
+          db.query(
+            """
+            SELECT `id`, `photoReference`, `photoSource`, `photoLocalPath`,
+              `photoLocalStoredAtEpochMillis`
+            FROM `contributors`
+            WHERE `photoReference` IS NOT NULL
+              OR `photoSource` IS NOT NULL
+              OR `photoLocalPath` IS NOT NULL
+              OR `photoLocalStoredAtEpochMillis` IS NOT NULL
+            """.trimIndent()
+          ).use { cursor ->
+            while (cursor.moveToNext()) {
+              val id = cursor.getLong(0)
+              val references =
+                ContributorPhotoReferences.fromLegacy(
+                  photoReference =
+                    if (cursor.isNull(1)) null else cursor.getString(1),
+                  photoSource = if (cursor.isNull(2)) null else cursor.getString(2),
+                  photoLocalPath =
+                    if (cursor.isNull(3)) null else cursor.getString(3),
+                  photoLocalStoredAtEpochMillis =
+                    if (cursor.isNull(4)) null else cursor.getLong(4),
+                )
+              ContributorPhotoReferences.encode(references)?.let { json ->
+                rows += id to json
+              }
+            }
+          }
+          rows.forEach { (id, json) ->
+            db.execSQL(
+              "UPDATE `contributors` SET `photoReferencesJson` = ? WHERE `id` = ?",
+              arrayOf<Any>(json, id),
+            )
+          }
+        }
+      }
+
+    /**
      * Marco 5A.1 persistence guard: an alias must point directly at a
      * canonical row. Self-aliases, chains and turning a row that already
      * has aliases into an alias are rejected by SQLite itself, including
@@ -871,6 +924,7 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
+        MIGRATION_9_10,
       )
 
     val SEED_CALLBACK: Callback =
