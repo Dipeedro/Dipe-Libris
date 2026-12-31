@@ -96,6 +96,10 @@ data class AuthorPresentation(
   val isConflict: Boolean
     get() = identityState == ContributorEntity.IDENTITY_CONFLICT
 
+  /** Any real persisted biography releases the Book Detail author click. */
+  val hasBiography: Boolean
+    get() = !biography.isNullOrBlank()
+
   /** One short occupation line, never a paragraph. */
   val occupationLine: String?
     get() = occupations.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
@@ -226,6 +230,7 @@ fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
     originContributorId = contributorId,
     name = name,
     identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
+    biography = biography?.takeIf { showEditorial && it.isNotBlank() },
     occupations = if (showEditorial) occupations else emptyList(),
     photoLocalPath = (primaryPhoto?.model as? File)?.absolutePath,
     photoRemoteUrl = primaryPhoto?.model as? String,
@@ -261,9 +266,9 @@ fun primaryAuthorContributors(
 
 /**
  * The Hero author name may only become a link when exactly one primary
- * contributor exists and its name is exactly the displayed work author.
- * Anything else keeps the Hero as plain text; the string is never split or
- * matched by similarity.
+ * contributor exists, its name is exactly the displayed work author, and a
+ * real biography was found for it. Anything else keeps the Hero as plain
+ * text; the string is never split or matched by similarity.
  */
 fun unambiguousHeroAuthor(
   workAuthor: String,
@@ -271,7 +276,9 @@ fun unambiguousHeroAuthor(
 ): WorkContributor? {
   val primary = primaryAuthorContributors(contributors)
   val single = primary.singleOrNull() ?: return null
-  return single.takeIf { it.name.trim() == workAuthor.trim() }
+  return single.takeIf {
+    it.name.trim() == workAuthor.trim() && it.toAuthorPresentation().hasBiography
+  }
 }
 
 /** Editorial monogram initials: first and last name initials. */

@@ -994,9 +994,10 @@ internal fun synopsisFadeStops(): Array<Pair<Float, Color>> {
 /**
  * Compact author block, immediately after the synopsis: circular
  * photo/monogram above the centered name and one short occupation line,
- * with no card, section title or divider. Each primary author is one
- * clickable block keyed by the real local contributor id; people are
- * never merged or duplicated.
+ * with no card, section title, divider or photo credit (the full credit
+ * lives on Author Detail). An author is only clickable once a real
+ * biography was found; without one the block is plain editorial text.
+ * People are never merged or duplicated.
  */
 @Composable
 internal fun BookDetailAuthorBlockSection(
@@ -1012,11 +1013,18 @@ internal fun BookDetailAuthorBlockSection(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     authors.forEach { author ->
+      val presentation = author.toAuthorPresentation()
       CompactAuthorBlock(
-        presentation = author.toAuthorPresentation(),
-        onClick = { onOpenAuthor(author.contributorId) },
+        presentation = presentation,
+        onClick =
+          if (presentation.hasBiography) {
+            { onOpenAuthor(author.contributorId) }
+          } else {
+            null
+          },
         centered = true,
         testTag = "book_detail_author_block_${author.contributorId}",
+        showPhotoCredit = false,
       )
     }
   }

@@ -460,6 +460,7 @@ data class ContributorLinkWithNameRow(
   val identityResolutionState: String? = null,
   val isEditorialDataCustomized: Boolean = false,
   val occupationsJson: String? = null,
+  val biography: String? = null,
   val photoReference: String? = null,
   val photoSource: String? = null,
   val photoLocalPath: String? = null,

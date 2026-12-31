@@ -113,6 +113,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
       genreDao = database.genreDao(),
       contributorDao = database.contributorDao(),
       metadataSuggestionDao = database.metadataSuggestionDao(),
+      contributorEnrichmentRepository = contributorEnrichmentRepository,
     )
   }
 

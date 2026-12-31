@@ -353,19 +353,22 @@ private fun AuthorPhotoCreditText(
 
 /**
  * Compact author presentation: circular photo/monogram, name with superior
- * hierarchy and one short occupation line when available. The whole block
- * is clickable by local contributor id. The centered variant stacks the
- * photo above centered text for Book Detail; the default horizontal variant
- * is the promoted author search result.
+ * hierarchy and one short occupation line when available. A null [onClick]
+ * renders plain editorial text: no ripple and no button semantics. The
+ * centered variant stacks the photo above centered text for Book Detail,
+ * where only photo, name and occupation show — the full photo credit lives
+ * on Author Detail; the default horizontal variant is the promoted author
+ * search result and keeps its credit.
  */
 @Composable
 fun CompactAuthorBlock(
   presentation: AuthorPresentation,
-  onClick: () -> Unit,
+  onClick: (() -> Unit)?,
   modifier: Modifier = Modifier,
   photoSize: Dp = 56.dp,
   centered: Boolean = false,
   testTag: String = "compact_author_block",
+  showPhotoCredit: Boolean = true,
 ) {
   // Reset only when the photograph identities change. A metadata-only
   // change (attribution/license) must not erase the displayed credit;
@@ -381,7 +384,13 @@ fun CompactAuthorBlock(
         modifier
           .fillMaxWidth()
           .heightIn(min = 48.dp)
-          .clickable(role = Role.Button, onClick = onClick)
+          .then(
+            if (onClick != null) {
+              Modifier.clickable(role = Role.Button, onClick = onClick)
+            } else {
+              Modifier
+            }
+          )
           .padding(vertical = DipeSpacing.xs)
           .testTag(testTag),
       verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
@@ -396,12 +405,14 @@ fun CompactAuthorBlock(
         onDisplayedPhotoChanged = { displayedPhoto = it },
       )
       CompactAuthorTexts(presentation, testTag, centered = true)
-      AuthorPhotoCredit(
-        option = displayedPhoto,
-        testTag = "${testTag}_photo_credit",
-        centered = true,
-        reservedOptions = presentation.reservedCreditOptions(),
-      )
+      if (showPhotoCredit) {
+        AuthorPhotoCredit(
+          option = displayedPhoto,
+          testTag = "${testTag}_photo_credit",
+          centered = true,
+          reservedOptions = presentation.reservedCreditOptions(),
+        )
+      }
     }
   } else {
     Row(
@@ -409,7 +420,13 @@ fun CompactAuthorBlock(
         modifier
           .fillMaxWidth()
           .heightIn(min = 48.dp)
-          .clickable(role = Role.Button, onClick = onClick)
+          .then(
+            if (onClick != null) {
+              Modifier.clickable(role = Role.Button, onClick = onClick)
+            } else {
+              Modifier
+            }
+          )
           .padding(vertical = DipeSpacing.xs)
           .testTag(testTag),
       horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
@@ -425,10 +442,12 @@ fun CompactAuthorBlock(
       )
       Column(modifier = Modifier.weight(1f)) {
         CompactAuthorTexts(presentation, testTag, centered = false)
-        AuthorPhotoCredit(
-          option = displayedPhoto,
-          testTag = "${testTag}_photo_credit",
-        )
+        if (showPhotoCredit) {
+          AuthorPhotoCredit(
+            option = displayedPhoto,
+            testTag = "${testTag}_photo_credit",
+          )
+        }
       }
     }
   }

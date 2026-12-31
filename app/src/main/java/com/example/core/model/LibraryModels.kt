@@ -34,6 +34,8 @@ data class WorkContributor(
   val identityResolutionState: String? = null,
   val isEditorialDataCustomized: Boolean = false,
   val occupations: List<String> = emptyList(),
+  /** Persisted biography of the canonical row; gates Book Detail author click. */
+  val biography: String? = null,
   val photoReference: String? = null,
   val photoSource: String? = null,
   val photoLocalPath: String? = null,

@@ -50,7 +50,10 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Shelf
 import com.example.core.model.Work
 import com.example.core.model.WorkContributor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -58,6 +61,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -183,12 +187,53 @@ class RoomLibraryRepository(
   private val genreDao: GenreDao? = null,
   private val contributorDao: ContributorDao? = null,
   private val metadataSuggestionDao: MetadataSuggestionDao? = null,
+  private val contributorEnrichmentRepository: ContributorEnrichmentRepository? = null,
+  private val backgroundScope: CoroutineScope =
+    CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : LibraryRepository {
 
   private val json = com.example.core.bibliographic.network.BibliographicHttpClients.json
 
   private suspend fun <T> runInTransaction(block: suspend () -> T): T =
     if (database != null) database.withTransaction { block() } else block()
+
+  /**
+   * Pulling a book (title, cover, synopsis) also pulls its contributors'
+   * information: after the save transaction commits, every contributor
+   * linked to the work is enriched in the background. Identity is only
+   * ever confirmed by the OLID/QID that arrived with the book source —
+   * enrichIfNeeded itself refuses UNRESOLVED/CONFLICT rows and never
+   * looks anyone up by name, so a contributor without an identifier
+   * simply stays pending identification. Freshness and the materialization
+   * guard (5B.2/5B.3) prevent duplicate work, canonical ids are
+   * deduplicated here, and any failure is swallowed: enrichment never
+   * blocks or undoes saving the book.
+   */
+  private fun enrichContributorsInBackground(workId: Long) {
+    val enrichment = contributorEnrichmentRepository ?: return
+    val cDao = contributorDao ?: return
+    backgroundScope.launch {
+      try {
+        val contributorIds =
+          cDao.getContributorsForWork(workId)
+            .map { it.canonicalContributorId ?: it.contributorId }
+            .distinct()
+        contributorIds.forEach { contributorId ->
+          try {
+            enrichment.enrichIfNeeded(contributorId)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            // One contributor failing never stops the others or the save.
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Background enrichment is best-effort only.
+      }
+    }
+  }
 
   private suspend fun ensureDefaultGenresSeeded() {
     val gDao = genreDao ?: return
@@ -614,6 +659,7 @@ class RoomLibraryRepository(
         syncWorkFtsIndexInternal(insertedWorkId)
         insertedWorkId
       }
+    enrichContributorsInBackground(workId)
     return workId
   }
 
@@ -632,7 +678,7 @@ class RoomLibraryRepository(
     val categoriesJson =
       submission.categories.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
 
-    return runInTransaction {
+    val newEditionId = runInTransaction {
       val existingCount = edDao.countEditionsForWork(workId)
       val editionId =
         edDao.insertEdition(
@@ -689,6 +735,8 @@ class RoomLibraryRepository(
       syncWorkFtsIndexInternal(workId)
       editionId
     }
+    enrichContributorsInBackground(workId)
+    return newEditionId
   }
 
   override suspend fun addCopyFromReview(
@@ -742,7 +790,7 @@ class RoomLibraryRepository(
     val now = System.currentTimeMillis()
     val parsedIsbn = BibliographicMath.parseIsbn(isbn)
     val normalizedLegacyIsbn = ReadingProgressMath.normalizeIsbn(isbn)
-    return runInTransaction {
+    val workId = runInTransaction {
       val workId =
         bookDao.insertBookAggregate(
           work =
@@ -787,6 +835,8 @@ class RoomLibraryRepository(
       syncWorkFtsIndexInternal(workId)
       workId
     }
+    enrichContributorsInBackground(workId)
+    return workId
   }
 
   override suspend fun updateWorkMetadata(workId: Long, title: String, author: String) {
@@ -1783,6 +1833,7 @@ class RoomLibraryRepository(
       identityResolutionState = identityResolutionState,
       isEditorialDataCustomized = isEditorialDataCustomized,
       occupations = ContributorProfileRepository.parseOccupations(occupationsJson),
+      biography = biography,
       photoReference = photoReference,
       photoSource = photoSource,
       photoLocalPath = photoLocalPath,

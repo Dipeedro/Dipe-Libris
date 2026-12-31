@@ -115,10 +115,18 @@ class AuthorMarco4BTest {
 
   @Test
   fun primaryAuthorsDedupeAndHeroOnlyWhenUnambiguous() {
+    val machado =
+      WorkContributor(
+        contributorId = 7L,
+        name = "Machado de Assis",
+        role = ContributorRole.AUTHOR,
+        identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
+        biography = "Escritor brasileiro.",
+      )
     val contributors =
       listOf(
-        WorkContributor(7L, "Machado de Assis", ContributorRole.AUTHOR, null, 0),
-        WorkContributor(7L, "Machado de Assis", ContributorRole.AUTHOR, null, 0),
+        machado,
+        machado,
         WorkContributor(8L, "Tradutor Um", ContributorRole.TRANSLATOR, 10L, 1),
       )
     assertEquals(listOf(7L), primaryAuthorContributors(contributors).map { it.contributorId })
@@ -127,6 +135,13 @@ class AuthorMarco4BTest {
       unambiguousHeroAuthor("Machado de Assis", contributors)?.contributorId,
     )
     assertNull(unambiguousHeroAuthor("Outro Nome", contributors))
+    // Without a biography the hero name stays plain text.
+    assertNull(
+      unambiguousHeroAuthor(
+        "Machado de Assis",
+        listOf(machado.copy(biography = null)),
+      )
+    )
     val twoAuthors =
       contributors +
         WorkContributor(9L, "Coautor", ContributorRole.CO_AUTHOR, null, 1)
@@ -263,6 +278,7 @@ class AuthorMarco4BTest {
           role = ContributorRole.AUTHOR,
           identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
           occupations = listOf("escritor", "jornalista"),
+          biography = "Escritor brasileiro.",
         ),
         WorkContributor(
           contributorId = 9L,
