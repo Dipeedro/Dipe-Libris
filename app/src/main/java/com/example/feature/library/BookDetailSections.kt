@@ -110,7 +110,8 @@ import com.example.core.model.ReadingProgressMath
 import com.example.core.model.ReadingStatus
 import com.example.core.model.WorkContributor
 import com.example.feature.author.CompactAuthorBlock
-import com.example.feature.author.primaryAuthorContributors
+import com.example.feature.author.SecondaryContributorBlock
+import com.example.feature.author.bookContributorHierarchy
 import com.example.feature.author.toAuthorPresentation
 
 @Composable
@@ -992,12 +993,15 @@ internal fun synopsisFadeStops(): Array<Pair<Float, Color>> {
 }
 
 /**
- * Compact author block, immediately after the synopsis: circular
- * photo/monogram above the centered name and one short occupation line,
- * with no card, section title, divider or photo credit (the full credit
- * lives on Author Detail). An author is only clickable once a real
- * biography was found; without one the block is plain editorial text.
- * People are never merged or duplicated.
+ * Contributor hierarchy immediately after the synopsis. Authors and
+ * co-authors carry the full block: circular photo/painting above the
+ * centered name and one short occupation line whose first profession
+ * matches their role in this work. Every other contributor is secondary:
+ * a smaller name under a same-color role icon, with no photo, painting or
+ * monogram. No card, section title, divider or photo credit (the full
+ * credit lives on Author Detail). A contributor is only clickable once a
+ * real biography was found; without one the block is plain editorial
+ * text. People are never merged or duplicated.
  */
 @Composable
 internal fun BookDetailAuthorBlockSection(
@@ -1005,14 +1009,14 @@ internal fun BookDetailAuthorBlockSection(
   onOpenAuthor: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val authors = primaryAuthorContributors(contributors)
-  if (authors.isEmpty()) return
+  val hierarchy = bookContributorHierarchy(contributors)
+  if (hierarchy.isEmpty) return
   Column(
     modifier = modifier.fillMaxWidth().testTag("book_detail_author_block_section"),
     verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    authors.forEach { author ->
+    hierarchy.fullAuthors.forEach { author ->
       val presentation = author.toAuthorPresentation()
       CompactAuthorBlock(
         presentation = presentation,
@@ -1025,6 +1029,19 @@ internal fun BookDetailAuthorBlockSection(
         centered = true,
         testTag = "book_detail_author_block_${author.contributorId}",
         showPhotoCredit = false,
+      )
+    }
+    hierarchy.secondary.forEach { contributor ->
+      val presentation = contributor.toAuthorPresentation()
+      SecondaryContributorBlock(
+        presentation = presentation,
+        onClick =
+          if (presentation.hasBiography) {
+            { onOpenAuthor(contributor.contributorId) }
+          } else {
+            null
+          },
+        testTag = "book_detail_contributor_block_${contributor.contributorId}",
       )
     }
   }

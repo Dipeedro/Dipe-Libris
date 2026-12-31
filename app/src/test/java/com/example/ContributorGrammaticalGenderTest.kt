@@ -155,7 +155,7 @@ class ContributorGrammaticalGenderTest {
     assertEquals(0, source.openLibraryCalls)
     assertEquals(1, source.wikidataCalls)
     assertEquals(
-      "produtora de cinema · escritora",
+      "escritora · produtora de cinema",
       saved.toAuthorPresentation().occupationLine,
     )
   }

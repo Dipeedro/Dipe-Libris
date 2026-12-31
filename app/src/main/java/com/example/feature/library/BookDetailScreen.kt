@@ -52,7 +52,7 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
-import com.example.feature.author.primaryAuthorContributors
+import com.example.feature.author.bookContributorHierarchy
 import com.example.feature.author.unambiguousHeroAuthor
 
 /**
@@ -422,7 +422,7 @@ internal fun BookDetailScreen(
               }
             }
 
-            if (primaryAuthorContributors(detail.contributors).isNotEmpty()) {
+            if (!bookContributorHierarchy(detail.contributors).isEmpty) {
               item(key = "detail_author_block", contentType = "author_block_section") {
                 BookDetailAuthorBlockSection(
                   contributors = detail.contributors,

@@ -80,6 +80,8 @@ data class AuthorPresentation(
   val deathDateText: String? = null,
   val nationality: String? = null,
   val occupations: List<String> = emptyList(),
+  /** Role in the work this presentation was opened from, when known. */
+  val role: ContributorRole? = null,
   val occupationSource: String? = null,
   val grammaticalGender: ContributorGrammaticalGender? = null,
   /** App-private licensed photo file, preferred offline. */
@@ -102,10 +104,15 @@ data class AuthorPresentation(
   val hasBiography: Boolean
     get() = !biography.isNullOrBlank()
 
-  /** One short occupation line, never a paragraph. */
+  /**
+   * One short occupation line, never a paragraph. The profession matching
+   * the person's role in this work comes first; see
+   * [OccupationGenderFormatter.orderedForRole].
+   */
   val occupationLine: String?
     get() =
-      OccupationGenderFormatter.formatAll(occupations.take(2), grammaticalGender)
+      OccupationGenderFormatter.orderedForRole(occupations, role, grammaticalGender)
+        .take(2)
         .joinToString(" · ")
         .takeIf { it.isNotBlank() }
 
@@ -243,6 +250,7 @@ fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
     identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
     biography = biography?.takeIf { showEditorial && it.isNotBlank() },
     occupations = if (showEditorial) occupations else emptyList(),
+    role = role,
     grammaticalGender = if (showEditorial) grammaticalGender else null,
     photoLocalPath = (primaryPhoto?.model as? File)?.absolutePath,
     photoRemoteUrl = primaryPhoto?.model as? String,
@@ -275,6 +283,70 @@ fun primaryAuthorContributors(
     }
     .sortedWith(compareBy<WorkContributor> { it.displayOrder }.thenBy { it.contributorId })
     .distinctBy { it.canonicalContributorId ?: it.contributorId }
+
+/**
+ * Book Detail contributor hierarchy: only authors and co-authors carry the
+ * full photographic block. Every other contributor (translator,
+ * illustrator, editor/organizer, preface, other) is secondary and renders
+ * smaller with a role icon instead of a photograph. One entry per person:
+ * the strongest role wins across work/edition links and aliases, so an
+ * author who also translated never appears twice. Secondary contributors
+ * are ordered by role, then by their stored display order.
+ */
+data class BookContributorHierarchy(
+  val fullAuthors: List<WorkContributor>,
+  val secondary: List<WorkContributor>,
+) {
+  val isEmpty: Boolean
+    get() = fullAuthors.isEmpty() && secondary.isEmpty()
+}
+
+fun bookContributorHierarchy(
+  contributors: List<WorkContributor>
+): BookContributorHierarchy {
+  fun roleRank(role: ContributorRole): Int =
+    when (role) {
+      ContributorRole.AUTHOR -> 0
+      ContributorRole.CO_AUTHOR -> 1
+      ContributorRole.TRANSLATOR -> 2
+      ContributorRole.ILLUSTRATOR -> 3
+      ContributorRole.EDITOR_ORGANIZER -> 4
+      ContributorRole.PREFACE_BY -> 5
+      ContributorRole.OTHER -> 6
+    }
+  val bestByPerson =
+    contributors
+      .filter { it.contributorId > 0 }
+      .groupBy { it.canonicalContributorId ?: it.contributorId }
+      .values
+      .map { links ->
+        links.sortedWith(
+            compareBy<WorkContributor> { roleRank(it.role) }
+              .thenBy { if (it.editionId == null) 0 else 1 }
+              .thenBy { it.displayOrder }
+              .thenBy { it.contributorId }
+          )
+          .first()
+      }
+  val ordering =
+    compareBy<WorkContributor> { roleRank(it.role) }
+      .thenBy { it.displayOrder }
+      .thenBy { it.contributorId }
+  return BookContributorHierarchy(
+    fullAuthors =
+      bestByPerson
+        .filter {
+          it.role == ContributorRole.AUTHOR || it.role == ContributorRole.CO_AUTHOR
+        }
+        .sortedWith(ordering),
+    secondary =
+      bestByPerson
+        .filter {
+          it.role != ContributorRole.AUTHOR && it.role != ContributorRole.CO_AUTHOR
+        }
+        .sortedWith(ordering),
+  )
+}
 
 /**
  * The Hero author name may only become a link when exactly one primary

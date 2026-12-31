@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -521,6 +522,84 @@ private fun CompactAuthorTexts(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("${testTag}_occupation"),
       )
+    }
+  }
+}
+
+/**
+ * Secondary Book Detail contributor (translator, illustrator, editor,
+ * preface, other): deliberately lighter than the author block. No photo,
+ * painting or monogram — a same-color role icon with no background, a
+ * slightly smaller name and a discreet occupation line whose first item is
+ * the profession matching the role in this work. A null [onClick] renders
+ * plain editorial text: no ripple and no button semantics, preserving the
+ * biography-gated click.
+ */
+@Composable
+fun SecondaryContributorBlock(
+  presentation: AuthorPresentation,
+  onClick: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+  testTag: String = "secondary_contributor_block",
+) {
+  val iconKind = contributorIconKind(presentation.role, presentation.occupations)
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .then(
+          if (onClick != null) {
+            Modifier.clickable(role = Role.Button, onClick = onClick)
+          } else {
+            Modifier
+          }
+        )
+        .padding(vertical = DipeSpacing.xs)
+        .testTag(testTag),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box(
+      modifier = Modifier.size(42.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        painter = painterResource(iconKind.drawableRes),
+        contentDescription = iconKind.labelPt,
+        tint = MaterialTheme.colorScheme.secondary,
+        modifier = Modifier.size(22.dp).testTag("${testTag}_icon"),
+      )
+    }
+    Column(
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Text(
+        text = presentation.name,
+        style =
+          DipeTheme.typography.uiTitle.copy(fontSize = 15.sp, lineHeight = 20.sp),
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("${testTag}_name"),
+      )
+      presentation.occupationLine?.let { occupation ->
+        Text(
+          text = occupation,
+          style =
+            DipeTheme.typography.uiBodySmall.copy(
+              fontSize = 12.5.sp,
+              lineHeight = 17.sp,
+            ),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.testTag("${testTag}_occupation"),
+        )
+      }
     }
   }
 }

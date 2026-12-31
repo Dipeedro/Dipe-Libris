@@ -28,6 +28,7 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
 import com.example.core.model.BookReviewSubmission
 import com.example.core.model.CandidateContributor
+import com.example.core.model.ContributorGrammaticalGender
 import com.example.core.model.ContributorRole
 import com.example.core.model.WorkContributor
 import com.example.feature.library.BookDetailAuthorBlockSection
@@ -207,7 +208,8 @@ class AuthorAutoEnrichmentQuickfixTest {
           name = "J. K. Rowling",
           role = ContributorRole.AUTHOR,
           identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
-          occupations = listOf("escritor"),
+          occupations = listOf("produtor de cinema", "escritor"),
+          grammaticalGender = ContributorGrammaticalGender.FEMININE,
           biography = "British author of Harry Potter.",
           photoReference = "openlibrary:5543033",
           photoSource = "openlibrary;license=not-provided-by-api;attribution=Open Library",
@@ -215,10 +217,11 @@ class AuthorAutoEnrichmentQuickfixTest {
         WorkContributor(
           contributorId = 9L,
           name = "Lia Wyler",
-          role = ContributorRole.CO_AUTHOR,
+          role = ContributorRole.TRANSLATOR,
           displayOrder = 1,
           identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
-          occupations = listOf("tradutor"),
+          occupations = listOf("linguista", "tradutor"),
+          grammaticalGender = ContributorGrammaticalGender.FEMININE,
         ),
       )
     composeTestRule.setContent {
@@ -237,9 +240,9 @@ class AuthorAutoEnrichmentQuickfixTest {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("J. K. Rowling").assertIsDisplayed()
-    composeTestRule.onNodeWithText("escritor").assertIsDisplayed()
+    composeTestRule.onNodeWithText("escritora · produtora de cinema").assertIsDisplayed()
     composeTestRule.onNodeWithText("Lia Wyler").assertIsDisplayed()
-    composeTestRule.onNodeWithText("tradutor").assertIsDisplayed()
+    composeTestRule.onNodeWithText("tradutora · linguista").assertIsDisplayed()
     // No photo credit (and no reserved credit space) on the book page.
     composeTestRule
       .onAllNodesWithTag("book_detail_author_block_7_photo_credit", useUnmergedTree = true)
@@ -247,7 +250,7 @@ class AuthorAutoEnrichmentQuickfixTest {
       .also { assertTrue(it.isEmpty()) }
     // Biography releases the click; without one there is no button at all.
     composeTestRule.onNodeWithTag("book_detail_author_block_7").assertHasClickAction()
-    composeTestRule.onNodeWithTag("book_detail_author_block_9").assertHasNoClickAction()
+    composeTestRule.onNodeWithTag("book_detail_contributor_block_9").assertHasNoClickAction()
     composeTestRule.onNodeWithTag("book_detail_author_block_7").performClick()
     composeTestRule.waitForIdle()
     assertEquals(7L, openedAuthor)
