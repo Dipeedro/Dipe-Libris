@@ -10,9 +10,11 @@ import com.example.core.data.local.media.ContributorPhotoReference
 import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.data.local.media.ContributorPhotoStorage
 import com.example.core.data.local.media.InternalContributorPhotoStorage
+import com.example.core.data.local.media.StoredContributorPhoto
 import com.example.core.model.CandidateContributor
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -143,6 +145,24 @@ class ContributorEnrichmentRepository(
    */
   private val discoveryAttemptedStamps = ConcurrentHashMap<Long, Long>()
 
+  /**
+   * Marco 5B.3 P1: photograph materialization attempts already made in
+   * this process, keyed by contributor, reference source and reference.
+   * A failed download is not retried on every profile opening or
+   * recomposition in the same session; a process restart allows one more
+   * attempt, an explicit manual refresh always may retry, and a new
+   * reference is never blocked by an earlier reference's failure. Success
+   * clears the entry. Nothing here is persisted and freshness (5B.2) is
+   * untouched. Concurrent calls for one contributor are already
+   * serialized by [inFlightLocks]; the set itself is concurrent.
+   */
+  private val materializationAttempted = ConcurrentHashMap.newKeySet<String>()
+
+  private fun materializationKey(
+    contributorId: Long,
+    item: ContributorPhotoReference,
+  ): String = "$contributorId|${item.source}|${item.reference}"
+
   suspend fun enrichIfNeeded(
     contributorId: Long,
     forceRefresh: Boolean = false,
@@ -172,11 +192,11 @@ class ContributorEnrichmentRepository(
     // Rows enriched before Marco 4A may already carry a licensed Commons
     // reference without a local file. Materialize it without re-querying the
     // bibliographic sources, even inside the freshness window.
-    val ensured = ensureLocalPhoto(row, now)
-    if (ensured != row) {
+    val ensured = ensureLocalPhoto(row, now, allowRetry = forceRefresh)
+    if (ensured.row != row) {
       val storedNewPhoto =
-        photoLocalPaths(ensured).any { it !in photoLocalPaths(row) }
-      row = ensured
+        photoLocalPaths(ensured.row).any { it !in photoLocalPaths(row) }
+      row = ensured.row
       if (storedNewPhoto && !forceRefresh) {
         return ContributorEnrichmentResult(ContributorEnrichmentOutcome.ENRICHED, row)
       }
@@ -395,12 +415,14 @@ class ContributorEnrichmentRepository(
           attemptStamp(classification, now)
         },
         completeAttempt = classification == AttemptClassification.COMPLETE,
+        manualRefresh = forceRefresh,
+        attemptedMaterializationKeys = ensured.attemptedKeys,
       )
     val merged = plan.contributor
     if (!stillCanonicalSnapshot(row)) {
-      plan.downloadedLocalPaths
-        .filter { it !in photoLocalPaths(row) }
-        .forEach { runCatching { photoStorage?.deleteManaged(it) } }
+      plan.downloadedPhotos.forEach { stored ->
+        deleteCreatedPhotoIfUnreferenced(stored, photoLocalPaths(row))
+      }
       return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
     }
     contributorDao.updateContributorEnrichment(
@@ -423,9 +445,9 @@ class ContributorEnrichmentRepository(
     // A replaced invalid file is removed only after the database points at
     // its validated replacement. Files still referenced by any photograph
     // in the collection are never deleted here.
-    plan.previousLocalPathsToDelete
-      .filter { it !in photoLocalPaths(merged) }
-      .forEach { runCatching { photoStorage?.deleteManaged(it) } }
+    plan.previousLocalPathsToDelete.forEach { path ->
+      deleteReplacedInvalidPhoto(path, photoLocalPaths(merged))
+    }
     if (photoLocalPaths(merged).any { it !in photoLocalPaths(row) }) {
       cleanupPhotoOrphans()
     }
@@ -471,35 +493,60 @@ class ContributorEnrichmentRepository(
     return references.none { it.downloadAllowed }
   }
 
+  private data class EnsuredLocalPhoto(
+    val row: ContributorEntity,
+    val attemptedKeys: Set<String> = emptySet(),
+  )
+
   /**
-   * Downloads an already-persisted licensed photograph, if needed. Every
+   * Downloads already-persisted licensed photographs, if needed. Every
    * reference keeps its own local file. A valid existing file is reused
-   * without network access; a missing/corrupt file is cleared only on its
-   * own item when re-download fails, preserving the remote reference,
-   * provenance and every fallback reference.
+   * without network access.
+   *
+   * Marco 5B.3 P1/P1.1: a failed attempt is remembered for the rest of
+   * the process (unless [allowRetry], an explicit manual refresh) so
+   * opening the profile again, online or offline, does not repeat the
+   * download. Cancellation is never recorded as a failure. Failure never
+   * clears, replaces or invalidates the previously persisted local path,
+   * provenance or metadata: the reference is only repointed after the new
+   * file was downloaded and validated by storage, and a transient network
+   * failure never becomes definitive absence. Automatic opening stops
+   * after the first newly materialized photograph, as before; an explicit
+   * manual refresh reaches every eligible reference in fallback order.
    */
   private suspend fun ensureLocalPhoto(
     row: ContributorEntity,
     now: Long,
-  ): ContributorEntity {
+    allowRetry: Boolean = false,
+  ): EnsuredLocalPhoto {
     // A protected customized package is never downloaded over, cleared or
     // deleted, whichever component of it is present.
-    if (row.hasProtectedCustomizedPhotoPackage()) return row
-    val storage = photoStorage ?: return row
+    if (row.hasProtectedCustomizedPhotoPackage()) return EnsuredLocalPhoto(row)
+    val storage = photoStorage ?: return EnsuredLocalPhoto(row)
     var references = effectivePhotoReferences(row)
     var changed = false
+    val attemptedKeys = mutableSetOf<String>()
+    val storedPhotos = mutableListOf<StoredContributorPhoto>()
     for (item in references.filter { it.downloadAllowed }) {
-      if (isLocalPhotoValid(row.id, item)) continue
+      val key = materializationKey(row.id, item)
+      if (isLocalPhotoValid(row.id, item)) {
+        materializationAttempted.remove(key)
+        continue
+      }
+      if (!allowRetry && key in materializationAttempted) continue
+      attemptedKeys += key
       val downloadUrl = photoDisplayUrl(item.reference)
       val stored =
-        downloadUrl?.let {
-          runCatching { storage.store(row.id, item.reference, it) }.getOrNull()
-        }
+        downloadUrl?.let { storePhoto(storage, row.id, item.reference, it) }
       if (stored != null) {
+        storedPhotos += stored
         if (!stillCanonicalSnapshot(row)) {
-          runCatching { storage.deleteManaged(stored.path) }
-          return row
+          storedPhotos.forEach {
+            deleteCreatedPhotoIfUnreferenced(it, photoLocalPaths(row))
+          }
+          return EnsuredLocalPhoto(row, attemptedKeys)
         }
+        materializationAttempted.remove(key)
         references =
           references.map {
             if (it.reference == item.reference) {
@@ -509,24 +556,20 @@ class ContributorEnrichmentRepository(
             }
           }
         changed = true
-        break
+        if (!allowRetry) break
+      } else {
+        // Failure: remember the attempt for this session and leave the
+        // persisted item exactly as it was.
+        materializationAttempted += key
       }
-      if (item.localPath != null || item.localStoredAtEpochMillis != null) {
-        references =
-          references.map {
-            if (it.reference == item.reference) {
-              it.copy(localPath = null, localStoredAtEpochMillis = null)
-            } else {
-              it
-            }
-          }
-        changed = true
-      }
-      // A transient failure on one reference does not delete it and does
-      // not prevent trying another downloadable reference.
     }
-    if (!changed) return row
-    if (!stillCanonicalSnapshot(row)) return row
+    if (!changed) return EnsuredLocalPhoto(row, attemptedKeys)
+    if (!stillCanonicalSnapshot(row)) {
+      storedPhotos.forEach {
+        deleteCreatedPhotoIfUnreferenced(it, photoLocalPaths(row))
+      }
+      return EnsuredLocalPhoto(row, attemptedKeys)
+    }
     val updated = row.withPhotoReferences(references)
     contributorDao.updateContributorLocalPhoto(
       id = row.id,
@@ -537,7 +580,88 @@ class ContributorEnrichmentRepository(
       photoReferencesJson = updated.photoReferencesJson,
     )
     cleanupPhotoOrphans()
-    return updated
+    return EnsuredLocalPhoto(updated, attemptedKeys)
+  }
+
+  /**
+   * Stores one photograph, converting ordinary storage/network failure to
+   * null. Cancellation keeps its coroutine semantics and is never
+   * converted into a materialization failure or recorded in the guard.
+   */
+  private suspend fun storePhoto(
+    storage: ContributorPhotoStorage,
+    contributorId: Long,
+    reference: String,
+    downloadUrl: String,
+  ): StoredContributorPhoto? =
+    try {
+      storage.store(contributorId, reference, downloadUrl)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      null
+    }
+
+  /**
+   * Deletes only a file this operation created and that no persisted row
+   * references. A valid pre-existing file ([StoredContributorPhoto
+   * .alreadyExisted]), a path already claimed by the snapshot, and a path
+   * another current row references are never removed because a snapshot
+   * changed, an operation was cancelled, or operations raced. When
+   * ownership/reference cannot be proven, the file is left for the
+   * age-gated orphan cleanup instead of being deleted speculatively.
+   */
+  private suspend fun deleteCreatedPhotoIfUnreferenced(
+    stored: StoredContributorPhoto,
+    protectedPaths: Set<String>,
+  ) {
+    if (stored.alreadyExisted || stored.path in protectedPaths) return
+    val storage = photoStorage ?: return
+    val currentPaths =
+      try {
+        contributorDao.getContributorPhotoStorageRows().flatMap { row ->
+          buildList {
+            row.photoLocalPath?.let { add(it) }
+            ContributorPhotoReferences.parse(row.photoReferencesJson)
+              .mapNotNullTo(this) { it.localPath }
+          }
+        }.toSet()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Throwable) {
+        return
+      }
+    if (stored.path in currentPaths) return
+    try {
+      storage.deleteManaged(stored.path)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      // Age-gated orphan cleanup remains the fallback.
+    }
+  }
+
+  /**
+   * After the database points at a validated replacement, a previous path
+   * is removed only when it is no longer referenced and is not a valid
+   * photograph. A valid pre-existing file is never deleted by this
+   * operation; orphan cleanup owns genuinely unreferenced files.
+   */
+  private suspend fun deleteReplacedInvalidPhoto(
+    path: String,
+    referencedPaths: Set<String>,
+  ) {
+    if (path in referencedPaths) return
+    val storage = photoStorage ?: return
+    try {
+      if (storage.resolveValidFile(path) == null) {
+        storage.deleteManaged(path)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      // Age-gated orphan cleanup remains the fallback.
+    }
   }
 
   private suspend fun isLocalPhotoValid(
@@ -556,7 +680,7 @@ class ContributorEnrichmentRepository(
 
   private suspend fun cleanupPhotoOrphans() {
     val storage = photoStorage ?: return
-    runCatching {
+    try {
       val validPaths =
         contributorDao.getContributorPhotoStorageRows().flatMap { stored ->
           buildList {
@@ -566,6 +690,10 @@ class ContributorEnrichmentRepository(
           }
         }.toSet()
       storage.cleanupOrphans(validPaths)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      // Orphan cleanup is opportunistic and age-gated.
     }
   }
 
@@ -904,7 +1032,7 @@ class ContributorEnrichmentRepository(
 
   private data class MergePlan(
     val contributor: ContributorEntity,
-    val downloadedLocalPaths: List<String> = emptyList(),
+    val downloadedPhotos: List<StoredContributorPhoto> = emptyList(),
     val previousLocalPathsToDelete: List<String> = emptyList(),
   )
 
@@ -915,6 +1043,8 @@ class ContributorEnrichmentRepository(
     now: Long,
     enrichmentStamp: Long?,
     completeAttempt: Boolean,
+    manualRefresh: Boolean = false,
+    attemptedMaterializationKeys: Set<String> = emptySet(),
   ): MergePlan {
     val customized = row.isEditorialDataCustomized
 
@@ -1014,7 +1144,7 @@ class ContributorEnrichmentRepository(
     val protectedPhotoPackage = row.hasProtectedCustomizedPhotoPackage()
     val existingReferences = effectivePhotoReferences(row)
     var references = existingReferences
-    val downloadedLocalPaths = mutableListOf<String>()
+    val downloadedPhotos = mutableListOf<StoredContributorPhoto>()
     val previousLocalPathsToDelete = mutableListOf<String>()
 
     if (!protectedPhotoPackage && incomingCandidates.isNotEmpty()) {
@@ -1033,44 +1163,61 @@ class ContributorEnrichmentRepository(
       }
       references = mergedByReference.values.toList()
 
-      // Materialize only an incoming downloadable reference. Existing
-      // downloadable references were already attempted by ensureLocalPhoto
-      // before the source query; retrying them here would duplicate work.
-      val downloadable =
-        references.firstOrNull {
+      // Materialize incoming downloadable references. Existing references
+      // were already attempted by ensureLocalPhoto before the source query;
+      // attemptedMaterializationKeys prevents a second download of those in
+      // this same call. Marco 5B.3 P1.1: an explicit manual refresh is not
+      // blocked by the automatic session guard and reaches every eligible
+      // incoming reference in the existing fallback order. Automatic
+      // enrichment keeps its previous one-download behavior and guard.
+      val incomingDownloadable =
+        references.filter {
           it.reference in incomingReferences &&
             it.downloadAllowed &&
             !isLocalPhotoValid(row.id, it)
         }
-      if (downloadable != null && photoStorage != null) {
-        val stored = storeCandidate(row.id, downloadable)
-        if (stored != null) {
-          downloadedLocalPaths += stored
-          downloadable.localPath
-            ?.takeIf { it != stored }
-            ?.let { previousLocalPathsToDelete += it }
-          references =
-            references.map {
-              if (it.reference == downloadable.reference) {
-                it.copy(localPath = stored, localStoredAtEpochMillis = now)
-              } else {
-                it
-              }
+      val downloadable =
+        if (manualRefresh) {
+          incomingDownloadable.filter {
+            materializationKey(row.id, it) !in attemptedMaterializationKeys
+          }
+        } else {
+          listOfNotNull(
+            incomingDownloadable.firstOrNull {
+              materializationKey(row.id, it) !in materializationAttempted &&
+                materializationKey(row.id, it) !in attemptedMaterializationKeys
             }
-        } else if (downloadable.localPath != null) {
-          // The previous local claim was missing/corrupt. Clear only this
-          // item's local path; its remote reference and all fallbacks stay.
-          references =
-            references.map {
-              if (it.reference == downloadable.reference) {
-                it.copy(localPath = null, localStoredAtEpochMillis = null)
-              } else {
-                it
-              }
-            }
+          )
         }
-        // Download failure never deletes the reference, whether it is new
-        // or pre-existing, and never discards the previous photograph.
+      if (photoStorage != null) {
+        for (candidate in downloadable) {
+          val key = materializationKey(row.id, candidate)
+          val stored = storeCandidate(row.id, candidate)
+          if (stored != null) {
+            materializationAttempted.remove(key)
+            downloadedPhotos += stored
+            candidate.localPath
+              ?.takeIf { it != stored.path }
+              ?.let { previousLocalPathsToDelete += it }
+            references =
+              references.map {
+                if (it.reference == candidate.reference) {
+                  it.copy(
+                    localPath = stored.path,
+                    localStoredAtEpochMillis = now,
+                  )
+                } else {
+                  it
+                }
+              }
+          } else {
+            materializationAttempted += key
+          }
+          // Marco 5B.3 P1: download failure never deletes the reference,
+          // never clears its previously persisted local path, provenance or
+          // metadata, and never discards the previous photograph. The item
+          // is only repointed after a validated replacement exists.
+        }
       }
 
       references =
@@ -1118,7 +1265,7 @@ class ContributorEnrichmentRepository(
             if (acceptOccupations) SOURCE_WIKIDATA else row.occupationSource,
           lastEnrichmentAtEpochMillis = enrichmentStamp,
         ),
-      downloadedLocalPaths = downloadedLocalPaths,
+      downloadedPhotos = downloadedPhotos,
       previousLocalPathsToDelete = previousLocalPathsToDelete,
     )
   }
@@ -1176,12 +1323,10 @@ class ContributorEnrichmentRepository(
   private suspend fun storeCandidate(
     contributorId: Long,
     candidate: ContributorPhotoReference,
-  ): String? {
+  ): StoredContributorPhoto? {
     val storage = photoStorage ?: return null
     val downloadUrl = photoDisplayUrl(candidate.reference) ?: return null
-    return runCatching { storage.store(contributorId, candidate.reference, downloadUrl) }
-      .getOrNull()
-      ?.path
+    return storePhoto(storage, contributorId, candidate.reference, downloadUrl)
   }
 
   private fun parseExternalIds(raw: String?): Map<String, String>? {

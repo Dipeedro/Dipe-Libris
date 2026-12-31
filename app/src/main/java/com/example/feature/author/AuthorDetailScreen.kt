@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -431,9 +433,13 @@ private fun AuthorPortrait(
   presentation: AuthorPresentation,
   modifier: Modifier = Modifier,
 ) {
-  var displayedPhoto by remember(presentation.photos) {
-    mutableStateOf<AuthorPhotoOption?>(null)
-  }
+  // Reset only when photograph identities change, never on a
+  // metadata-only update of the photograph already displayed.
+  val photoIdentityKey = presentation.photos.joinToString("|") { it.stableId }
+  var displayedPhoto by
+    remember(presentation.contributorId, photoIdentityKey) {
+      mutableStateOf<AuthorPhotoOption?>(null)
+    }
   Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
     AuthorPhoto(
       presentation = presentation,
@@ -443,7 +449,13 @@ private fun AuthorPortrait(
       testTag = "author_detail_portrait",
       onDisplayedPhotoChanged = { displayedPhoto = it },
     )
-    displayedPhoto?.takeIf { it.creditText.isNotBlank() }?.let { option ->
+    // Marco 5B.3 P1: reserve the credit line height whenever an eligible
+    // photograph carries an expected credit, so its appearance never
+    // shifts the content below. Prefix and credit stay invisible (and out
+    // of semantics) until the photograph is effectively displayed.
+    val reservedCredits = presentation.reservedCreditOptions()
+    if (reservedCredits.isNotEmpty()) {
+      val creditVisible = displayedPhoto?.creditText?.isNotBlank() == true
       Row(
         horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
         verticalAlignment = Alignment.Top,
@@ -452,11 +464,15 @@ private fun AuthorPortrait(
           text = stringResource(R.string.author_photo_credit_prefix),
           style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier =
+            if (creditVisible) Modifier
+            else Modifier.alpha(0f).clearAndSetSemantics {},
         )
         AuthorPhotoCredit(
-          option = option,
+          option = displayedPhoto,
           modifier = Modifier.weight(1f, fill = false),
           testTag = "author_detail_photo_credit",
+          reservedOptions = reservedCredits,
         )
       }
     }

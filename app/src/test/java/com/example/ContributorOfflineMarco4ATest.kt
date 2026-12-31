@@ -461,7 +461,12 @@ class ContributorOfflineMarco4ATest {
     assertEquals(ContributorEnrichmentOutcome.SKIPPED_FRESH, result.outcome)
     val saved = db.contributorDao().getContributorById(row.id)!!
     assertEquals(reference, saved.photoReference)
-    assertNull(saved.photoLocalPath)
+    // Marco 5B.3 P1 supersedes the old clearing behavior: a failed
+    // materialization never clears the previously persisted local path,
+    // provenance or metadata. Presentation falls back from the corrupt
+    // file to the remote reference, and a manual refresh may replace it
+    // after a validated download.
+    assertEquals(corrupt.absolutePath, saved.photoLocalPath)
     assertEquals(0, source.wikidataCalls)
   }
 

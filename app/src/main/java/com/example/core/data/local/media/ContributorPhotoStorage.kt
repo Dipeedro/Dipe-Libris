@@ -11,6 +11,7 @@ import com.example.core.bibliographic.network.BibliographicHttpClients
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -235,6 +236,8 @@ class InternalContributorPhotoStorage(
       } finally {
         bitmap.recycle()
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Throwable) {
       return null
     } finally {
