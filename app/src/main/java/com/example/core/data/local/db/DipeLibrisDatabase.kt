@@ -38,7 +38,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 8,
+  version = 9,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -788,6 +788,77 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
       }
 
     /**
+     * Marco 5A: canonical contributor identity. Adds only the nullable
+     * self-referencing alias column, its index and alias-shape triggers, in
+     * place. Every existing
+     * row stays independent (`canonicalContributorId` null): nobody is
+     * associated, merged, split or deleted by name, title or inferred
+     * identifier, and ids, external identifiers, editorial data,
+     * customizations and contribution links are preserved untouched.
+     */
+    val MIGRATION_8_9: Migration =
+      object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `contributors` ADD COLUMN `canonicalContributorId` INTEGER " +
+              "REFERENCES `contributors`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_contributors_canonicalContributorId` " +
+              "ON `contributors` (`canonicalContributorId`)"
+          )
+          createCanonicalAliasTriggers(db)
+        }
+      }
+
+    /**
+     * Marco 5A.1 persistence guard: an alias must point directly at a
+     * canonical row. Self-aliases, chains and turning a row that already
+     * has aliases into an alias are rejected by SQLite itself, including
+     * direct inserts that bypass the identity repository.
+     */
+    fun createCanonicalAliasTriggers(db: SupportSQLiteDatabase) {
+      db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `contributors_canonical_alias_insert_guard`
+        BEFORE INSERT ON `contributors`
+        WHEN NEW.`canonicalContributorId` IS NOT NULL AND (
+          NEW.`canonicalContributorId` = NEW.`id`
+          OR NOT EXISTS (
+            SELECT 1 FROM `contributors` target
+            WHERE target.`id` = NEW.`canonicalContributorId`
+              AND target.`canonicalContributorId` IS NULL
+          )
+        )
+        BEGIN
+          SELECT RAISE(ABORT, 'canonical alias must point directly to a canonical contributor');
+        END
+        """.trimIndent()
+      )
+      db.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `contributors_canonical_alias_update_guard`
+        BEFORE UPDATE OF `canonicalContributorId` ON `contributors`
+        WHEN NEW.`canonicalContributorId` IS NOT NULL AND (
+          NEW.`canonicalContributorId` = NEW.`id`
+          OR NOT EXISTS (
+            SELECT 1 FROM `contributors` target
+            WHERE target.`id` = NEW.`canonicalContributorId`
+              AND target.`canonicalContributorId` IS NULL
+          )
+          OR EXISTS (
+            SELECT 1 FROM `contributors` alias
+            WHERE alias.`canonicalContributorId` = NEW.`id`
+          )
+        )
+        BEGIN
+          SELECT RAISE(ABORT, 'canonical alias must point directly to a canonical contributor');
+        END
+        """.trimIndent()
+      )
+    }
+
+    /**
      * Ordered list of explicit schema migrations for database versions.
      */
     val MIGRATIONS: Array<Migration> =
@@ -799,6 +870,7 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
+        MIGRATION_8_9,
       )
 
     val SEED_CALLBACK: Callback =
@@ -806,6 +878,13 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         override fun onCreate(db: SupportSQLiteDatabase) {
           super.onCreate(db)
           seedDefaultGenres(db)
+          createCanonicalAliasTriggers(db)
+        }
+
+        override fun onOpen(db: SupportSQLiteDatabase) {
+          super.onOpen(db)
+          // Idempotent; also covers databases created before the guard.
+          createCanonicalAliasTriggers(db)
         }
       }
 

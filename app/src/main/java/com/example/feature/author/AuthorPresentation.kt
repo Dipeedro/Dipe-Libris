@@ -26,7 +26,15 @@ import java.io.File
 @Immutable
 data class AuthorPresentation(
   val contributorId: Long,
+  /** Local row the user opened from; may be an alias of [contributorId]. */
+  val originContributorId: Long? = null,
   val name: String,
+  /**
+   * Marco 5A.2: distinct local name forms stored on explicitly associated
+   * alias rows, shown discreetly under the canonical title. Never external
+   * alternate names, never the canonical name repeated.
+   */
+  val localNameVariants: List<String> = emptyList(),
   val identityState: String,
   val biography: String? = null,
   val biographySource: String? = null,
@@ -108,13 +116,17 @@ fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
 
 /** Compact presentation for the Book Detail block and the search result. */
 fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
+  // Marco 5A.1: identity/editorial data come from the canonical row via
+  // the DAO, while the displayed name and navigation origin stay the local
+  // row credited on this work.
   val confirmed =
     identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
   val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
   val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
   val photoProvenance = ContributorPhotoLicensePolicy.parsePhotoSource(photoSource)
   return AuthorPresentation(
-    contributorId = contributorId,
+    contributorId = canonicalContributorId ?: contributorId,
+    originContributorId = contributorId,
     name = name,
     identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
     occupations = if (showEditorial) occupations else emptyList(),
@@ -151,7 +163,7 @@ fun primaryAuthorContributors(
           )
     }
     .sortedWith(compareBy<WorkContributor> { it.displayOrder }.thenBy { it.contributorId })
-    .distinctBy { it.contributorId }
+    .distinctBy { it.canonicalContributorId ?: it.contributorId }
 
 /**
  * The Hero author name may only become a link when exactly one primary
@@ -186,3 +198,22 @@ fun authorSourceLabel(source: String?): String? =
     "wikimedia-commons", "wikimedia commons" -> "Wikimedia Commons"
     else -> source?.takeIf { it.isNotBlank() }
   }
+
+/**
+ * Distinct local variants for the Author Detail secondary line. Only names
+ * stored on explicitly associated local rows qualify; deduplication ignores
+ * case and redundant whitespace while preserving the first stored spelling.
+ * The canonical name itself is never repeated as a variant.
+ */
+fun localNameVariants(
+  canonicalName: String,
+  groupNames: List<String>,
+): List<String> {
+  fun key(name: String): String =
+    name.trim().replace(Regex("\\s+"), " ").lowercase()
+  val seen = mutableSetOf(key(canonicalName))
+  return groupNames.mapNotNull { raw ->
+    val display = raw.trim().replace(Regex("\\s+"), " ")
+    if (display.isBlank() || !seen.add(key(display))) null else display
+  }
+}

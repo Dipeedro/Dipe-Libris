@@ -468,7 +468,7 @@ fun BookSearchScreen(
               )
               CompactAuthorBlock(
                 presentation = author,
-                onClick = { onOpenAuthor(author.contributorId) },
+                onClick = { onOpenAuthor(author.originContributorId ?: author.contributorId) },
                 testTag = "search_promoted_author_block",
               )
             }

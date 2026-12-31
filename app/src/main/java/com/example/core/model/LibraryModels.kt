@@ -28,6 +28,8 @@ data class WorkContributor(
   val role: ContributorRole = ContributorRole.AUTHOR,
   val editionId: Long? = null,
   val displayOrder: Int = 0,
+  /** Canonical row owning identity/enrichment when this row is an alias (Marco 5A). */
+  val canonicalContributorId: Long? = null,
   /** Editorial identity/photo data for compact author presentation (Marco 4B). */
   val identityResolutionState: String? = null,
   val isEditorialDataCustomized: Boolean = false,

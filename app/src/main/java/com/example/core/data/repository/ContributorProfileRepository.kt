@@ -5,25 +5,72 @@ import com.example.core.data.local.db.ContributorEntity
 import com.example.core.data.local.db.ContributorWorkLinkRow
 import com.example.core.model.ContributorRole
 import com.example.core.model.ContributorWorkSummary
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
+/** Marco 5A: opened row, its canonical row and the whole alias group. */
+data class ContributorProfile(
+  val opened: ContributorEntity,
+  val canonical: ContributorEntity,
+  val group: List<ContributorEntity>,
+) {
+  val isAlias: Boolean
+    get() = opened.id != canonical.id
+}
+
 /**
- * Marco 4A foundation for the future Author Detail screen: reactive local
- * contributor data and the works already in the user's library, always keyed
- * by the stable local contributor id and never by name.
+ * Marco 4A foundation for the Author Detail screen, extended in Marco 5A:
+ * reactive local contributor data and the works already in the user's
+ * library, always keyed by the stable local contributor id and never by
+ * name. Opening any alias resolves and observes the canonical group, so
+ * identity, enrichment and works are the group's, while links stay intact.
  */
 class ContributorProfileRepository(
   private val contributorDao: ContributorDao,
 ) {
-  fun observeContributor(contributorId: Long): Flow<ContributorEntity?> =
-    contributorDao.observeContributorById(contributorId)
-
-  fun observeWorks(contributorId: Long): Flow<List<ContributorWorkSummary>> =
-    contributorDao.observeWorkLinksForContributor(contributorId).map { rows ->
-      groupWorks(rows)
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun observeProfile(contributorId: Long): Flow<ContributorProfile?> =
+    contributorDao.observeContributorById(contributorId).flatMapLatest { opened ->
+      if (opened == null) {
+        flowOf(null)
+      } else {
+        val canonicalId = opened.canonicalContributorId ?: opened.id
+        contributorDao.observeContributorGroup(canonicalId).map { group ->
+          val canonical = group.firstOrNull { it.id == canonicalId }
+          if (canonical == null) {
+            // Canonical row vanished (FK SET NULL normally prevents this):
+            // fall back to the opened row alone instead of a broken profile.
+            ContributorProfile(opened, opened, listOf(opened))
+          } else {
+            ContributorProfile(opened, canonical, group)
+          }
+        }
+      }
     }
+
+  /** Canonical row for any member id. */
+  fun observeContributor(contributorId: Long): Flow<ContributorEntity?> =
+    observeProfile(contributorId).map { it?.canonical }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun observeWorks(contributorId: Long): Flow<List<ContributorWorkSummary>> =
+    observeProfile(contributorId)
+      .map { profile -> profile?.group?.map { it.id }?.sorted().orEmpty() }
+      .distinctUntilChanged()
+      .flatMapLatest { memberIds ->
+        if (memberIds.isEmpty()) {
+          flowOf(emptyList())
+        } else {
+          contributorDao.observeWorkLinksForContributors(memberIds).map { rows ->
+            groupWorks(rows)
+          }
+        }
+      }
 
   /**
    * Exact normalized-name candidates for the high-confidence author search
@@ -32,6 +79,10 @@ class ContributorProfileRepository(
    */
   suspend fun findByNormalizedName(normalizedName: String): List<ContributorEntity> =
     contributorDao.findAllByNormalizedName(normalizedName)
+
+  /** Canonical row for any member id (Marco 5A). */
+  suspend fun canonicalOf(contributorId: Long): ContributorEntity? =
+    contributorDao.resolveCanonicalRow(contributorId)
 
   companion object {
     /** Occupation labels persisted as a JSON array in schema 8. */

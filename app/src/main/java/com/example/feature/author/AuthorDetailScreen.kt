@@ -1,5 +1,6 @@
 package com.example.feature.author
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +53,10 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
+import com.example.core.bibliographic.network.ExternalAuthorCandidate
+import com.example.core.data.repository.IdentityAssociationOutcome
+import com.example.core.data.repository.LocalAuthorCandidate
+import com.example.core.designsystem.components.EditorialModalBottomSheet
 import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.designsystem.components.contributorRoleLabel
 import com.example.core.localization.LocalAppLanguage
@@ -69,10 +75,31 @@ fun AuthorDetailScreen(
   onNavigateBack: () -> Unit,
   onOpenWork: (Long) -> Unit,
   onRefresh: () -> Unit = {},
+  onIdentify: () -> Unit = {},
+  onCloseIdentify: () -> Unit = {},
+  onSelectLocalCandidate: (LocalAuthorCandidate) -> Unit = {},
+  onSelectExternalCandidate: (ExternalAuthorCandidate) -> Unit = {},
+  onCancelPendingConfirmation: () -> Unit = {},
+  onConfirmPending: () -> Unit = {},
+  onUnassociate: () -> Unit = {},
+  onRetryOperation: () -> Unit = {},
+  onDismissOperationError: () -> Unit = {},
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
+  // Marco 5A.3: while an identity write runs (association, confirmation,
+  // unassociation or retry, with or without the sheet), navigation away
+  // is refused so the result can never be orphaned. The write itself is
+  // also non-cancellable in the ViewModel as a second barrier.
+  val operationInFlight = uiState.isIdentityOperationInFlight
+  BackHandler(enabled = operationInFlight) {}
+  val guardedNavigateBack: () -> Unit = {
+    if (!operationInFlight) onNavigateBack()
+  }
+  val guardedOpenWork: (Long) -> Unit = { workId ->
+    if (!operationInFlight) onOpenWork(workId)
+  }
   Box(
     modifier = modifier.fillMaxSize(),
     contentAlignment = Alignment.TopCenter,
@@ -88,8 +115,22 @@ fun AuthorDetailScreen(
       EditorialSubscreenTopBar(
         title = null,
         backButtonTag = "author_detail_back_button",
-        onNavigateBack = onNavigateBack,
+        onNavigateBack = guardedNavigateBack,
         trailingContent = {
+          if (uiState.canIdentify) {
+            TextButton(
+              onClick = onIdentify,
+              enabled =
+                !uiState.identify.isOperationInFlight && !uiState.identify.isOpen,
+              modifier = Modifier.testTag("author_detail_identify"),
+            ) {
+              Text(
+                text = stringResource(R.string.author_identify),
+                style = DipeTheme.typography.uiLabel,
+                color = MaterialTheme.colorScheme.secondary,
+              )
+            }
+          }
           if (uiState.canRefresh) {
             TextButton(
               onClick = onRefresh,
@@ -104,6 +145,78 @@ fun AuthorDetailScreen(
           }
         },
       )
+      uiState.operationError?.let { operationError ->
+        // Marco 5A.2: write failures live on the profile, outside the
+        // sheet, in the existing editorial pattern. Retry revalidates in
+        // the domain; dismissing never repeats the write.
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(vertical = DipeSpacing.sm)
+              .testTag("author_operation_error"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text =
+              stringResource(
+                when (operationError.kind) {
+                  AuthorOperationErrorKind.CONFLICT ->
+                    R.string.author_operation_conflict
+                  AuthorOperationErrorKind.FAILED ->
+                    R.string.author_operation_failed
+                  AuthorOperationErrorKind.INVALID ->
+                    R.string.author_operation_invalid
+                }
+              ),
+            style = DipeTheme.typography.uiBodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+          )
+          if (operationError.canRetry) {
+            TextButton(
+              onClick = onRetryOperation,
+              enabled = !uiState.identify.isOperationInFlight,
+              modifier = Modifier.testTag("author_operation_retry"),
+            ) {
+              Text(
+                text = stringResource(R.string.author_operation_retry),
+                style = DipeTheme.typography.uiLabel,
+                color = MaterialTheme.colorScheme.secondary,
+              )
+            }
+          }
+          TextButton(
+            onClick = onDismissOperationError,
+            enabled = !uiState.identify.isOperationInFlight,
+            modifier = Modifier.testTag("author_operation_dismiss"),
+          ) {
+            Text(
+              text = stringResource(R.string.author_operation_dismiss),
+              style = DipeTheme.typography.uiLabel,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        HairlineDivider()
+      }
+      if (operationInFlight && !uiState.identify.isOpen) {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(vertical = DipeSpacing.sm)
+              .testTag("author_operation_in_progress"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+        ) {
+          LinearProgressIndicator(modifier = Modifier.weight(1f))
+          Text(
+            text = stringResource(R.string.author_operation_in_progress),
+            style = DipeTheme.typography.uiBodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        HairlineDivider()
+      }
       when {
         uiState.isLoading -> {
           Box(
@@ -140,10 +253,23 @@ fun AuthorDetailScreen(
             presentation = uiState.presentation,
             works = uiState.works,
             widthClass = widthClass,
-            onOpenWork = onOpenWork,
+            onOpenWork = guardedOpenWork,
+            isAlias = uiState.isAlias,
+            unassociateEnabled = !uiState.identify.isOperationInFlight,
+            onUnassociate = onUnassociate,
           )
         }
       }
+    }
+    if (uiState.identify.isOpen) {
+      AuthorIdentifySheet(
+        uiState = uiState,
+        onClose = onCloseIdentify,
+        onSelectLocalCandidate = onSelectLocalCandidate,
+        onSelectExternalCandidate = onSelectExternalCandidate,
+        onCancelPendingConfirmation = onCancelPendingConfirmation,
+        onConfirmPending = onConfirmPending,
+      )
     }
   }
 }
@@ -154,6 +280,11 @@ private fun AuthorDetailContent(
   works: List<ContributorWorkSummary>,
   widthClass: WindowWidthClass,
   onOpenWork: (Long) -> Unit,
+  isAlias: Boolean = false,
+  unassociateEnabled: Boolean = true,
+  onUnassociate: () -> Unit = {},
+  onRetryOperation: () -> Unit = {},
+  onDismissOperationError: () -> Unit = {},
 ) {
   val expanded = widthClass == WindowWidthClass.EXPANDED
   LazyColumn(
@@ -191,6 +322,22 @@ private fun AuthorDetailContent(
           )
           AuthorIdentityText(presentation)
           AuthorBiography(presentation)
+        }
+      }
+    }
+
+    if (isAlias) {
+      item(key = "author_unassociate", contentType = "author_unassociate") {
+        TextButton(
+          onClick = onUnassociate,
+          enabled = unassociateEnabled,
+          modifier = Modifier.testTag("author_detail_unassociate"),
+        ) {
+          Text(
+            text = stringResource(R.string.author_unassociate),
+            style = DipeTheme.typography.uiLabel,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }
@@ -270,6 +417,18 @@ private fun AuthorIdentityText(presentation: AuthorPresentation) {
       color = MaterialTheme.colorScheme.onBackground,
       modifier = Modifier.testTag("author_detail_name"),
     )
+    if (presentation.localNameVariants.isNotEmpty()) {
+      Text(
+        text =
+          stringResource(
+            R.string.author_also_as,
+            presentation.localNameVariants.joinToString(" · "),
+          ),
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("author_detail_name_variants"),
+      )
+    }
     val contextLine =
       listOfNotNull(presentation.datesLine, presentation.nationality)
         .joinToString(" · ")
@@ -441,5 +600,265 @@ private fun AuthorWorkRow(
         )
       }
     }
+  }
+}
+
+/**
+ * Marco 5A assisted identification. Two separate decisions are presented:
+ * declaring another local record the same person, and confirming an
+ * external identity. Searching by name only locates candidates; selecting
+ * one asks for explicit confirmation, and cancelling writes nothing.
+ */
+@Composable
+private fun AuthorIdentifySheet(
+  uiState: AuthorDetailUiState,
+  onClose: () -> Unit,
+  onSelectLocalCandidate: (LocalAuthorCandidate) -> Unit,
+  onSelectExternalCandidate: (ExternalAuthorCandidate) -> Unit,
+  onCancelPendingConfirmation: () -> Unit,
+  onConfirmPending: () -> Unit,
+) {
+  val identify = uiState.identify
+  EditorialModalBottomSheet(
+    onDismissRequest = onClose,
+    sheetTestTag = "author_identify_sheet",
+    // Marco 5A.3: back and scrim stay routed to the sheet at all times;
+    // dismissEnabled is the single lock. While a confirmed write runs no
+    // dismissal path may animate the sheet away or fall through to
+    // navigation; success closes it, failure surfaces on the profile.
+    dismissOnBackPress = true,
+    dismissOnScrimClick = true,
+    dismissEnabled = !identify.isOperationInFlight,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = DipeSpacing.lg),
+      verticalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+    ) {
+      Text(
+        text =
+          stringResource(
+            R.string.author_identify_title,
+            uiState.presentation?.name.orEmpty(),
+          ),
+        style = DipeTheme.typography.uiTitle,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.testTag("author_identify_title"),
+      )
+      Text(
+        text =
+          stringResource(
+            R.string.author_identify_local_record,
+            uiState.canonicalContributorId,
+          ) +
+            " · " +
+            uiState.works.joinToString(", ") { it.title },
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = stringResource(R.string.author_identify_note),
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      when {
+        identify.isSearching ->
+          Text(
+            text = stringResource(R.string.author_identify_searching),
+            style = DipeTheme.typography.uiBody,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("author_identify_searching"),
+          )
+        identify.searchFailed &&
+          identify.localCandidates.isEmpty() && identify.externalCandidates.isEmpty() ->
+          Text(
+            text = stringResource(R.string.author_identify_search_error),
+            style = DipeTheme.typography.uiBody,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("author_identify_search_error"),
+          )
+        identify.localCandidates.isEmpty() && identify.externalCandidates.isEmpty() ->
+          Text(
+            text = stringResource(R.string.author_identify_no_candidates),
+            style = DipeTheme.typography.uiBody,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("author_identify_empty"),
+          )
+      }
+      if (
+        identify.searchFailed &&
+          (identify.localCandidates.isNotEmpty() || identify.externalCandidates.isNotEmpty())
+      ) {
+        Text(
+          text = stringResource(R.string.author_identify_search_error),
+          style = DipeTheme.typography.uiBody,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.testTag("author_identify_search_error"),
+        )
+      }
+      if (identify.localCandidates.isNotEmpty()) {
+        EditorialSectionHeader(
+          title = stringResource(R.string.author_identify_same_person_local)
+        )
+        identify.localCandidates.forEach { candidate ->
+          IdentifyCandidateRow(
+            title = candidate.canonical.name,
+            detail =
+              listOfNotNull(
+                  stringResource(
+                    R.string.author_identify_local_record,
+                    candidate.canonical.id,
+                  ),
+                  candidate.canonical.identityResolutionState,
+                  candidate.workTitles.joinToString(", ").takeIf { it.isNotBlank() },
+                )
+                .joinToString(" · "),
+            testTag = "author_identify_local_${candidate.canonical.id}",
+            onClick = { onSelectLocalCandidate(candidate) },
+          )
+        }
+      }
+      if (identify.externalCandidates.isNotEmpty()) {
+        EditorialSectionHeader(
+          title = stringResource(R.string.author_identify_external)
+        )
+        identify.externalCandidates.forEach { candidate ->
+          IdentifyCandidateRow(
+            title = candidate.name,
+            detail =
+              listOfNotNull(
+                  candidate.openLibraryOlid?.let { "OLID $it" },
+                  candidate.wikidataQid?.let { "QID $it" },
+                  listOfNotNull(candidate.birthDateText, candidate.deathDateText)
+                    .joinToString(" – ")
+                    .takeIf { it.isNotBlank() },
+                  candidate.occupations.joinToString(", ").takeIf { it.isNotBlank() },
+                  candidate.evidence,
+                  candidate.sources.joinToString(" + ") {
+                    authorSourceLabel(it) ?: it
+                  },
+                  candidate.existingOwnerId?.let { ownerId ->
+                    stringResource(
+                      R.string.author_identify_owned_by,
+                      ownerId,
+                      candidate.existingOwnerName.orEmpty(),
+                    )
+                  },
+                  if (candidate.existingOwnerConflict) {
+                    stringResource(R.string.author_identify_owner_conflict)
+                  } else {
+                    null
+                  },
+                )
+                .joinToString(" · "),
+            testTag =
+              "author_identify_external_" +
+                (candidate.openLibraryOlid ?: candidate.wikidataQid ?: candidate.name),
+            onClick = { onSelectExternalCandidate(candidate) },
+          )
+        }
+      }
+      if (
+        identify.lastOutcome != null &&
+          identify.lastOutcome != IdentityAssociationOutcome.ASSOCIATED &&
+          identify.lastOutcome != IdentityAssociationOutcome.CONFIRMED
+      ) {
+        Text(
+          text = stringResource(R.string.author_identify_conflict),
+          style = DipeTheme.typography.uiBody,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.testTag("author_identify_conflict"),
+        )
+      }
+      Spacer(modifier = Modifier.height(DipeSpacing.lg))
+    }
+  }
+
+  val pendingText =
+    when {
+      identify.pendingLocal != null ->
+        stringResource(R.string.author_identify_confirm_local) +
+          "\n" +
+          identify.pendingLocal.canonical.name +
+          " · " +
+          identify.pendingLocal.workTitles.joinToString(", ")
+      identify.pendingOwnerAssociation != null ->
+        stringResource(R.string.author_identify_confirm_local) +
+          "\n" +
+          (identify.pendingOwnerAssociation.existingOwnerName ?: "") +
+          " (#" +
+          identify.pendingOwnerAssociation.existingOwnerId +
+          ")"
+      identify.pendingExternal != null ->
+        stringResource(R.string.author_identify_confirm_external) +
+          "\n" +
+          identify.pendingExternal.name +
+          " · " +
+          listOfNotNull(
+              identify.pendingExternal.openLibraryOlid,
+              identify.pendingExternal.wikidataQid,
+            )
+            .joinToString(" · ")
+      else -> null
+    }
+  if (pendingText != null) {
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = onCancelPendingConfirmation,
+      properties =
+        androidx.compose.ui.window.DialogProperties(
+          dismissOnBackPress = !identify.isOperationInFlight,
+          dismissOnClickOutside = !identify.isOperationInFlight,
+        ),
+      text = { Text(pendingText) },
+      confirmButton = {
+        TextButton(
+          onClick = onConfirmPending,
+          enabled = !identify.isOperationInFlight,
+          modifier = Modifier.testTag("author_identify_confirm"),
+        ) {
+          Text(stringResource(R.string.author_identify_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = onCancelPendingConfirmation,
+          enabled = !identify.isOperationInFlight,
+          modifier = Modifier.testTag("author_identify_cancel"),
+        ) {
+          Text(stringResource(R.string.author_identify_cancel))
+        }
+      },
+      modifier = Modifier.testTag("author_identify_confirmation"),
+    )
+  }
+}
+
+@Composable
+private fun IdentifyCandidateRow(
+  title: String,
+  detail: String,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(vertical = DipeSpacing.sm)
+        .testTag(testTag),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Text(
+      text = title,
+      style = DipeTheme.typography.bookListTitle,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    if (detail.isNotBlank()) {
+      Text(
+        text = detail,
+        style = DipeTheme.typography.uiBodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    HairlineDivider()
   }
 }

@@ -1100,6 +1100,7 @@ fun DipeNavigationShell(
                         contributorId = route.contributorId,
                         profileRepository = it.contributorProfileRepository,
                         enrichmentRepository = it.contributorEnrichmentRepository,
+                        identityRepository = it.contributorIdentityRepository,
                       )
                     },
                 )
@@ -1114,6 +1115,15 @@ fun DipeNavigationShell(
                   navController.navigate(BookDetailRoute(workId))
                 },
                 onRefresh = authorViewModel::refresh,
+                onIdentify = authorViewModel::openIdentify,
+                onCloseIdentify = authorViewModel::closeIdentify,
+                onSelectLocalCandidate = authorViewModel::selectLocalCandidate,
+                onSelectExternalCandidate = authorViewModel::selectExternalCandidate,
+                onCancelPendingConfirmation = authorViewModel::cancelPendingConfirmation,
+                onConfirmPending = authorViewModel::confirmPending,
+                onUnassociate = authorViewModel::unassociate,
+                onRetryOperation = authorViewModel::retryOperation,
+                onDismissOperationError = authorViewModel::dismissOperationError,
                 topInsetPadding = topSafePadding,
               )
             }

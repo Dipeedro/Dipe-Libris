@@ -431,8 +431,18 @@ class BookSearchViewModel(
               (resp.workGroups + resp.secondaryWorkGroups + resp.derivativeWorkGroups)
                 .map { it.canonicalTitle } + resp.localMatches.map { it.title }
             }.orEmpty()
+        val canonicalByCandidateId =
+          candidates.mapNotNull { candidate ->
+            repository.canonicalOf(candidate.id)?.let { candidate.id to it }
+          }.toMap()
+        if (searchGenerationId.get() != generation) return@launch
         promotedAuthor.value =
-          promotedAuthorForSearch(rawQuery, candidates, knownTitles)
+          promotedAuthorForSearch(
+            rawQuery,
+            candidates,
+            knownTitles,
+            canonicalByCandidateId,
+          )
       }
   }
 

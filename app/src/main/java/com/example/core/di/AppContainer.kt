@@ -20,9 +20,11 @@ import com.example.core.data.local.media.InternalContributorPhotoStorage
 import com.example.core.data.local.media.InternalCoverStorageManager
 import com.example.core.data.local.preferences.DataStorePreferencesRepository
 import com.example.core.data.local.preferences.PreferencesRepository
+import com.example.core.bibliographic.network.HttpAuthorIdentityCandidateSource
 import com.example.core.bibliographic.network.HttpContributorEnrichmentSource
 import com.example.core.data.repository.AuthorDiagnosticExporter
 import com.example.core.data.repository.ContributorEnrichmentRepository
+import com.example.core.data.repository.ContributorIdentityRepository
 import com.example.core.data.repository.ContributorProfileRepository
 import com.example.core.data.repository.DefaultMetadataUpdateRepository
 import com.example.core.data.repository.DiaryRepository
@@ -53,6 +55,7 @@ interface AppContainer {
   val bibliographicDraftStore: BibliographicDraftStore
   val contributorEnrichmentRepository: ContributorEnrichmentRepository? get() = null
   val contributorProfileRepository: ContributorProfileRepository? get() = null
+  val contributorIdentityRepository: ContributorIdentityRepository? get() = null
   val contributorPhotoStorage: ContributorPhotoStorage? get() = null
   /** Temporary Dev Mode diagnostic; remove after the author investigation. */
   val authorDiagnosticExporter: AuthorDiagnosticExporter? get() = null
@@ -119,6 +122,14 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
   override val contributorProfileRepository: ContributorProfileRepository by lazy {
     ContributorProfileRepository(contributorDao = database.contributorDao())
+  }
+
+  override val contributorIdentityRepository: ContributorIdentityRepository by lazy {
+    ContributorIdentityRepository(
+      contributorDao = database.contributorDao(),
+      database = database,
+      candidateSource = HttpAuthorIdentityCandidateSource(),
+    )
   }
 
   override val authorDiagnosticExporter: AuthorDiagnosticExporter by lazy {

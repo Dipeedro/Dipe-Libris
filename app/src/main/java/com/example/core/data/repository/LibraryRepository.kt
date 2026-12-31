@@ -1415,12 +1415,33 @@ class RoomLibraryRepository(
     val incomingIds = cleanExternalIds(candidate.resolvedExternalIds)
 
     if (incomingIds.isNotEmpty()) {
-      val owners = findExternalIdOwners(cDao, incomingIds)
-      val distinctOwners = owners.values.distinctBy { it.id }
+      val ownership = findExternalIdOwners(cDao, incomingIds)
+      val owners = ownership.occurrencesBySource
+      val distinctOwners =
+        owners.values.flatten().map { it.canonical }.distinctBy { it.id }
+      val duplicateOwnership =
+        ownership.hasUnparseableIds ||
+          owners.values.any { occurrences -> occurrences.size > 1 }
       when {
+        duplicateOwnership -> {
+          // The same identifier is already owned by multiple physical rows
+          // or groups (or ownership cannot be proven because stored JSON is
+          // unreadable). Mark every known owner group conflict and link an
+          // unresolved row without copying the identifier: no first owner
+          // silently wins and no new owner is minted.
+          distinctOwners.forEach { owner ->
+            cDao.updateContributorIdentityState(
+              owner.id,
+              ContributorEntity.IDENTITY_CONFLICT,
+            )
+          }
+          return cDao.insertContributor(
+            ContributorEntity(name = trimmed, normalizedName = norm)
+          )
+        }
         distinctOwners.size == 1 -> {
           val owner = distinctOwners.single()
-          val conflict = mergeContributorExternalIds(cDao, owner, incomingIds, owners)
+          val conflict = mergeContributorExternalIds(cDao, owner, incomingIds, ownership)
           cDao.updateContributorIdentityState(
             owner.id,
             if (conflict) {
@@ -1442,7 +1463,7 @@ class RoomLibraryRepository(
               )
               .firstOrNull { it in owners }
               ?: owners.keys.sorted().first()
-          return owners.getValue(prioritySource).id
+          return owners.getValue(prioritySource).single().canonical.id
         }
         else -> {
           return cDao.insertContributor(
@@ -1460,6 +1481,15 @@ class RoomLibraryRepository(
     val continuityMatches =
       continuityIds.mapNotNull { cDao.getContributorById(it) }.filter { it.normalizedName == norm }
     if (continuityMatches.size == 1) return continuityMatches.single().id
+    if (continuityMatches.size > 1) {
+      // Canonical + alias (or several aliases) of one explicitly associated
+      // group linked to this work are one continuity identity, not a reason
+      // to mint a third unresolved row. Different groups stay ambiguous.
+      val canonicals =
+        continuityMatches.mapNotNull { cDao.resolveCanonicalRow(it.id) }
+          .distinctBy { it.id }
+      if (canonicals.size == 1) return canonicals.single().id
+    }
 
     return cDao.insertContributor(
       ContributorEntity(name = trimmed, normalizedName = norm)
@@ -1479,20 +1509,46 @@ class RoomLibraryRepository(
     return runCatching { json.decodeFromString<Map<String, String>>(clean) }.getOrNull()
   }
 
-  /** Exact source/id owners among persisted contributors; unparseable rows never match. */
+  private data class ExternalIdOwnerOccurrence(
+    val row: ContributorEntity,
+    val canonical: ContributorEntity,
+  )
+
+  private data class ExternalIdOwnershipLookup(
+    val occurrencesBySource: Map<String, List<ExternalIdOwnerOccurrence>>,
+    val hasUnparseableIds: Boolean,
+  )
+
+  /**
+   * Every physical occurrence of the incoming exact source/id pairs.
+   * Callers must not pick the first: multiple occurrences are duplicate
+   * ownership, whether inside one canonical group or across groups.
+   */
   private suspend fun findExternalIdOwners(
     cDao: ContributorDao,
     incomingIds: Map<String, String>,
-  ): Map<String, ContributorEntity> {
-    if (incomingIds.isEmpty()) return emptyMap()
-    val owners = mutableMapOf<String, ContributorEntity>()
+  ): ExternalIdOwnershipLookup {
+    if (incomingIds.isEmpty()) {
+      return ExternalIdOwnershipLookup(emptyMap(), hasUnparseableIds = false)
+    }
+    val occurrences =
+      mutableMapOf<String, MutableList<ExternalIdOwnerOccurrence>>()
+    var hasUnparseableIds = false
     cDao.getContributorsWithExternalIds().forEach { row ->
-      val stored = parseExternalIds(row.externalIdsJson) ?: return@forEach
+      val stored = parseExternalIds(row.externalIdsJson)
+      if (stored == null) {
+        hasUnparseableIds = true
+        return@forEach
+      }
+      val canonical = cDao.resolveCanonicalRow(row.id) ?: row
       incomingIds.forEach { (source, id) ->
-        if (stored[source] == id && source !in owners) owners[source] = row
+        if (stored[source] == id) {
+          occurrences.getOrPut(source) { mutableListOf() } +=
+            ExternalIdOwnerOccurrence(row, canonical)
+        }
       }
     }
-    return owners
+    return ExternalIdOwnershipLookup(occurrences, hasUnparseableIds)
   }
 
   /**
@@ -1507,16 +1563,28 @@ class RoomLibraryRepository(
     cDao: ContributorDao,
     existing: ContributorEntity,
     incoming: Map<String, String>,
-    owners: Map<String, ContributorEntity> = emptyMap(),
+    ownership: ExternalIdOwnershipLookup =
+      ExternalIdOwnershipLookup(emptyMap(), hasUnparseableIds = false),
   ): Boolean {
     val cleanIncoming = cleanExternalIds(incoming)
     if (cleanIncoming.isEmpty()) return false
     val stored = parseExternalIds(existing.externalIdsJson) ?: return true
+    if (ownership.hasUnparseableIds) return true
+    // Identifiers physically stored on an alias of the target group make
+    // ownership ambiguous; never add/copy identifiers around them.
+    val group = cDao.getContributorGroup(existing.id)
+    val aliasCarriesIds =
+      group.any { row ->
+        row.id != existing.id &&
+          parseExternalIds(row.externalIdsJson)?.isNotEmpty() != false
+      }
+    if (aliasCarriesIds) return true
+    if (ownership.occurrencesBySource.values.any { it.size > 1 }) return true
     var conflict = false
     val merged = stored.toMutableMap()
     cleanIncoming.forEach { (source, id) ->
       val storedId = stored[source]
-      val owner = owners[source]
+      val owner = ownership.occurrencesBySource[source]?.singleOrNull()?.canonical
       when {
         storedId == id -> Unit
         storedId != null -> conflict = true
@@ -1551,10 +1619,34 @@ class RoomLibraryRepository(
       val norm = BibliographicMath.normalizeText(candidate.name.trim())
       if (norm.isEmpty()) return@forEach
       val matches = linkedRows.filter { it.normalizedName == norm }
-      if (matches.size != 1) return@forEach
-      val target = matches.single()
-      val owners = findExternalIdOwners(cDao, incomingIds)
-      val conflict = mergeContributorExternalIds(cDao, target, incomingIds, owners)
+      if (matches.isEmpty()) return@forEach
+      val canonicals =
+        matches.mapNotNull { cDao.resolveCanonicalRow(it.id) }.distinctBy { it.id }
+      // Several linked rows of one associated group are one target;
+      // several groups remain ambiguous and untouched.
+      if (canonicals.size != 1) return@forEach
+      val target = canonicals.single()
+      val ownership = findExternalIdOwners(cDao, incomingIds)
+      val duplicateOwners =
+        ownership.occurrencesBySource.values.flatten()
+          .map { it.canonical }.distinctBy { it.id }
+      if (
+        ownership.hasUnparseableIds ||
+          ownership.occurrencesBySource.values.any { it.size > 1 }
+      ) {
+        duplicateOwners.forEach { owner ->
+          cDao.updateContributorIdentityState(
+            owner.id,
+            ContributorEntity.IDENTITY_CONFLICT,
+          )
+        }
+        cDao.updateContributorIdentityState(
+          target.id,
+          ContributorEntity.IDENTITY_CONFLICT,
+        )
+        return@forEach
+      }
+      val conflict = mergeContributorExternalIds(cDao, target, incomingIds, ownership)
       cDao.updateContributorIdentityState(
         target.id,
         if (conflict) {
@@ -1687,6 +1779,7 @@ class RoomLibraryRepository(
       role = role,
       editionId = editionId,
       displayOrder = displayOrder,
+      canonicalContributorId = canonicalContributorId,
       identityResolutionState = identityResolutionState,
       isEditorialDataCustomized = isEditorialDataCustomized,
       occupations = ContributorProfileRepository.parseOccupations(occupationsJson),

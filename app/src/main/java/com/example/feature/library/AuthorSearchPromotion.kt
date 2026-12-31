@@ -16,9 +16,10 @@ import com.example.feature.author.toAuthorPresentation
  * author probe for short 2–3 word queries without title signals
  * ([ParsedSearchIntent.canProbeStructuredAuthor]). Promotion additionally
  * requires all of:
- * - exactly one local contributor whose normalized name is exactly the
- *   normalized author query (homonyms are ambiguous and never promoted);
- * - that contributor has a confirmed external identity
+ * - every local contributor whose normalized name is exactly the
+ *   normalized author query belongs to one single canonical group
+ *   (Marco 5A; homonym groups are ambiguous and never promoted);
+ * - that canonical contributor has a confirmed external identity
  *   (CONFIRMED_EXTERNAL), so the profile is a validated identity, not a
  *   textual coincidence;
  * - no known work title is exactly the query, which would make the intent
@@ -31,6 +32,7 @@ fun promotedAuthorForSearch(
   rawQuery: String,
   exactNameCandidates: List<ContributorEntity>,
   knownTitles: List<String>,
+  canonicalByCandidateId: Map<Long, ContributorEntity> = emptyMap(),
 ): AuthorPresentation? {
   val intent = QueryIntentParser.parse(rawQuery)
   val authorQuery = authorQueryPartForPromotion(intent) ?: return null
@@ -39,7 +41,14 @@ fun promotedAuthorForSearch(
 
   val exact =
     exactNameCandidates.filter { it.normalizedName == normalizedAuthorQuery }
-  val single = exact.singleOrNull() ?: return null
+  if (exact.isEmpty()) return null
+  val canonicals =
+    exact.map { candidate ->
+      canonicalByCandidateId[candidate.id]
+        ?: candidate.takeIf { it.canonicalContributorId == null }
+        ?: return null
+    }
+  val single = canonicals.distinctBy { it.id }.singleOrNull() ?: return null
   if (
     single.identityResolutionState != ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
   ) {
@@ -48,7 +57,12 @@ fun promotedAuthorForSearch(
   val titleCollision =
     knownTitles.any { BibliographicMath.normalizeText(it) == normalizedAuthorQuery }
   if (titleCollision) return null
-  return single.toAuthorPresentation()
+  // Preserve an exact-name alias as navigation origin so unassociation
+  // remains reachable after leaving and re-entering through search. The
+  // presentation itself is the canonical row's.
+  val origin =
+    exact.filter { it.id != single.id }.minByOrNull { it.id } ?: single
+  return single.toAuthorPresentation().copy(originContributorId = origin.id)
 }
 
 /** The author query part only when the pipeline signal is strong enough. */

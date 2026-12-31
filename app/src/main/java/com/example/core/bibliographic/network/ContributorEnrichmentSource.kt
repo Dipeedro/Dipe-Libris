@@ -52,6 +52,8 @@ data class WikidataAuthorData(
   val imageLicenseUrl: String? = null,
   /** Cross-reference declared by Wikidata itself (P648 Open Library ID). */
   val openLibraryId: String? = null,
+  /** Declared instance-of human (P31=Q5); candidate search requires this. */
+  val isHuman: Boolean = false,
 )
 
 interface ContributorEnrichmentSource {
@@ -173,6 +175,7 @@ class HttpContributorEnrichmentSource(
       openLibraryId =
         claimStringValues(claims, "P648").firstOrNull()
           ?.trim()?.removePrefix("/authors/")?.takeIf { OLID_REGEX.matches(it) },
+      isHuman = "Q5" in claimEntityIds(claims, "P31"),
     )
   }
 

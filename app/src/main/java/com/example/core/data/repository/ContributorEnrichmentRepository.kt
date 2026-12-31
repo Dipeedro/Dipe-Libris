@@ -86,8 +86,12 @@ class ContributorEnrichmentRepository(
     contributorId: Long,
     forceRefresh: Boolean = false,
   ): ContributorEnrichmentResult {
-    val lock = inFlightLocks.getOrPut(contributorId) { Mutex() }
-    return lock.withLock { enrichLocked(contributorId, forceRefresh) }
+    // Marco 5A: aliases never query independently. Any member id resolves
+    // to the canonical row, which alone owns identifiers and enrichment.
+    val canonical = contributorDao.resolveCanonicalRow(contributorId)
+      ?: return ContributorEnrichmentResult(ContributorEnrichmentOutcome.NOT_FOUND)
+    val lock = inFlightLocks.getOrPut(canonical.id) { Mutex() }
+    return lock.withLock { enrichLocked(canonical.id, forceRefresh) }
   }
 
   private suspend fun enrichLocked(
@@ -153,6 +157,10 @@ class ContributorEnrichmentRepository(
       return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
     }
 
+    if (!stillCanonicalSnapshot(row)) {
+      return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
+    }
+
     // Compatibility gate before combining sources: each source may declare
     // the other's identifier. Absence of a cross-reference is not a
     // contradiction (the pair was captured together bibliographically), but
@@ -173,6 +181,12 @@ class ContributorEnrichmentRepository(
 
     val plan = merge(row, openLibrary, wikidata, now)
     val merged = plan.contributor
+    if (!stillCanonicalSnapshot(row)) {
+      if (merged.photoLocalPath != null && merged.photoLocalPath != row.photoLocalPath) {
+        runCatching { photoStorage?.deleteManaged(merged.photoLocalPath) }
+      }
+      return ContributorEnrichmentResult(ContributorEnrichmentOutcome.FAILED, row)
+    }
     contributorDao.updateContributorEnrichment(
       id = merged.id,
       biography = merged.biography,
@@ -209,12 +223,27 @@ class ContributorEnrichmentRepository(
     )
   }
 
+  /**
+   * Marco 5A.1: after any network/download step, the row must still be the
+   * same canonical, confirmed identity with the same identifiers and
+   * customization state before anything is persisted. Association or a
+   * conflict marked while sources were answering wins over enrichment.
+   */
+  private suspend fun stillCanonicalSnapshot(snapshot: ContributorEntity): Boolean {
+    val current = contributorDao.getContributorById(snapshot.id) ?: return false
+    return current.canonicalContributorId == null &&
+      current.identityResolutionState ==
+        ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL &&
+      current.externalIdsJson == snapshot.externalIdsJson &&
+      current.isEditorialDataCustomized == snapshot.isEditorialDataCustomized
+  }
+
   private suspend fun needsLicensedPhotoDiscovery(
     row: ContributorEntity,
     qid: String?,
   ): Boolean {
     if (photoStorage == null || qid == null) return false
-    if (row.isEditorialDataCustomized && !row.photoReference.isNullOrBlank()) return false
+    if (row.hasProtectedCustomizedPhotoPackage()) return false
     if (isLocalPhotoValid(row)) return false
     return !ContributorPhotoLicensePolicy.isDownloadAllowed(row.photoReference, row.photoSource)
   }
@@ -229,6 +258,9 @@ class ContributorEnrichmentRepository(
     row: ContributorEntity,
     now: Long,
   ): ContributorEntity {
+    // A protected customized package is never downloaded over, cleared or
+    // deleted, whichever component of it is present.
+    if (row.hasProtectedCustomizedPhotoPackage()) return row
     val storage = photoStorage ?: return row
     val reference = row.photoReference?.trim().orEmpty()
     if (!ContributorPhotoLicensePolicy.isDownloadAllowed(reference, row.photoSource)) {
@@ -239,6 +271,10 @@ class ContributorEnrichmentRepository(
     val downloadUrl = photoDisplayUrl(reference) ?: return clearInvalidLocalPhoto(row)
     val stored = runCatching { storage.store(row.id, reference, downloadUrl) }.getOrNull()
       ?: return clearInvalidLocalPhoto(row)
+    if (!stillCanonicalSnapshot(row)) {
+      runCatching { storage.deleteManaged(stored.path) }
+      return row
+    }
     contributorDao.updateContributorLocalPhoto(row.id, stored.path, now)
     if (row.photoLocalPath != null && row.photoLocalPath != stored.path) {
       runCatching { storage.deleteManaged(row.photoLocalPath) }
@@ -249,6 +285,7 @@ class ContributorEnrichmentRepository(
 
   private suspend fun clearInvalidLocalPhoto(row: ContributorEntity): ContributorEntity {
     if (row.photoLocalPath == null && row.photoLocalStoredAtEpochMillis == null) return row
+    if (!stillCanonicalSnapshot(row)) return row
     contributorDao.updateContributorLocalPhoto(row.id, null, null)
     return row.copy(photoLocalPath = null, photoLocalStoredAtEpochMillis = null)
   }
@@ -369,8 +406,7 @@ class ContributorEnrichmentRepository(
     var previousLocalPathToDelete: String? = null
 
     val mayAcceptPhoto =
-      incomingPhoto != null &&
-        (row.photoReference.isNullOrBlank() || !customized)
+      incomingPhoto != null && !row.hasProtectedCustomizedPhotoPackage()
     if (mayAcceptPhoto) {
       val sameReference = incomingPhoto.reference == row.photoReference
       if (sameReference) {

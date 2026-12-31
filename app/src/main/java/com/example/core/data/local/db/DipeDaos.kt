@@ -428,11 +428,18 @@ interface GenreDao {
 interface ContributorDao {
   @Query(
     """
-    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder,
-      c.identityResolutionState, c.isEditorialDataCustomized, c.occupationsJson,
-      c.photoReference, c.photoSource, c.photoLocalPath
+    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId,
+      c.name, cl.role, cl.displayOrder,
+      c.canonicalContributorId,
+      CASE WHEN canon.id IS NOT NULL THEN canon.identityResolutionState ELSE c.identityResolutionState END AS identityResolutionState,
+      CASE WHEN canon.id IS NOT NULL THEN canon.isEditorialDataCustomized ELSE c.isEditorialDataCustomized END AS isEditorialDataCustomized,
+      CASE WHEN canon.id IS NOT NULL THEN canon.occupationsJson ELSE c.occupationsJson END AS occupationsJson,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoReference ELSE c.photoReference END AS photoReference,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoSource ELSE c.photoSource END AS photoSource,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
+    LEFT JOIN contributors canon ON canon.id = c.canonicalContributorId
     WHERE cl.workId = :workId
     ORDER BY cl.displayOrder ASC, cl.id ASC
     """
@@ -441,11 +448,18 @@ interface ContributorDao {
 
   @Query(
     """
-    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId, c.name, cl.role, cl.displayOrder,
-      c.identityResolutionState, c.isEditorialDataCustomized, c.occupationsJson,
-      c.photoReference, c.photoSource, c.photoLocalPath
+    SELECT cl.id AS linkId, cl.workId, cl.editionId, cl.contributorId,
+      c.name, cl.role, cl.displayOrder,
+      c.canonicalContributorId,
+      CASE WHEN canon.id IS NOT NULL THEN canon.identityResolutionState ELSE c.identityResolutionState END AS identityResolutionState,
+      CASE WHEN canon.id IS NOT NULL THEN canon.isEditorialDataCustomized ELSE c.isEditorialDataCustomized END AS isEditorialDataCustomized,
+      CASE WHEN canon.id IS NOT NULL THEN canon.occupationsJson ELSE c.occupationsJson END AS occupationsJson,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoReference ELSE c.photoReference END AS photoReference,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoSource ELSE c.photoSource END AS photoSource,
+      CASE WHEN canon.id IS NOT NULL THEN canon.photoLocalPath ELSE c.photoLocalPath END AS photoLocalPath
     FROM contribution_links cl
     INNER JOIN contributors c ON cl.contributorId = c.id
+    LEFT JOIN contributors canon ON canon.id = c.canonicalContributorId
     WHERE cl.workId = :workId
     ORDER BY cl.displayOrder ASC, cl.id ASC
     """
@@ -465,6 +479,48 @@ interface ContributorDao {
   /** Reactive single-row observation by local id, never by name. */
   @Query("SELECT * FROM contributors WHERE id = :id LIMIT 1")
   fun observeContributorById(id: Long): Flow<ContributorEntity?>
+
+  /** Marco 5A: canonical row plus every alias explicitly pointing at it. */
+  @Query(
+    "SELECT * FROM contributors WHERE id = :canonicalId OR canonicalContributorId = :canonicalId ORDER BY id ASC"
+  )
+  suspend fun getContributorGroup(canonicalId: Long): List<ContributorEntity>
+
+  @Query(
+    "SELECT * FROM contributors WHERE id = :canonicalId OR canonicalContributorId = :canonicalId ORDER BY id ASC"
+  )
+  fun observeContributorGroup(canonicalId: Long): Flow<List<ContributorEntity>>
+
+  @Query("SELECT * FROM contributors WHERE canonicalContributorId = :canonicalId ORDER BY id ASC")
+  suspend fun getContributorAliases(canonicalId: Long): List<ContributorEntity>
+
+  @Query("SELECT * FROM contributors WHERE id IN (:ids) ORDER BY id ASC")
+  suspend fun getContributorsByIds(ids: List<Long>): List<ContributorEntity>
+
+  /**
+   * Marco 5A: the only canonical-alias write; null unassociates the row.
+   * Persistence itself rejects self-aliases, targets that are aliases
+   * (chains), missing targets, and turning a row with aliases into an
+   * alias. Database triggers enforce the same rules for direct inserts.
+   */
+  @Query(
+    """
+    UPDATE contributors SET canonicalContributorId = :canonicalId
+    WHERE id = :id AND (
+      :canonicalId IS NULL OR (
+        :canonicalId <> :id
+        AND EXISTS (
+          SELECT 1 FROM contributors target
+          WHERE target.id = :canonicalId AND target.canonicalContributorId IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM contributors alias WHERE alias.canonicalContributorId = :id
+        )
+      )
+    )
+    """
+  )
+  suspend fun updateCanonicalContributorId(id: Long, canonicalId: Long?)
 
   /**
    * Every local work link for one contributor. Grouping by work and role
@@ -517,6 +573,54 @@ interface ContributorDao {
   fun observeWorkLinksForContributor(
     contributorId: Long
   ): Flow<List<ContributorWorkLinkRow>>
+
+  @Query(
+    """
+    SELECT
+      cl.id AS linkId,
+      cl.contributorId,
+      w.id AS workId,
+      w.title AS workTitle,
+      w.author AS workAuthor,
+      w.subtitle AS workSubtitle,
+      cl.role,
+      cl.displayOrder,
+      cl.editionId,
+      e.isPrimary AS editionIsPrimary,
+      e.coverUri AS editionCoverUri,
+      e.publicationYear AS editionPublicationYear,
+      pe.id AS primaryEditionId,
+      pe.coverUri AS primaryEditionCoverUri,
+      pe.publicationYear AS primaryEditionPublicationYear
+    FROM contribution_links cl
+    INNER JOIN works w ON w.id = cl.workId
+    LEFT JOIN editions e ON e.id = cl.editionId
+    LEFT JOIN editions pe ON pe.id = (
+      SELECT e_primary.id FROM editions e_primary
+      WHERE e_primary.workId = w.id
+      ORDER BY e_primary.isPrimary DESC, e_primary.id ASC
+      LIMIT 1
+    )
+    WHERE cl.contributorId IN (:contributorIds)
+    ORDER BY
+      CASE cl.role
+        WHEN 'AUTHOR' THEN 0
+        WHEN 'CO_AUTHOR' THEN 1
+        WHEN 'EDITOR_ORGANIZER' THEN 2
+        WHEN 'TRANSLATOR' THEN 3
+        WHEN 'ILLUSTRATOR' THEN 4
+        WHEN 'PREFACE_BY' THEN 5
+        ELSE 6
+      END ASC,
+      w.title COLLATE NOCASE ASC,
+      cl.displayOrder ASC,
+      cl.id ASC
+    """
+  )
+  fun observeWorkLinksForContributors(
+    contributorIds: List<Long>
+  ): Flow<List<ContributorWorkLinkRow>>
+
 
   @Query("SELECT photoLocalPath FROM contributors WHERE photoLocalPath IS NOT NULL")
   suspend fun getContributorPhotoLocalPaths(): List<String>

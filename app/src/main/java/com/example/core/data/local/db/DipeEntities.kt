@@ -154,12 +154,27 @@ data class BookCopyEntity(
  */
 @Entity(
   tableName = "contributors",
-  indices = [Index(value = ["normalizedName"])],
+  foreignKeys = [
+    ForeignKey(
+      entity = ContributorEntity::class,
+      parentColumns = ["id"],
+      childColumns = ["canonicalContributorId"],
+      onDelete = ForeignKey.SET_NULL,
+    )
+  ],
+  indices = [Index(value = ["normalizedName"]), Index(value = ["canonicalContributorId"])],
 )
 data class ContributorEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
   val name: String,
   val normalizedName: String,
+  /**
+   * Marco 5A: explicit canonical alias. Null means this row is canonical (or
+   * not yet associated); non-null means the user explicitly declared this row
+   * is the same person as the canonical row, which alone owns the external
+   * identity and enrichment. Never set by name matching, migration or startup.
+   */
+  val canonicalContributorId: Long? = null,
   val externalIdsJson: String? = null,
   val biography: String? = null,
   val biographySource: String? = null,
@@ -435,6 +450,7 @@ data class ContributorLinkWithNameRow(
   val name: String,
   val role: ContributorRole,
   val displayOrder: Int,
+  val canonicalContributorId: Long? = null,
   val identityResolutionState: String? = null,
   val isEditorialDataCustomized: Boolean = false,
   val occupationsJson: String? = null,

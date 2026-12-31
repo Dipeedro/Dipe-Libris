@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val EDITORIAL_SHEET_ANIM_MS = 220
@@ -93,6 +95,13 @@ fun EditorialModalBottomSheet(
   sheetTestTag: String? = null,
   dismissOnBackPress: Boolean = true,
   dismissOnScrimClick: Boolean = true,
+  /**
+   * Marco 5A.2: when false, no dismissal path (scrim, back, drag, footer or
+   * content request) may animate the sheet away. The sheet stays visibly
+   * open until the owner re-enables dismissal, so an in-flight operation
+   * never leaves an invisible dialog behind.
+   */
+  dismissEnabled: Boolean = true,
   scrollableContent: Boolean = true,
   containerColor: Color = DipeTheme.colors.surfaceElevated,
   footer: (@Composable (requestDismiss: () -> Unit) -> Unit)? = null,
@@ -118,6 +127,26 @@ fun EditorialModalBottomSheet(
   var isClosing by remember { mutableStateOf(false) }
   var lastNestedDragDeltaY by remember { mutableFloatStateOf(0f) }
 
+  // Marco 5A.3: dismissal permission is read through updated state, never
+  // captured at composition time. A close animation that started while
+  // dismissal was allowed must not finish invisibly after the owner locks
+  // dismissal (identity write confirmed mid-animation).
+  val dismissEnabledState = rememberUpdatedState(dismissEnabled)
+  val dismissOnBackPressState = rememberUpdatedState(dismissOnBackPress)
+  val onDismissRequestState = rememberUpdatedState(onDismissRequest)
+  var closingJob by remember { mutableStateOf<Job?>(null) }
+
+  // Locking dismissal cancels any in-flight close and snaps the sheet
+  // back to fully open: the operation stays visible until it resolves.
+  LaunchedEffect(dismissEnabled) {
+    if (!dismissEnabled && isClosing) {
+      closingJob?.cancel()
+      closingJob = null
+      isClosing = false
+      dragOffsetY.snapTo(0f)
+    }
+  }
+
   LaunchedEffect(reduceMotion) {
     if (reduceMotion) {
       enterProgress.snapTo(1f)
@@ -130,24 +159,38 @@ fun EditorialModalBottomSheet(
   }
 
   val startClosingAnimation: () -> Unit = {
-    if (!isClosing) {
+    if (dismissEnabledState.value && !isClosing) {
       isClosing = true
-      scope.launch {
-        try {
-          if (reduceMotion) {
-            dragOffsetY.snapTo(sheetHeightPx)
-          } else {
-            dragOffsetY.animateTo(
-              targetValue = sheetHeightPx,
-              animationSpec =
-                tween(durationMillis = EDITORIAL_SHEET_ANIM_MS, easing = EditorialSheetEasing),
-            )
+      closingJob =
+        scope.launch {
+          try {
+            if (reduceMotion) {
+              dragOffsetY.snapTo(sheetHeightPx)
+            } else {
+              dragOffsetY.animateTo(
+                targetValue = sheetHeightPx,
+                animationSpec =
+                  tween(
+                    durationMillis = EDITORIAL_SHEET_ANIM_MS,
+                    easing = EditorialSheetEasing,
+                  ),
+              )
+            }
+            // Re-check at the end: if dismissal was locked while the
+            // animation ran, snap back open instead of dismissing a
+            // sheet whose owner refused the close.
+            if (!dismissEnabledState.value) {
+              isClosing = false
+              dragOffsetY.snapTo(0f)
+            } else {
+              onDismissRequestState.value()
+            }
+          } catch (_: CancellationException) {
+            isClosing = false
+          } finally {
+            closingJob = null
           }
-          onDismissRequest()
-        } catch (_: CancellationException) {
-          isClosing = false
         }
-      }
     }
   }
 
@@ -175,7 +218,8 @@ fun EditorialModalBottomSheet(
     val distanceThresholdPx = sheetHeightPx * 0.30f
     val lastMoveWasUpward = lastDeltaY < 0f || velocityY < flingUpThresholdPx
     val shouldClose =
-      !lastMoveWasUpward &&
+      dismissEnabledState.value &&
+        !lastMoveWasUpward &&
         (dragOffsetY.value > distanceThresholdPx || velocityY > flingDownThresholdPx)
     if (shouldClose) {
       startClosingAnimation()
@@ -212,6 +256,9 @@ fun EditorialModalBottomSheet(
             lastNestedDragDeltaY = available.y
           }
           if (available.y > 0f) {
+            // Locked sheet (write in flight) does not move at all; the
+            // refusal is not deferred to release time.
+            if (!dismissEnabledState.value) return Offset.Zero
             val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
             scope.launch { dragOffsetY.snapTo(next) }
             return Offset(0f, available.y)
@@ -233,18 +280,23 @@ fun EditorialModalBottomSheet(
 
   Dialog(
     onDismissRequest = {
-      if (dismissOnBackPress) startClosingAnimation()
+      if (dismissOnBackPressState.value) startClosingAnimation()
     },
     properties =
       DialogProperties(
-        dismissOnBackPress = dismissOnBackPress,
+        // While dismissal is locked, back must be consumed by the dialog
+        // (and refused by startClosingAnimation), never fall through to
+        // the navigation stack underneath.
+        dismissOnBackPress = dismissOnBackPress || !dismissEnabled,
         dismissOnClickOutside = false,
         usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false,
       ),
   ) {
-    if (dismissOnBackPress) {
-      BackHandler { startClosingAnimation() }
+    if (dismissOnBackPress || !dismissEnabled) {
+      BackHandler {
+        if (dismissOnBackPressState.value) startClosingAnimation()
+      }
     }
 
     val dialogView = LocalView.current
@@ -340,7 +392,13 @@ fun EditorialModalBottomSheet(
                 awaitPointerEventScope {
                   while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.type == PointerEventType.Press && isClosing) {
+                    if (
+                      event.type == PointerEventType.Press &&
+                        isClosing &&
+                        dismissEnabledState.value
+                    ) {
+                      closingJob?.cancel()
+                      closingJob = null
                       isClosing = false
                       scope.launch { dragOffsetY.stop() }
                     }
@@ -360,8 +418,12 @@ fun EditorialModalBottomSheet(
                   .pointerInput(reduceMotion) {
                     awaitEachGesture {
                       val down = awaitFirstDown(requireUnconsumed = false)
-                      isClosing = false
-                      scope.launch { dragOffsetY.stop() }
+                      if (dismissEnabledState.value) {
+                        closingJob?.cancel()
+                        closingJob = null
+                        isClosing = false
+                        scope.launch { dragOffsetY.stop() }
+                      }
                       var dragY = dragOffsetY.value
                       var lastDeltaY = 0f
                       val velocityTracker = VelocityTracker()
@@ -385,8 +447,10 @@ fun EditorialModalBottomSheet(
                         }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         change.consume()
-                        dragY = (dragY + dy).coerceAtLeast(0f)
-                        scope.launch { dragOffsetY.snapTo(dragY) }
+                        if (dismissEnabledState.value) {
+                          dragY = (dragY + dy).coerceAtLeast(0f)
+                          scope.launch { dragOffsetY.snapTo(dragY) }
+                        }
                       }
 
                       val velocityY = velocityTracker.calculateVelocity().y
