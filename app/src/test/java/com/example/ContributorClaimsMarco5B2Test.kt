@@ -3,6 +3,7 @@ package com.example
 import com.example.core.bibliographic.network.HttpContributorEnrichmentSource
 import com.example.core.bibliographic.network.OpenLibraryAuthorData
 import com.example.core.bibliographic.network.WikidataAuthorData
+import com.example.core.model.ContributorGrammaticalGender
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -140,6 +141,54 @@ class ContributorClaimsMarco5B2Test {
     }
 
   // ---- rank rules --------------------------------------------------------
+
+  @Test
+  fun declaredGenderP21HonorsRankAndConflictRules() {
+    assertEquals(
+      ContributorGrammaticalGender.FEMININE,
+      fetch(mapOf("P21" to listOf(entityStatement("normal", "Q6581072"))))
+        .grammaticalGender,
+    )
+    assertEquals(
+      ContributorGrammaticalGender.MASCULINE,
+      fetch(mapOf("P21" to listOf(entityStatement("normal", "Q6581097"))))
+        .grammaticalGender,
+    )
+    assertEquals(
+      ContributorGrammaticalGender.OTHER,
+      fetch(mapOf("P21" to listOf(entityStatement("normal", "Q48270"))))
+        .grammaticalGender,
+    )
+    assertNull(
+      fetch(
+          mapOf(
+            "P21" to
+              listOf(
+                entityStatement("normal", "Q6581072"),
+                entityStatement("normal", "Q6581097"),
+              )
+          )
+        )
+        .grammaticalGender
+    )
+    assertNull(
+      fetch(mapOf("P21" to listOf(entityStatement("deprecated", "Q6581072"))))
+        .grammaticalGender
+    )
+    assertEquals(
+      ContributorGrammaticalGender.FEMININE,
+      fetch(
+          mapOf(
+            "P21" to
+              listOf(
+                entityStatement("normal", "Q6581097"),
+                entityStatement("preferred", "Q6581072"),
+              )
+          )
+        )
+        .grammaticalGender,
+    )
+  }
 
   @Test
   fun deprecatedStatementsNeverContribute() {

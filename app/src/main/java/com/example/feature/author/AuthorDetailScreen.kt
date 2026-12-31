@@ -832,7 +832,12 @@ private fun AuthorIdentifySheet(
                   listOfNotNull(candidate.birthDateText, candidate.deathDateText)
                     .joinToString(" – ")
                     .takeIf { it.isNotBlank() },
-                  candidate.occupations.joinToString(", ").takeIf { it.isNotBlank() },
+                  OccupationGenderFormatter.formatAll(
+                      candidate.occupations,
+                      candidate.grammaticalGender,
+                    )
+                    .joinToString(", ")
+                    .takeIf { it.isNotBlank() },
                   candidate.evidence,
                   candidate.sources.joinToString(" + ") {
                     authorSourceLabel(it) ?: it

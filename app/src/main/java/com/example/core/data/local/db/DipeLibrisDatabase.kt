@@ -39,7 +39,7 @@ import com.example.core.model.BibliographicMath
     ReadingSessionEntity::class,
     ReadingProgressLogEntity::class,
   ],
-  version = 10,
+  version = 11,
   exportSchema = true,
 )
 @TypeConverters(DipeConverters::class)
@@ -865,6 +865,22 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
       }
 
     /**
+     * Grammatical gender for Portuguese occupation rendering. Adds two
+     * nullable provenance columns in place; every contributor, identifier,
+     * editorial field, customization and link is preserved, and no gender
+     * is inferred for existing rows during migration.
+     */
+    val MIGRATION_10_11: Migration =
+      object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `contributors` ADD COLUMN `grammaticalGender` TEXT")
+          db.execSQL(
+            "ALTER TABLE `contributors` ADD COLUMN `grammaticalGenderSource` TEXT"
+          )
+        }
+      }
+
+    /**
      * Marco 5A.1 persistence guard: an alias must point directly at a
      * canonical row. Self-aliases, chains and turning a row that already
      * has aliases into an alias are rejected by SQLite itself, including
@@ -925,6 +941,7 @@ abstract class DipeLibrisDatabase : RoomDatabase() {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
       )
 
     val SEED_CALLBACK: Callback =

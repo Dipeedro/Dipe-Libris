@@ -1,6 +1,7 @@
 package com.example.core.bibliographic.network
 
 import com.example.core.model.BibliographicMath
+import com.example.core.model.ContributorGrammaticalGender
 import java.net.URLEncoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -44,6 +45,10 @@ data class WikidataAuthorData(
   val nationality: String? = null,
   /** Occupation labels in source order, capped by the fetcher. */
   val occupations: List<String> = emptyList(),
+  /** Declared P21 grammatical gender; null when absent or conflicting. */
+  val grammaticalGender: ContributorGrammaticalGender? = null,
+  /** Minimal provenance, e.g. wikidata:P21:Q6581072. */
+  val grammaticalGenderSource: String? = null,
   /** Wikimedia Commons file name from P18, without the "File:" prefix. */
   val imageFileName: String? = null,
   /** License short name from Commons imageinfo, when it could be inspected. */
@@ -192,6 +197,7 @@ class HttpContributorEnrichmentSource(
     // failures and do not set this.
     val hasIncompleteSubqueries =
       licenseResult?.failed == true || refLabelsResult == null
+    val declaredGender = grammaticalGender(claims)
 
     return WikidataAuthorData(
       qid = clean,
@@ -211,6 +217,8 @@ class HttpContributorEnrichmentSource(
       occupations =
         claimEntityIds(claims, "P106").mapNotNull { refLabels[it] }
           .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(MAX_OCCUPATIONS),
+      grammaticalGender = declaredGender?.first,
+      grammaticalGenderSource = declaredGender?.second,
       imageFileName = imageFileName,
       imageLicense = license?.license,
       imageArtist = license?.artist,
@@ -479,7 +487,7 @@ class HttpContributorEnrichmentSource(
     if (value.isAbsent()) return false
     return when (property) {
       "P18", "P648" -> (value as? JsonPrimitive)?.isString == true
-      "P27", "P31", "P106" ->
+      "P21", "P27", "P31", "P106" ->
         value is JsonObject &&
           (value["id"] as? JsonPrimitive)?.isString == true
       "P569", "P570" -> {
@@ -501,7 +509,7 @@ class HttpContributorEnrichmentSource(
 
   /**
    * Marco 5B.2 conservative claim reading, applied to every property this
-   * fetcher consumes (P18, P27, P31, P106, P569, P570, P648):
+   * fetcher consumes (P18, P21, P27, P31, P106, P569, P570, P648):
    *
    * - Deprecated statements never contribute, and neither do statements with
    *   an unknown rank.
@@ -543,7 +551,36 @@ class HttpContributorEnrichmentSource(
     return chosen.filterNotNull()
   }
 
-  /** Entity references (P27/P31/P106); several distinct values are legitimate. */
+  /**
+   * Declared sex/gender (P21) for grammatical rendering only. Rank rules
+   * are inherited from [claimEntityIds]: deprecated/unknown ranks never
+   * contribute and preferred supersedes normal. Values in the same
+   * grammatical category agree; values spanning categories are a real
+   * conflict and omit the field. An unrecognized declared value is OTHER,
+   * never a guess from name, photo or biography.
+   */
+  private fun grammaticalGender(
+    claims: JsonObject
+  ): Pair<ContributorGrammaticalGender, String>? {
+    val ids = claimEntityIds(claims, "P21")
+    if (ids.isEmpty()) return null
+    val categories =
+      ids.map { qid ->
+        when (qid) {
+          // female, trans woman, cisgender woman, female organism
+          "Q6581072", "Q1052281", "Q15145778", "Q43445" ->
+            ContributorGrammaticalGender.FEMININE
+          // male, trans man, cisgender man, male organism
+          "Q6581097", "Q2449503", "Q15145779", "Q44148" ->
+            ContributorGrammaticalGender.MASCULINE
+          else -> ContributorGrammaticalGender.OTHER
+        }
+      }.distinct()
+    val category = categories.singleOrNull() ?: return null
+    return category to "wikidata:P21:${ids.joinToString(",")}"
+  }
+
+  /** Entity references (P21/P27/P31/P106); several distinct values are legitimate. */
   private fun claimEntityIds(claims: JsonObject, property: String): List<String> =
     rankedClaimValues(claims, property)
       .mapNotNull { value ->
@@ -665,7 +702,7 @@ class HttpContributorEnrichmentSource(
 
     /** Every Wikidata claim property read by this fetcher. */
     val CONSUMED_CLAIM_PROPERTIES =
-      listOf("P18", "P27", "P31", "P106", "P569", "P570", "P648")
+      listOf("P18", "P21", "P27", "P31", "P106", "P569", "P570", "P648")
 
     /** Gregorian calendar (Q1985727) as declared in real time claim values. */
     val GREGORIAN_CALENDAR_MODELS =

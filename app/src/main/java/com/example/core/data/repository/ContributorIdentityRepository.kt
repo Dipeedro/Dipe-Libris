@@ -508,6 +508,8 @@ class ContributorIdentityRepository(
         "nationality" to { it.nationality },
         "occupationsJson" to { it.occupationsJson },
         "occupationSource" to { it.occupationSource },
+        "grammaticalGender" to { it.grammaticalGender },
+        "grammaticalGenderSource" to { it.grammaticalGenderSource },
         "photoReference" to { it.photoReference },
         "photoSource" to { it.photoSource },
         "photoLocalPath" to { it.photoLocalPath },
@@ -600,6 +602,7 @@ class ContributorIdentityRepository(
             deathDateText = ol.deathDateText ?: match.deathDateText,
             evidence = ol.evidence ?: match.evidence,
             occupations = match.occupations,
+            grammaticalGender = match.grammaticalGender,
             sources = ol.sources + match.sources,
           )
       }

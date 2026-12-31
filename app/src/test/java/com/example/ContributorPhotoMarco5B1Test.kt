@@ -536,7 +536,7 @@ class ContributorPhotoMarco5B1Test {
         .allowMainThreadQueries()
         .build()
     try {
-      assertEquals(10, migrated.openHelper.writableDatabase.version)
+      assertEquals(11, migrated.openHelper.writableDatabase.version)
       val dao = migrated.contributorDao()
       val rowling = dao.getContributorById(13)!!
       assertNull(rowling.canonicalContributorId)

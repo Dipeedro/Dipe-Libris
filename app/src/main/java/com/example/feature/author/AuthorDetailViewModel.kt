@@ -659,6 +659,8 @@ class AuthorDetailViewModel(
       occupations = if (useOwnOccupations) own.occupations else base.occupations,
       occupationSource =
         if (useOwnOccupations) own.occupationSource else base.occupationSource,
+      grammaticalGender =
+        if (useOwnOccupations) own.grammaticalGender else base.grammaticalGender,
       photoLocalPath = if (useOwnPhoto) own.photoLocalPath else base.photoLocalPath,
       photoRemoteUrl = if (useOwnPhoto) own.photoRemoteUrl else base.photoRemoteUrl,
       photoAttribution =

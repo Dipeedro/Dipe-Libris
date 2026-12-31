@@ -146,6 +146,14 @@ class ContributorEnrichmentRepository(
   private val discoveryAttemptedStamps = ConcurrentHashMap<Long, Long>()
 
   /**
+   * One targeted grammatical-gender backfill attempt per contributor and
+   * freshness stamp in this process. It preserves the stamp exactly, so
+   * without this guard an author whose Wikidata entity declares no P21
+   * (or a failed consultation) would be queried on every opening.
+   */
+  private val genderBackfillAttemptedStamps = ConcurrentHashMap<Long, Long>()
+
+  /**
    * Marco 5B.3 P1: photograph materialization attempts already made in
    * this process, keyed by contributor, reference source and reference.
    * A failed download is not retried on every profile opening or
@@ -175,6 +183,43 @@ class ContributorEnrichmentRepository(
     return lock.withLock { enrichLocked(canonical.id, forceRefresh) }
   }
 
+  /**
+   * Targeted backfill for authors confirmed before grammatical gender was
+   * persisted. Sequential and bounded to canonical confirmed rows missing
+   * the field; [enrichIfNeeded] preserves the freshness stamp and refuses
+   * unresolved/conflict identities. A failure for one author never stops
+   * the others or erases local data.
+   */
+  suspend fun backfillMissingGrammaticalGender(): Int {
+    var attempted = 0
+    for (row in contributorDao.getContributorsWithExternalIds()) {
+      if (row.canonicalContributorId != null ||
+        row.identityResolutionState != ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL ||
+        !row.grammaticalGender.isNullOrBlank()
+      ) {
+        continue
+      }
+      val ids = parseExternalIds(row.externalIdsJson).orEmpty()
+      val hasIdentifier =
+        ids[CandidateContributor.KEY_WIKIDATA_AUTHOR]
+          ?.trim()?.let { HttpContributorEnrichmentSource.QID_REGEX.matches(it) } == true ||
+          ids[CandidateContributor.KEY_OPENLIBRARY_AUTHOR]
+            ?.trim()?.removePrefix("/authors/")
+            ?.let { HttpContributorEnrichmentSource.OLID_REGEX.matches(it) } == true
+      if (!hasIdentifier) continue
+      attempted++
+      try {
+        enrichIfNeeded(row.id)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        // Bounded background backfill: local data stays as it was and the
+        // next process/manual refresh may try again.
+      }
+    }
+    return attempted
+  }
+
   private suspend fun enrichLocked(
     contributorId: Long,
     forceRefresh: Boolean,
@@ -197,7 +242,7 @@ class ContributorEnrichmentRepository(
       val storedNewPhoto =
         photoLocalPaths(ensured.row).any { it !in photoLocalPaths(row) }
       row = ensured.row
-      if (storedNewPhoto && !forceRefresh) {
+      if (storedNewPhoto && !forceRefresh && !row.grammaticalGender.isNullOrBlank()) {
         return ContributorEnrichmentResult(ContributorEnrichmentOutcome.ENRICHED, row)
       }
     }
@@ -235,13 +280,27 @@ class ContributorEnrichmentRepository(
     if (needsLicensedPhotoDiscovery) {
       last?.let { discoveryAttemptedStamps[row.id] = it }
     }
-    if (fresh && !needsLicensedPhotoDiscovery) {
+    // Authors confirmed before P21 was persisted get one targeted
+    // consultation inside the freshness window instead of waiting up to
+    // 30 days. Like photo discovery it preserves the stamp exactly and
+    // is attempted once per process/stamp when P21 is absent or fails.
+    val needsGenderBackfill =
+      fresh &&
+        row.grammaticalGender.isNullOrBlank() &&
+        genderBackfillAttemptedStamps[row.id] != last
+    if (needsGenderBackfill) {
+      genderBackfillAttemptedStamps[row.id] = last!!
+    }
+    val complementaryAttempt = needsLicensedPhotoDiscovery || needsGenderBackfill
+    if (fresh && !complementaryAttempt) {
       return ContributorEnrichmentResult(ContributorEnrichmentOutcome.SKIPPED_FRESH, row)
     }
 
-    // Inside the freshness window, a missing offline photograph is the only
-    // reason to consult a source again, and Wikidata/Commons is the only
-    // source that can provide a licensed downloadable photograph. Marco
+    // Inside the freshness window, a missing offline photograph or missing
+    // declared grammatical gender is the only reason to consult a source
+    // again. Wikidata is consulted directly when its QID is known; Open
+    // Library is consulted only to discover a declared QID when needed.
+    // Marco
     // 5B.2.1: such a complementary attempt preserves the complete window
     // exactly — it neither shortens the remaining eligibility nor renews
     // it, and it never stamps a complete biographic success. The result is
@@ -250,7 +309,7 @@ class ContributorEnrichmentRepository(
     var openLibraryConsulted = false
     var wikidataConsulted = false
     var openLibrary =
-      if (needsLicensedPhotoDiscovery) {
+      if (complementaryAttempt && qid != null) {
         null
       } else {
         olid?.let {
@@ -316,7 +375,7 @@ class ContributorEnrichmentRepository(
         wikidataConsulted = true
         wikidata = source.fetchWikidataAuthor(declaredQid)
       }
-      if (declaredOlid != null && openLibrary == null && !needsLicensedPhotoDiscovery) {
+      if (declaredOlid != null && openLibrary == null && !complementaryAttempt) {
         openLibraryConsulted = true
         openLibrary = source.fetchOpenLibraryAuthor(declaredOlid)
       }
@@ -337,9 +396,9 @@ class ContributorEnrichmentRepository(
       val stamped =
         current.copy(
           lastEnrichmentAtEpochMillis =
-            if (needsLicensedPhotoDiscovery) {
-              // A failed complementary photo consultation does not
-              // invalidate the previous complete success.
+            if (complementaryAttempt) {
+              // A failed complementary consultation does not invalidate
+              // the previous complete success.
               current.lastEnrichmentAtEpochMillis
             } else {
               attemptStamp(AttemptClassification.FAILED, now)
@@ -355,6 +414,8 @@ class ContributorEnrichmentRepository(
         nationality = stamped.nationality,
         occupationsJson = stamped.occupationsJson,
         occupationSource = stamped.occupationSource,
+        grammaticalGender = stamped.grammaticalGender,
+        grammaticalGenderSource = stamped.grammaticalGenderSource,
         photoReference = stamped.photoReference,
         photoSource = stamped.photoSource,
         photoLocalPath = stamped.photoLocalPath,
@@ -400,7 +461,7 @@ class ContributorEnrichmentRepository(
         openLibrary = openLibrary,
         wikidata = wikidata,
         crossReferenceAdded = crossReferenceAdded,
-        licensedPhotoDiscoveryOnly = needsLicensedPhotoDiscovery,
+        licensedPhotoDiscoveryOnly = complementaryAttempt,
       )
     val plan =
       merge(
@@ -409,7 +470,7 @@ class ContributorEnrichmentRepository(
         wikidata,
         now,
         // Discovery preserves the original complete stamp exactly.
-        if (needsLicensedPhotoDiscovery) {
+        if (complementaryAttempt) {
           row.lastEnrichmentAtEpochMillis
         } else {
           attemptStamp(classification, now)
@@ -435,6 +496,8 @@ class ContributorEnrichmentRepository(
       nationality = merged.nationality,
       occupationsJson = merged.occupationsJson,
       occupationSource = merged.occupationSource,
+      grammaticalGender = merged.grammaticalGender,
+      grammaticalGenderSource = merged.grammaticalGenderSource,
       photoReference = merged.photoReference,
       photoSource = merged.photoSource,
       photoLocalPath = merged.photoLocalPath,
@@ -824,6 +887,7 @@ class ContributorEnrichmentRepository(
       !deathDateText.isNullOrBlank() ||
       !nationality.isNullOrBlank() ||
       occupations.any { it.isNotBlank() } ||
+      grammaticalGender != null ||
       !imageFileName.isNullOrBlank()
 
   /**
@@ -1263,6 +1327,24 @@ class ContributorEnrichmentRepository(
             if (acceptOccupations) incomingOccupationsJson else row.occupationsJson,
           occupationSource =
             if (acceptOccupations) SOURCE_WIKIDATA else row.occupationSource,
+          grammaticalGender =
+            when {
+              wikidata?.grammaticalGender == null -> row.grammaticalGender
+              row.grammaticalGender.isNullOrBlank() ->
+                wikidata.grammaticalGender.name
+              customized -> row.grammaticalGender
+              completeAttempt -> wikidata.grammaticalGender.name
+              else -> row.grammaticalGender
+            },
+          grammaticalGenderSource =
+            when {
+              wikidata?.grammaticalGender == null -> row.grammaticalGenderSource
+              row.grammaticalGender.isNullOrBlank() ->
+                wikidata.grammaticalGenderSource
+              customized -> row.grammaticalGenderSource
+              completeAttempt -> wikidata.grammaticalGenderSource
+              else -> row.grammaticalGenderSource
+            },
           lastEnrichmentAtEpochMillis = enrichmentStamp,
         ),
       downloadedPhotos = downloadedPhotos,

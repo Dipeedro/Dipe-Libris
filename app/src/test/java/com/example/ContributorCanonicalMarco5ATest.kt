@@ -301,7 +301,7 @@ class ContributorCanonicalMarco5ATest {
         .allowMainThreadQueries()
         .build()
     try {
-      assertEquals(10, migrated.openHelper.writableDatabase.version)
+      assertEquals(11, migrated.openHelper.writableDatabase.version)
       val dao = migrated.contributorDao()
       listOf(11L, 12L, 3L, 13L).forEach { id ->
         val row = dao.getContributorById(id)!!

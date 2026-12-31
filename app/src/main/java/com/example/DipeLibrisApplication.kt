@@ -33,6 +33,10 @@ class DipeLibrisApplication : Application(), ImageLoaderFactory {
     container.sensoryFeedbackController.preload()
     cleanupScope.launch {
       runCatching {
+        container.contributorEnrichmentRepository
+          ?.backfillMissingGrammaticalGender()
+      }
+      runCatching {
         val legacyCache = File(cacheDir, "cover_image_cache")
         if (legacyCache.exists()) {
           legacyCache.deleteRecursively()

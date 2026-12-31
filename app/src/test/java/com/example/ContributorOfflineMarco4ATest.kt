@@ -264,7 +264,7 @@ class ContributorOfflineMarco4ATest {
         .allowMainThreadQueries()
         .build()
     try {
-      assertEquals(10, migratedDb.openHelper.writableDatabase.version) // chain continues through Marco 5B.1 9->10
+      assertEquals(11, migratedDb.openHelper.writableDatabase.version) // chain continues through grammatical-gender 10->11
       val machado = migratedDb.contributorDao().getContributorById(41)!!
       assertEquals("Bio preservada", machado.biography)
       assertEquals("wikimedia-commons:Machado.jpg", machado.photoReference)

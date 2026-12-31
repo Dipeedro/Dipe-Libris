@@ -19,6 +19,7 @@ import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.AppThemeMode
+import com.example.core.model.ContributorGrammaticalGender
 import com.example.core.model.ContributorRole
 import com.example.core.model.ContributorWorkSummary
 import com.example.core.model.WorkContributor
@@ -64,6 +65,8 @@ class AuthorMarco4BTest {
       nationality = "brasileiro",
       occupationsJson = """["escritor","jornalista","poeta"]""",
       occupationSource = "wikidata",
+      grammaticalGender = "MASCULINE",
+      grammaticalGenderSource = "wikidata:P21:Q6581097",
       photoReference = "openlibrary:123",
       photoSource = "openlibrary;license=not-provided-by-api;attribution=Open Library",
       photoLocalPath = photoLocalPath,
@@ -278,6 +281,7 @@ class AuthorMarco4BTest {
           role = ContributorRole.AUTHOR,
           identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
           occupations = listOf("escritor", "jornalista"),
+          grammaticalGender = ContributorGrammaticalGender.MASCULINE,
           biography = "Escritor brasileiro.",
         ),
         WorkContributor(

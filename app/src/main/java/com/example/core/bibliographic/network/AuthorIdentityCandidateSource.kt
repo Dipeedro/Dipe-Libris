@@ -1,6 +1,7 @@
 package com.example.core.bibliographic.network
 
 import com.example.core.model.BibliographicMath
+import com.example.core.model.ContributorGrammaticalGender
 import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.serialization.json.contentOrNull
@@ -26,6 +27,7 @@ data class ExternalAuthorCandidate(
   /** Open Library top work / Wikidata description, as comparison evidence. */
   val evidence: String? = null,
   val occupations: List<String> = emptyList(),
+  val grammaticalGender: ContributorGrammaticalGender? = null,
   /** Sources that declared this candidate: "openlibrary" and/or "wikidata". */
   val sources: Set<String> = emptySet(),
   /** Local canonical row already owning one of these identifiers, if any. */
@@ -168,6 +170,7 @@ class HttpAuthorIdentityCandidateSource(
         evidence =
           detail?.description ?: item.stringOrNull("description")?.takeIf { it.isNotBlank() },
         occupations = detail?.occupations.orEmpty(),
+        grammaticalGender = detail?.grammaticalGender,
         sources = setOf(SOURCE_WIKIDATA),
       )
     }

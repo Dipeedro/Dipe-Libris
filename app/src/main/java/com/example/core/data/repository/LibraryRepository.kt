@@ -1833,6 +1833,10 @@ class RoomLibraryRepository(
       identityResolutionState = identityResolutionState,
       isEditorialDataCustomized = isEditorialDataCustomized,
       occupations = ContributorProfileRepository.parseOccupations(occupationsJson),
+      grammaticalGender =
+        com.example.core.model.ContributorGrammaticalGender.fromPersisted(
+          grammaticalGender
+        ),
       biography = biography,
       photoReference = photoReference,
       photoSource = photoSource,

@@ -187,6 +187,9 @@ data class ContributorEntity(
   /** Occupation labels as a JSON array; provenance is kept separately. */
   val occupationsJson: String? = null,
   val occupationSource: String? = null,
+  /** Declared grammatical gender for Portuguese occupation rendering. */
+  val grammaticalGender: String? = null,
+  val grammaticalGenderSource: String? = null,
   /** Photo reference (provider photo id or file reference), not a presumed URL. */
   val photoReference: String? = null,
   val photoSource: String? = null,
@@ -460,6 +463,7 @@ data class ContributorLinkWithNameRow(
   val identityResolutionState: String? = null,
   val isEditorialDataCustomized: Boolean = false,
   val occupationsJson: String? = null,
+  val grammaticalGender: String? = null,
   val biography: String? = null,
   val photoReference: String? = null,
   val photoSource: String? = null,

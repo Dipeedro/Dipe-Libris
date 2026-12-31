@@ -6,6 +6,7 @@ import com.example.core.data.local.media.ContributorPhotoReference
 import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.data.repository.ContributorEnrichmentRepository
 import com.example.core.data.repository.ContributorProfileRepository
+import com.example.core.model.ContributorGrammaticalGender
 import com.example.core.model.ContributorRole
 import com.example.core.model.WorkContributor
 import java.io.File
@@ -80,6 +81,7 @@ data class AuthorPresentation(
   val nationality: String? = null,
   val occupations: List<String> = emptyList(),
   val occupationSource: String? = null,
+  val grammaticalGender: ContributorGrammaticalGender? = null,
   /** App-private licensed photo file, preferred offline. */
   val photoLocalPath: String? = null,
   /** Derivable remote display URL; never persisted, online only. */
@@ -102,7 +104,10 @@ data class AuthorPresentation(
 
   /** One short occupation line, never a paragraph. */
   val occupationLine: String?
-    get() = occupations.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
+    get() =
+      OccupationGenderFormatter.formatAll(occupations.take(2), grammaticalGender)
+        .joinToString(" · ")
+        .takeIf { it.isNotBlank() }
 
   /**
    * Marco 5B.2: dates are shown exactly as persisted, only trimmed. Partial
@@ -160,6 +165,12 @@ fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
       if (showEditorial) ContributorProfileRepository.parseOccupations(occupationsJson)
       else emptyList(),
     occupationSource = occupationSource?.takeIf { showEditorial && it.isNotBlank() },
+    grammaticalGender =
+      if (showEditorial) {
+        ContributorGrammaticalGender.fromPersisted(grammaticalGender)
+      } else {
+        null
+      },
     photoLocalPath =
       (primaryPhoto?.model as? File)?.absolutePath
         ?.takeIf { showEditorial && it.isNotBlank() },
@@ -232,6 +243,7 @@ fun WorkContributor.toAuthorPresentation(): AuthorPresentation {
     identityState = identityResolutionState ?: ContributorEntity.IDENTITY_UNRESOLVED,
     biography = biography?.takeIf { showEditorial && it.isNotBlank() },
     occupations = if (showEditorial) occupations else emptyList(),
+    grammaticalGender = if (showEditorial) grammaticalGender else null,
     photoLocalPath = (primaryPhoto?.model as? File)?.absolutePath,
     photoRemoteUrl = primaryPhoto?.model as? String,
     photoAttribution = primaryPhoto?.attribution ?: primaryPhoto?.artist,
