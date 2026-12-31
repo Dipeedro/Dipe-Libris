@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -104,6 +105,8 @@ fun AuthorPhoto(
   testTag: String = "author_photo",
   onPhotoVisibilityChanged: ((Boolean) -> Unit)? = null,
   onDisplayedPhotoChanged: ((AuthorPhotoOption?) -> Unit)? = null,
+  usePaintingFallback: Boolean = false,
+  onPhotoExhaustedChanged: ((Boolean) -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val options = presentation.photos
@@ -161,7 +164,19 @@ fun AuthorPhoto(
       label = "author_photo_fade",
     )
   val photoAlpha = if (alreadyDisplayed && loaded) 1f else fadeAlpha
-  LaunchedEffect(optionsKey, attemptIndex, loaded, failed, option, retained?.identity) {
+  val exhausted =
+    options.isEmpty() ||
+      (failed && attemptIndex >= options.lastIndex && !showRetained)
+  LaunchedEffect(
+    optionsKey,
+    attemptIndex,
+    loaded,
+    failed,
+    option,
+    retained?.identity,
+    exhausted,
+  ) {
+    onPhotoExhaustedChanged?.invoke(exhausted)
     if (loaded && painter != null && option != null && identity != null) {
       retained = RetainedAuthorPhoto(identity, option, painter)
       AuthorPhotoDisplayMemory.markDisplayed(identity)
@@ -193,7 +208,22 @@ fun AuthorPhoto(
         .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
-    if (!showRetained && (painter == null || !loaded || photoAlpha < 1f)) {
+    if (
+      usePaintingFallback &&
+        !showRetained &&
+        (painter == null || !loaded || photoAlpha < 1f)
+    ) {
+      // Decorative embedded landscape: stable per canonical author and
+      // available offline. It never pretends to be the author's portrait,
+      // so it carries no content description and no photo credit.
+      androidx.compose.foundation.Image(
+        painter =
+          painterResource(AuthorFallbackPaintings.resourceFor(presentation)),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().testTag("${testTag}_painting"),
+      )
+    } else if (!showRetained && (painter == null || !loaded || photoAlpha < 1f)) {
       Text(
         text = authorMonogram(presentation.name),
         style =
@@ -378,6 +408,10 @@ fun CompactAuthorBlock(
     remember(presentation.contributorId, photoIdentityKey) {
       mutableStateOf<AuthorPhotoOption?>(null)
     }
+  var photoExhausted by
+    remember(presentation.contributorId, photoIdentityKey) {
+      mutableStateOf(presentation.photos.isEmpty())
+    }
   if (centered) {
     Column(
       modifier =
@@ -403,6 +437,8 @@ fun CompactAuthorBlock(
         monogramFontSize = 20,
         testTag = "${testTag}_photo",
         onDisplayedPhotoChanged = { displayedPhoto = it },
+        usePaintingFallback = true,
+        onPhotoExhaustedChanged = { photoExhausted = it },
       )
       CompactAuthorTexts(presentation, testTag, centered = true)
       if (showPhotoCredit) {
@@ -410,7 +446,9 @@ fun CompactAuthorBlock(
           option = displayedPhoto,
           testTag = "${testTag}_photo_credit",
           centered = true,
-          reservedOptions = presentation.reservedCreditOptions(),
+          reservedOptions =
+            if (photoExhausted) emptyList()
+            else presentation.reservedCreditOptions(),
         )
       }
     }

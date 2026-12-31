@@ -440,6 +440,10 @@ private fun AuthorPortrait(
     remember(presentation.contributorId, photoIdentityKey) {
       mutableStateOf<AuthorPhotoOption?>(null)
     }
+  var photoExhausted by
+    remember(presentation.contributorId, photoIdentityKey) {
+      mutableStateOf(presentation.photos.isEmpty())
+    }
   Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
     AuthorPhoto(
       presentation = presentation,
@@ -448,12 +452,15 @@ private fun AuthorPortrait(
       monogramFontSize = 56,
       testTag = "author_detail_portrait",
       onDisplayedPhotoChanged = { displayedPhoto = it },
+      usePaintingFallback = true,
+      onPhotoExhaustedChanged = { photoExhausted = it },
     )
     // Marco 5B.3 P1: reserve the credit line height whenever an eligible
     // photograph carries an expected credit, so its appearance never
     // shifts the content below. Prefix and credit stay invisible (and out
     // of semantics) until the photograph is effectively displayed.
-    val reservedCredits = presentation.reservedCreditOptions()
+    val reservedCredits =
+      if (photoExhausted) emptyList() else presentation.reservedCreditOptions()
     if (reservedCredits.isNotEmpty()) {
       val creditVisible = displayedPhoto?.creditText?.isNotBlank() == true
       Row(

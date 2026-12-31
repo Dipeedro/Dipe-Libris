@@ -192,7 +192,7 @@ class AuthorPhotoMarco5B1Test {
       }
       composeTestRule.waitForIdle()
       composeTestRule
-        .onNodeWithTag("compact_author_block_photo_monogram", useUnmergedTree = true)
+        .onNodeWithTag("compact_author_block_photo_painting", useUnmergedTree = true)
         .assertIsDisplayed()
       composeTestRule
         .onNodeWithTag("compact_author_block_photo_credit", useUnmergedTree = true)

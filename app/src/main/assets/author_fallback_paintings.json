@@ -1,0 +1,242 @@
+[
+  {
+    "resource": "author_fallback_01",
+    "title": "Water Lilies (Agapanthus)",
+    "artist": "Claude Monet",
+    "year": "c. 1915–26",
+    "source": "https://clevelandart.org/art/1960.81",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_02",
+    "title": "Wheatfield with Cypresses",
+    "artist": "Vincent van Gogh",
+    "year": "1889",
+    "source": "https://commons.wikimedia.org/wiki/File:Wheat-Field-with-Cypresses-(1889)-Vincent-van-Gogh-Met.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_03",
+    "title": "Mount Sainte-Victoire",
+    "artist": "Paul Cezanne",
+    "year": "c. 1904",
+    "source": "https://clevelandart.org/art/1958.21",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_04",
+    "title": "Haystacks, End of Summer",
+    "artist": "Claude Monet",
+    "year": "1891",
+    "source": "https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Haystacks,_end_of_Summer_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_05",
+    "title": "The Pink Cloud",
+    "artist": "Henri-Edmond Cross",
+    "year": "c. 1896",
+    "source": "https://clevelandart.org/art/2020.106",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_06",
+    "title": "La prairie",
+    "artist": "Alfred Sisley",
+    "year": "1880",
+    "source": "https://commons.wikimedia.org/wiki/File:La_prairie.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_07",
+    "title": "San Giorgio Maggiore at Dusk",
+    "artist": "Claude Monet",
+    "year": "1908",
+    "source": "https://commons.wikimedia.org/wiki/File:Claude_Monet,_Saint-Georges_majeur_au_crépuscule.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_08",
+    "title": "Two Poplars in the Alpilles near Saint-Rémy",
+    "artist": "Vincent van Gogh",
+    "year": "1889",
+    "source": "https://clevelandart.org/art/1958.32",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_09",
+    "title": "Villas at Trouville",
+    "artist": "Gustave Caillebotte",
+    "year": "1884",
+    "source": "https://clevelandart.org/art/2020.105",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_10",
+    "title": "Red Roofs, Corner of a Village, Winter",
+    "artist": "Camille Pissarro",
+    "year": "1877",
+    "source": "https://commons.wikimedia.org/wiki/File:Camille_Pissarro_-_Red_roofs,_corner_of_a_village,_winter_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_11",
+    "title": "Low Tide at Pourville, near Dieppe, 1882",
+    "artist": "Claude Monet",
+    "year": "1882",
+    "source": "https://clevelandart.org/art/1947.196",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_12",
+    "title": "The Brook",
+    "artist": "Paul Cezanne",
+    "year": "c. 1895–1900",
+    "source": "https://clevelandart.org/art/1958.20",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_13",
+    "title": "Almond Blossom",
+    "artist": "Vincent van Gogh",
+    "year": "1890",
+    "source": "https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_Almond_blossom_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_14",
+    "title": "The Banks of the Marne at Charenton",
+    "artist": "Armand Guillaumin",
+    "year": "c. 1895",
+    "source": "https://clevelandart.org/art/1963.573",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_15",
+    "title": "Flood at Port-Marly",
+    "artist": "Alfred Sisley",
+    "year": "1872",
+    "source": "https://commons.wikimedia.org/wiki/File:Alfred_Sisley,_Flood_at_Port-Marly,_1872,_NGA_66436.jpg",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_16",
+    "title": "Gardener's House at Antibes",
+    "artist": "Claude Monet",
+    "year": "1888",
+    "source": "https://clevelandart.org/art/1916.1044",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_17",
+    "title": "Storm Clouds",
+    "artist": "John Henry Twachtman",
+    "year": "1880",
+    "source": "https://clevelandart.org/art/1935.217",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_18",
+    "title": "Mont Sainte-Victoire Seen from the Bibémus Quarry",
+    "artist": "Paul Cézanne",
+    "year": "c. 1897",
+    "source": "https://commons.wikimedia.org/wiki/File:La_Montagne_Sainte-Victoire_vue_de_la_carrière_Bibémus,_par_Paul_Cézanne.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_19",
+    "title": "View of Bordeaux, from the Quai des Chartrons",
+    "artist": "Eugène Boudin",
+    "year": "1874",
+    "source": "https://clevelandart.org/art/1986.73",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_20",
+    "title": "La Rochelle",
+    "artist": "Paul Signac",
+    "year": "1911",
+    "source": "https://commons.wikimedia.org/wiki/File:Paul_Signac_-_La_Rochelle_-_BF722_-_Barnes_Foundation.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_21",
+    "title": "The Pigeon Tower at Bellevue",
+    "artist": "Paul Cezanne",
+    "year": "1890",
+    "source": "https://clevelandart.org/art/1936.19",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_22",
+    "title": "Comblat-le-Château, The Poplar",
+    "artist": "Paul Signac",
+    "year": "1887",
+    "source": "https://commons.wikimedia.org/wiki/File:Paul_Signac_-_Comblat-le-Château._Le_Peuplier_-_1984-0015_-_Kunsthaus_Zürich.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_23",
+    "title": "Deserted Wharf (The Old Mill at Cos Cob)",
+    "artist": "John Henry Twachtman",
+    "year": "before 1899",
+    "source": "https://clevelandart.org/art/1942.122",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_24",
+    "title": "The Olive Trees",
+    "artist": "Vincent van Gogh",
+    "year": "1889",
+    "source": "https://commons.wikimedia.org/wiki/File:Van_Gogh_The_Olive_Trees..jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_25",
+    "title": "The Lock at Pontoise",
+    "artist": "Camille Pissarro",
+    "year": "1872",
+    "source": "https://clevelandart.org/art/1990.7",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_26",
+    "title": "The Coast at Trouville",
+    "artist": "Eugène Boudin",
+    "year": "c. 1865–1900",
+    "source": "https://clevelandart.org/art/1966.208",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_27",
+    "title": "Chestnut Trees at Jas de Bouffan",
+    "artist": "Paul Cézanne",
+    "year": "1885",
+    "source": "https://commons.wikimedia.org/wiki/File:Paul_Cézanne_-_Chestnut_Trees_at_Jas_de_Bouffan_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_28",
+    "title": "View of the Port of Saint-Valéry-sur-Somme",
+    "artist": "Eugène Boudin",
+    "year": "1891",
+    "source": "https://clevelandart.org/art/2010.23",
+    "license": "CC0"
+  },
+  {
+    "resource": "author_fallback_29",
+    "title": "Poplars on the Epte",
+    "artist": "Claude Monet",
+    "year": "1891",
+    "source": "https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Poplars_on_the_Epte_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  },
+  {
+    "resource": "author_fallback_30",
+    "title": "Honfleur, Evening, Mouth of the Seine",
+    "artist": "Georges Seurat",
+    "year": "1886",
+    "source": "https://commons.wikimedia.org/wiki/File:Georges-Pierre_Seurat_-_Honfleur,_un_soir,_embouchure_de_la_Seine_-_Google_Art_Project.jpg",
+    "license": "Public domain"
+  }
+]

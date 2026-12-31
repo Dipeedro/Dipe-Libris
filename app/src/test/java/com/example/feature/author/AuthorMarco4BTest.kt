@@ -248,7 +248,7 @@ class AuthorMarco4BTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("author_detail_name").assertIsDisplayed()
     composeTestRule
-      .onNodeWithTag("author_detail_portrait_monogram", useUnmergedTree = true)
+      .onNodeWithTag("author_detail_portrait_painting", useUnmergedTree = true)
       .assertIsDisplayed()
     composeTestRule.onNodeWithTag("author_detail_photo_credit").assertDoesNotExist()
     composeTestRule.onNodeWithText("Machado de Assis").assertIsDisplayed()
@@ -302,7 +302,7 @@ class AuthorMarco4BTest {
       }
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("book_detail_author_block_7_photo_monogram", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_author_block_7_photo_painting", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithText("escritor · jornalista").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_author_block_9").assertIsDisplayed()
     val photoBounds =

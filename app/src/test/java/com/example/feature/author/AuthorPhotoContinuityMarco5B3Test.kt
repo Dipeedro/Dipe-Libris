@@ -166,10 +166,10 @@ class AuthorPhotoContinuityMarco5B3Test {
         }
       }
       composeTestRule.waitForIdle()
-      // Photograph unavailable: monogram stable, no visible or announced
-      // credit, but the credit line height is already reserved.
+      // Photograph exhausted: embedded painting stable, no visible or
+      // announced credit and no undue credit reservation remains.
       composeTestRule
-        .onNodeWithTag("compact_author_block_photo_monogram", useUnmergedTree = true)
+        .onNodeWithTag("compact_author_block_photo_painting", useUnmergedTree = true)
         .assertIsDisplayed()
       composeTestRule
         .onNodeWithTag("compact_author_block_photo_credit", useUnmergedTree = true)
@@ -196,7 +196,7 @@ class AuthorPhotoContinuityMarco5B3Test {
       val heightAfter =
         composeTestRule.onNodeWithTag("compact_author_block")
           .fetchSemanticsNode().boundsInRoot.height
-      assertEquals(heightBefore, heightAfter, 1f)
+      assertTrue(heightAfter > heightBefore)
     } finally {
       corrupt.delete()
       valid.delete()
@@ -393,7 +393,7 @@ class AuthorPhotoContinuityMarco5B3Test {
         )
       composeTestRule.waitForIdle()
       composeTestRule
-        .onNodeWithTag("compact_author_block_photo_monogram", useUnmergedTree = true)
+        .onNodeWithTag("compact_author_block_photo_painting", useUnmergedTree = true)
         .assertIsDisplayed()
       composeTestRule.onNodeWithText("Daniel Ogren · CC BY 2.0 · Wikimedia Commons")
         .assertDoesNotExist()
