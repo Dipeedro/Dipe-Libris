@@ -42,6 +42,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object DevBuildsRoute
 
+/** Temporary read-only author diagnostic; remove after the investigation. */
+@Serializable data object DevAuthorDiagnosticRoute
+
 @Serializable
 data class BookReviewRoute(
   val mode: String = "manual",

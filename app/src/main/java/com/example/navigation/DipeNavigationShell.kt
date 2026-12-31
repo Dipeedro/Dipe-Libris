@@ -108,6 +108,7 @@ import com.example.core.history.HistoryRepository
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
+import com.example.feature.devmode.DevAuthorDiagnosticScreen
 import com.example.feature.devmode.DevBuildsScreen
 import com.example.feature.devmode.DevCommitDetailScreen
 import com.example.feature.devmode.DevCommitListScreen
@@ -238,7 +239,8 @@ fun DipeNavigationShell(
         (dest.hasRoute(DevModeRoute::class) ||
           dest.hasRoute(DevCommitListRoute::class) ||
           dest.hasRoute(DevCommitDetailRoute::class) ||
-          dest.hasRoute(DevBuildsRoute::class))
+          dest.hasRoute(DevBuildsRoute::class) ||
+          dest.hasRoute(DevAuthorDiagnosticRoute::class))
     if (!inDevMode) devModeUnlocked = false
   }
 
@@ -1009,6 +1011,9 @@ fun DipeNavigationShell(
                     onOpenCommits = { navController.navigate(DevCommitListRoute) },
                     onOpenBuilds = { navController.navigate(DevBuildsRoute) },
                     onOpenCommit = { seq -> navController.navigate(DevCommitDetailRoute(seq)) },
+                    onOpenAuthorDiagnostic = {
+                      navController.navigate(DevAuthorDiagnosticRoute)
+                    },
                     repository = historyRepository,
                   )
                 } else {
@@ -1055,6 +1060,20 @@ fun DipeNavigationShell(
                     widthClass = widthClass,
                     onNavigateBack = { navController.popBackStack() },
                     repository = historyRepository,
+                  )
+                } else {
+                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
+                }
+              }
+            }
+
+            composable<DevAuthorDiagnosticRoute> {
+              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
+                if (devModeUnlocked) {
+                  DevAuthorDiagnosticScreen(
+                    widthClass = widthClass,
+                    onNavigateBack = { navController.popBackStack() },
+                    exporter = container.authorDiagnosticExporter,
                   )
                 } else {
                   DevModeLockedScreen(widthClass) { navController.popBackStack() }

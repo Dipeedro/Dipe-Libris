@@ -73,7 +73,7 @@ fun DevModeLockedScreen(widthClass: WindowWidthClass, onNavigateBack: () -> Unit
 }
 
 @Composable
-private fun DevScaffold(
+internal fun DevScaffold(
   widthClass: WindowWidthClass,
   title: String,
   onNavigateBack: () -> Unit,
@@ -167,6 +167,7 @@ fun DevModeHubScreen(
   onOpenCommits: () -> Unit,
   onOpenBuilds: () -> Unit,
   onOpenCommit: (Int) -> Unit,
+  onOpenAuthorDiagnostic: () -> Unit = {},
   repository: HistoryRepository? = null,
   identity: BuildIdentity = BuildIdentity.fromBuildConfig(),
 ) {
@@ -245,6 +246,23 @@ fun DevModeHubScreen(
         Text(text = "Builds", style = DipeTheme.typography.uiTitle)
         Text(
           text = "Build atual, registros históricos conhecidos e reconstruções rotuladas.",
+          style = DipeTheme.typography.uiBodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    item(key = "dev_author_diagnostic_entry") {
+      EditorialSurfaceCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        contentPadding = PaddingValues(DipeSpacing.md),
+        onClick = onOpenAuthorDiagnostic,
+        modifier = Modifier.testTag("dev_mode_open_author_diagnostic"),
+      ) {
+        Text(text = "Diagnóstico de autores", style = DipeTheme.typography.uiTitle)
+        Text(
+          text =
+            "Temporário e somente leitura: Machado de Assis e J. K. Rowling, " +
+              "com todas as correspondências locais.",
           style = DipeTheme.typography.uiBodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
