@@ -285,8 +285,9 @@ class ContributorEnrichmentMarco3Test {
     assertEquals("21 June 1839", saved.birthDateText)
   }
 
-  // H: empty answer and network failure preserve existing data; failure does
-  // not stamp the attempt, so a retry stays possible.
+  // H: empty answer and network failure preserve existing data. Marco 5B.2:
+  // an empty aggregate encodes a 7-day retry and a total failure a 1-hour
+  // backoff into the existing timestamp (now - freshness + retry window).
   @Test
   fun emptyAndFailedResponsesPreserveExistingData() = runBlocking {
     val row =
@@ -306,7 +307,12 @@ class ContributorEnrichmentMarco3Test {
     var saved = db.contributorDao().getContributorById(row.id)!!
     assertEquals("Bio existente.", saved.biography)
     assertEquals("openlibrary:1", saved.photoReference)
-    assertEquals(now, saved.lastEnrichmentAtEpochMillis)
+    assertEquals(
+      now -
+        ContributorEnrichmentRepository.DEFAULT_FRESHNESS_MILLIS +
+        ContributorEnrichmentRepository.EMPTY_RETRY_MILLIS,
+      saved.lastEnrichmentAtEpochMillis,
+    )
 
     source.openLibrary = null
     assertEquals(
@@ -315,7 +321,13 @@ class ContributorEnrichmentMarco3Test {
     )
     saved = db.contributorDao().getContributorById(row.id)!!
     assertEquals("Bio existente.", saved.biography)
-    assertEquals(now, saved.lastEnrichmentAtEpochMillis)
+    assertEquals("openlibrary:1", saved.photoReference)
+    assertEquals(
+      now -
+        ContributorEnrichmentRepository.DEFAULT_FRESHNESS_MILLIS +
+        ContributorEnrichmentRepository.FAILURE_RETRY_MILLIS,
+      saved.lastEnrichmentAtEpochMillis,
+    )
   }
 
   // I: a partial answer fills what it has and preserves the rest.

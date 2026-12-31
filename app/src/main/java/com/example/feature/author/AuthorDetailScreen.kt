@@ -63,6 +63,7 @@ import com.example.core.localization.LocalAppLanguage
 import com.example.core.model.ContributorWorkSummary
 import com.example.feature.library.synopsisFadeStops
 import com.example.feature.library.synopsisParagraphStyle
+import java.util.Locale
 
 private const val BIO_COLLAPSE_THRESHOLD_CHARS = 900
 private const val BIO_COLLAPSED_MAX_LINES = 9
@@ -84,6 +85,7 @@ fun AuthorDetailScreen(
   onUnassociate: () -> Unit = {},
   onRetryOperation: () -> Unit = {},
   onDismissOperationError: () -> Unit = {},
+  onDismissRefreshFeedback: () -> Unit = {},
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
@@ -131,13 +133,20 @@ fun AuthorDetailScreen(
               )
             }
           }
-          if (uiState.canRefresh) {
+          if (uiState.isRefreshVisible) {
+            // Marco 5B.2: while refreshing, the action stays visible but
+            // disabled and says so, instead of disappearing.
             TextButton(
               onClick = onRefresh,
+              enabled = uiState.canRefresh,
               modifier = Modifier.testTag("author_detail_refresh"),
             ) {
               Text(
-                text = stringResource(R.string.author_refresh),
+                text =
+                  stringResource(
+                    if (uiState.isRefreshing) R.string.author_refreshing
+                    else R.string.author_refresh
+                  ),
                 style = DipeTheme.typography.uiLabel,
                 color = MaterialTheme.colorScheme.secondary,
               )
@@ -189,6 +198,51 @@ fun AuthorDetailScreen(
             onClick = onDismissOperationError,
             enabled = !uiState.identify.isOperationInFlight,
             modifier = Modifier.testTag("author_operation_dismiss"),
+          ) {
+            Text(
+              text = stringResource(R.string.author_operation_dismiss),
+              style = DipeTheme.typography.uiLabel,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        HairlineDivider()
+      }
+      uiState.refreshFeedback?.let { feedback ->
+        // Marco 5B.2: manual-refresh outcome as one discreet editorial
+        // line, same pattern as the operation error above. No dialog,
+        // card or notification; dismissing only hides the line.
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(vertical = DipeSpacing.sm)
+              .testTag("author_refresh_feedback"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text =
+              stringResource(
+                when (feedback) {
+                  AuthorRefreshFeedback.UPDATED -> R.string.author_refresh_updated
+                  AuthorRefreshFeedback.UNCHANGED ->
+                    R.string.author_refresh_unchanged
+                  AuthorRefreshFeedback.PARTIAL -> R.string.author_refresh_partial
+                  AuthorRefreshFeedback.NO_DATA -> R.string.author_refresh_no_data
+                  AuthorRefreshFeedback.FAILED -> R.string.author_refresh_failed
+                }
+              ),
+            style = DipeTheme.typography.uiBodySmall,
+            color =
+              if (feedback == AuthorRefreshFeedback.FAILED) {
+                MaterialTheme.colorScheme.error
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            modifier = Modifier.weight(1f),
+          )
+          TextButton(
+            onClick = onDismissRefreshFeedback,
+            modifier = Modifier.testTag("author_refresh_feedback_dismiss"),
           ) {
             Text(
               text = stringResource(R.string.author_operation_dismiss),
@@ -536,9 +590,32 @@ private fun AuthorBiography(presentation: AuthorPresentation) {
         }
       }
     }
-    authorSourceLabel(presentation.biographySource)?.let { source ->
+    // Marco 5B.2: provenance line shows the biography language next to
+    // its source whenever the language is actually known; an unknown
+    // language is never guessed from the source.
+    val biographySource = authorSourceLabel(presentation.biographySource)
+    val biographyLanguage =
+      biographyLanguageDisplayName(
+        presentation.biographyLanguage,
+        LocalAppLanguage.current.toLocale(),
+      )
+    val provenance =
+      when {
+        biographySource != null && biographyLanguage != null ->
+          stringResource(
+            R.string.author_biography_source_language,
+            biographySource,
+            biographyLanguage,
+          )
+        biographySource != null ->
+          stringResource(R.string.author_source, biographySource)
+        biographyLanguage != null ->
+          stringResource(R.string.author_biography_language, biographyLanguage)
+        else -> null
+      }
+    provenance?.let { text ->
       Text(
-        text = stringResource(R.string.author_source, source),
+        text = text,
         style = DipeTheme.typography.uiBodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("author_detail_biography_source"),
@@ -862,4 +939,22 @@ private fun IdentifyCandidateRow(
     }
     HairlineDivider()
   }
+}
+
+/**
+ * Marco 5B.2: localized display name for a stored biography language tag
+ * (for example "pt-br", "pt", "en"), or null when the tag is absent or
+ * not a plausible language tag. Nothing is inferred: an unrecognized but
+ * well-formed tag is shown as itself rather than dressed up as a guess.
+ */
+internal fun biographyLanguageDisplayName(
+  languageTag: String?,
+  displayLocale: Locale,
+): String? {
+  val tag = languageTag?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  val locale = Locale.forLanguageTag(tag)
+  val language = locale.language
+  if (language.length !in 2..3 || !language.all { it.isLetter() }) return null
+  return locale.getDisplayName(displayLocale).takeIf { it.isNotBlank() }
+    ?: language
 }

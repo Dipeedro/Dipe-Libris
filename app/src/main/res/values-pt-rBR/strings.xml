@@ -514,6 +514,14 @@
     <string name="author_photo_credit_prefix">Foto:</string>
     <string name="author_photo_credit">Foto: %1$s</string>
     <string name="author_refresh">Atualizar informações</string>
+    <string name="author_refreshing">Atualizando…</string>
+    <string name="author_refresh_updated">Informações atualizadas.</string>
+    <string name="author_refresh_unchanged">As informações já estavam atualizadas.</string>
+    <string name="author_refresh_partial">Nem todas as fontes responderam; a atualização ficou parcial.</string>
+    <string name="author_refresh_no_data">Nenhuma informação nova.</string>
+    <string name="author_refresh_failed">Não foi possível atualizar. As informações salvas foram mantidas.</string>
+    <string name="author_biography_source_language">Fonte: %1$s · em %2$s</string>
+    <string name="author_biography_language">Biografia em %1$s</string>
     <string name="author_not_found">Autor não encontrado</string>
     <string name="author_loading">Carregando autor</string>
     <string name="author_search_result">Autor</string>

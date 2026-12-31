@@ -1124,6 +1124,7 @@ fun DipeNavigationShell(
                 onUnassociate = authorViewModel::unassociate,
                 onRetryOperation = authorViewModel::retryOperation,
                 onDismissOperationError = authorViewModel::dismissOperationError,
+                onDismissRefreshFeedback = authorViewModel::dismissRefreshFeedback,
                 topInsetPadding = topSafePadding,
               )
             }

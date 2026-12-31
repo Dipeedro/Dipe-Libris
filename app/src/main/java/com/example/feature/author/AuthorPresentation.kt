@@ -69,6 +69,11 @@ data class AuthorPresentation(
   val identityState: String,
   val biography: String? = null,
   val biographySource: String? = null,
+  /**
+   * Declared language of [biography] exactly as persisted (Marco 5B.2), or
+   * null when the source did not declare one — never invented here. The
+   * screen decides how (and whether) to display it.
+   */
   val biographyLanguage: String? = null,
   val birthDateText: String? = null,
   val deathDateText: String? = null,
@@ -95,10 +100,17 @@ data class AuthorPresentation(
   val occupationLine: String?
     get() = occupations.take(2).joinToString(" · ").takeIf { it.isNotBlank() }
 
+  /**
+   * Marco 5B.2: dates are shown exactly as persisted, only trimmed. Partial
+   * ISO dates (YYYY, YYYY-MM, YYYY-MM-DD) stay in that legible partial form —
+   * no missing month/day is invented and no locale format is assumed here,
+   * since this presentation carries no locale. Legacy free-text dates from
+   * older sources (for example "21 June 1839") pass through intact.
+   */
   val datesLine: String?
     get() {
-      val birth = birthDateText?.takeIf { it.isNotBlank() }
-      val death = deathDateText?.takeIf { it.isNotBlank() }
+      val birth = birthDateText?.trim()?.takeIf { it.isNotBlank() }
+      val death = deathDateText?.trim()?.takeIf { it.isNotBlank() }
       return when {
         birth != null && death != null -> "$birth – $death"
         birth != null -> birth

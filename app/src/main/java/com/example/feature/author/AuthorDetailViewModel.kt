@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.bibliographic.network.ExternalAuthorCandidate
 import com.example.core.data.local.db.ContributorEntity
+import com.example.core.data.repository.ContributorEnrichmentOutcome
 import com.example.core.data.repository.ContributorEnrichmentRepository
+import com.example.core.data.repository.ContributorEnrichmentResult
 import com.example.core.data.repository.ContributorIdentityRepository
 import com.example.core.data.repository.ContributorProfile
 import com.example.core.data.repository.ContributorProfileRepository
@@ -74,6 +76,62 @@ data class AuthorOperationError(
   val canRetry: Boolean,
 )
 
+/**
+ * Marco 5B.2: outcome of a manual "update information" tap, shown as one
+ * discreet editorial line on the profile. Automatic enrichment on entry
+ * and the enrichment right after an explicit identity confirmation never
+ * produce feedback; only [AuthorDetailViewModel.refresh] does.
+ */
+enum class AuthorRefreshFeedback {
+  /** Sources answered completely and the profile changed. */
+  UPDATED,
+
+  /** Nothing needed changing (already fresh). */
+  UNCHANGED,
+
+  /**
+   * At least one source did not answer. The profile may or may not have
+   * changed, so the copy never claims a complete update.
+   */
+  PARTIAL,
+
+  /**
+   * Sources answered completely with nothing new: either the profile was
+   * already current or no usable data exists. The repository reports both
+   * as one outcome, so the copy ("no new information") covers both
+   * honestly instead of inventing a distinction.
+   */
+  NO_DATA,
+
+  /** The update failed; saved local data was kept. */
+  FAILED,
+}
+
+/**
+ * Pure mapping from the repository result to manual-refresh feedback.
+ * Null means "say nothing here": a detected conflict is already announced
+ * by the profile's own conflict state, and an identity that stopped being
+ * confirmed is visible on the profile itself, so neither is duplicated.
+ */
+internal fun authorRefreshFeedbackFor(
+  result: ContributorEnrichmentResult
+): AuthorRefreshFeedback? =
+  when (result.outcome) {
+    ContributorEnrichmentOutcome.ENRICHED ->
+      if (result.isPartial) AuthorRefreshFeedback.PARTIAL
+      else AuthorRefreshFeedback.UPDATED
+    ContributorEnrichmentOutcome.NO_DATA ->
+      if (result.isPartial) AuthorRefreshFeedback.PARTIAL
+      else AuthorRefreshFeedback.NO_DATA
+    ContributorEnrichmentOutcome.SKIPPED_FRESH -> AuthorRefreshFeedback.UNCHANGED
+    ContributorEnrichmentOutcome.SKIPPED_NO_IDENTIFIER ->
+      AuthorRefreshFeedback.NO_DATA
+    ContributorEnrichmentOutcome.FAILED,
+    ContributorEnrichmentOutcome.NOT_FOUND -> AuthorRefreshFeedback.FAILED
+    ContributorEnrichmentOutcome.CONFLICT_DETECTED,
+    ContributorEnrichmentOutcome.SKIPPED_IDENTITY -> null
+  }
+
 @Immutable
 data class AuthorDetailUiState(
   val isLoading: Boolean = true,
@@ -85,6 +143,8 @@ data class AuthorDetailUiState(
   val groupMemberIds: List<Long> = emptyList(),
   val identify: AuthorIdentifyUiState = AuthorIdentifyUiState(),
   val operationError: AuthorOperationError? = null,
+  /** Marco 5B.2: last manual-refresh outcome; null until one completes. */
+  val refreshFeedback: AuthorRefreshFeedback? = null,
   /**
    * Marco 5A.3: any identity write (association, external confirmation,
    * unassociation or retry) is running, whether or not the identification
@@ -99,6 +159,14 @@ data class AuthorDetailUiState(
   /** Manual refresh is only meaningful for a confirmed external identity. */
   val canRefresh: Boolean
     get() = presentation?.isConfirmed == true && !isRefreshing
+
+  /**
+   * Marco 5B.2: the refresh action stays visible while a refresh runs
+   * (disabled, "updating…") instead of vanishing; [canRefresh] keeps its
+   * stricter "tappable right now" meaning.
+   */
+  val isRefreshVisible: Boolean
+    get() = presentation?.isConfirmed == true
 
   /** Assisted identification is offered while the canonical row is unresolved. */
   val canIdentify: Boolean
@@ -126,7 +194,20 @@ class AuthorDetailViewModel(
   private val identityRepository: ContributorIdentityRepository? = null,
 ) : ViewModel() {
 
-  private val isRefreshing = MutableStateFlow(false)
+  /** Refresh progress plus the last manual outcome, as one state. */
+  private data class RefreshState(
+    val isRefreshing: Boolean = false,
+    val feedback: AuthorRefreshFeedback? = null,
+  )
+
+  /** Who asked for enrichment; only MANUAL ever produces feedback. */
+  private enum class EnrichmentOrigin {
+    AUTOMATIC,
+    MANUAL,
+    POST_CONFIRMATION,
+  }
+
+  private val refreshState = MutableStateFlow(RefreshState())
   private val identifyState = MutableStateFlow(AuthorIdentifyUiState())
   private var refreshInFlight = false
   private val identityOperationInFlight = AtomicBoolean(false)
@@ -160,15 +241,16 @@ class AuthorDetailViewModel(
       combine(
           profileRepository.observeProfile(contributorId),
           profileRepository.observeWorks(contributorId),
-          isRefreshing,
+          refreshState,
           identifyState,
           operationErrorState,
-        ) { profile, works, refreshing, identify, operationError ->
+        ) { profile, works, refresh, identify, operationError ->
           AuthorDetailUiState(
             isLoading = false,
             presentation = profile?.toPresentation(),
             works = works,
-            isRefreshing = refreshing,
+            isRefreshing = refresh.isRefreshing,
+            refreshFeedback = refresh.feedback,
             openedContributorId = contributorId,
             canonicalContributorId = profile?.canonical?.id ?: 0,
             groupMemberIds = profile?.group?.map { it.id }.orEmpty(),
@@ -188,7 +270,7 @@ class AuthorDetailViewModel(
   init {
     // First opening: background enrichment. The repository resolves the
     // canonical row and itself refuses UNRESOLVED/CONFLICT and fresh rows.
-    launchEnrichment(forceRefresh = false)
+    launchEnrichment(forceRefresh = false, origin = EnrichmentOrigin.AUTOMATIC)
   }
 
   fun refresh() {
@@ -197,7 +279,12 @@ class AuthorDetailViewModel(
     ) {
       return
     }
-    launchEnrichment(forceRefresh = true)
+    launchEnrichment(forceRefresh = true, origin = EnrichmentOrigin.MANUAL)
+  }
+
+  /** Marco 5B.2: dismisses the manual-refresh feedback line. */
+  fun dismissRefreshFeedback() {
+    refreshState.update { it.copy(feedback = null) }
   }
 
   /**
@@ -435,7 +522,10 @@ class AuthorDetailViewModel(
               AuthorIdentifyUiState(lastOutcome = result.outcome)
             if (operation is IdentityOperation.ConfirmExternal) {
               // Identity was just confirmed explicitly; enrich canonical.
-              launchEnrichment(forceRefresh = true)
+              launchEnrichment(
+                forceRefresh = true,
+                origin = EnrichmentOrigin.POST_CONFIRMATION,
+              )
             }
           }
           result.outcome == IdentityAssociationOutcome.INVALID ||
@@ -504,17 +594,36 @@ class AuthorDetailViewModel(
     }
   }
 
-  private fun launchEnrichment(forceRefresh: Boolean) {
+  private fun launchEnrichment(forceRefresh: Boolean, origin: EnrichmentOrigin) {
     val repository = enrichmentRepository ?: return
+    // A refresh already running (automatic or manual) is never doubled;
+    // in that case previous feedback also stays, since no new manual
+    // refresh actually started.
     if (refreshInFlight) return
     refreshInFlight = true
-    isRefreshing.value = true
+    val manual = origin == EnrichmentOrigin.MANUAL
+    refreshState.update {
+      it.copy(isRefreshing = true, feedback = if (manual) null else it.feedback)
+    }
     viewModelScope.launch {
       try {
-        runCatching { repository.enrichIfNeeded(contributorId, forceRefresh) }
+        val result = repository.enrichIfNeeded(contributorId, forceRefresh)
+        if (manual) {
+          refreshState.update {
+            it.copy(feedback = authorRefreshFeedbackFor(result))
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Safe logging only: exception type, never messages or user data.
+        Log.w("AuthorDetail", "enrichment failed: ${e.javaClass.simpleName}")
+        if (manual) {
+          refreshState.update { it.copy(feedback = AuthorRefreshFeedback.FAILED) }
+        }
       } finally {
         refreshInFlight = false
-        isRefreshing.value = false
+        refreshState.update { it.copy(isRefreshing = false) }
       }
     }
   }
