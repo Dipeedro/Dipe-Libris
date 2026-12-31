@@ -1031,18 +1031,25 @@ internal fun BookDetailAuthorBlockSection(
         showPhotoCredit = false,
       )
     }
-    hierarchy.secondary.forEach { contributor ->
-      val presentation = contributor.toAuthorPresentation()
-      SecondaryContributorBlock(
-        presentation = presentation,
-        onClick =
-          if (presentation.hasBiography) {
-            { onOpenAuthor(contributor.contributorId) }
-          } else {
-            null
-          },
-        testTag = "book_detail_contributor_block_${contributor.contributorId}",
-      )
+    if (hierarchy.secondary.isNotEmpty()) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        hierarchy.secondary.forEach { contributor ->
+          val presentation = contributor.toAuthorPresentation()
+          SecondaryContributorBlock(
+            presentation = presentation,
+            onClick =
+              if (presentation.hasBiography) {
+                { onOpenAuthor(contributor.contributorId) }
+              } else {
+                null
+              },
+            testTag = "book_detail_contributor_block_${contributor.contributorId}",
+          )
+        }
+      }
     }
   }
 }

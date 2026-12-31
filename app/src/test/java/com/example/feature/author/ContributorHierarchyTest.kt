@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -254,23 +255,38 @@ class ContributorHierarchyTest {
     composeTestRule
       .onNodeWithTag("book_detail_contributor_block_9")
       .assertHasNoClickAction()
-    fun nameFontSize(testTag: String): Float {
-      val results = mutableListOf<TextLayoutResult>()
-      val node =
-        composeTestRule
-          .onNodeWithTag(testTag, useUnmergedTree = true)
-          .fetchSemanticsNode()
-      node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-      assertTrue("expected text layout for $testTag", results.isNotEmpty())
-      return results.first().layoutInput.style.fontSize.value
-    }
-    val authorNameFontSize = nameFontSize("book_detail_author_block_7_name")
-    val secondaryNameFontSize =
-      nameFontSize("book_detail_contributor_block_9_name")
+    fun textStyle(testTag: String) =
+      run {
+        val results = mutableListOf<TextLayoutResult>()
+        val node =
+          composeTestRule
+            .onNodeWithTag(testTag, useUnmergedTree = true)
+            .fetchSemanticsNode()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        assertTrue("expected text layout for $testTag", results.isNotEmpty())
+        results.first().layoutInput.style
+      }
+    val authorNameStyle = textStyle("book_detail_author_block_7_name")
+    val secondaryNameStyle = textStyle("book_detail_contributor_block_9_name")
+    val secondaryOccupationStyle =
+      textStyle("book_detail_contributor_block_9_occupation")
+    assertEquals(17f, authorNameStyle.fontSize.value, 0.01f)
+    assertEquals(14f, secondaryNameStyle.fontSize.value, 0.01f)
+    assertEquals(FontWeight.Medium, secondaryNameStyle.fontWeight)
     assertTrue(
-      "secondary name should be smaller: $secondaryNameFontSize vs $authorNameFontSize",
-      secondaryNameFontSize < authorNameFontSize,
+      "secondary name should be lighter than the author name",
+      (secondaryNameStyle.fontWeight?.weight ?: 0) <
+        (authorNameStyle.fontWeight?.weight ?: 0),
     )
+    assertEquals(12f, secondaryOccupationStyle.fontSize.value, 0.01f)
+    val secondaryIconBounds =
+      composeTestRule
+        .onNodeWithTag("book_detail_contributor_block_9_icon", useUnmergedTree = true)
+        .fetchSemanticsNode()
+        .boundsInRoot
+    val density = ctx.resources.displayMetrics.density
+    assertEquals(18f, secondaryIconBounds.width / density, 0.5f)
+    assertEquals(18f, secondaryIconBounds.height / density, 0.5f)
     composeTestRule.onNodeWithTag("book_detail_author_block_7").performClick()
     composeTestRule.waitForIdle()
     assertEquals(7L, opened)

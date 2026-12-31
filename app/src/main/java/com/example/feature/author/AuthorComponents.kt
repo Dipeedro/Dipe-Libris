@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -528,11 +529,13 @@ private fun CompactAuthorTexts(
 
 /**
  * Secondary Book Detail contributor (translator, illustrator, editor,
- * preface, other): deliberately lighter than the author block. No photo,
- * painting or monogram — a same-color role icon with no background, a
- * slightly smaller name and a discreet occupation line whose first item is
- * the profession matching the role in this work. A null [onClick] renders
- * plain editorial text: no ripple and no button semantics, preserving the
+ * preface, other): deliberately much lighter than the author block. No
+ * photo, painting or monogram — a small, softened same-color role icon
+ * with no background, a regular-weight name and a muted occupation line
+ * whose first item is the profession matching the role in this work. The
+ * 48dp minimum keeps a comfortable click/accessibility target when a
+ * biography makes the block clickable. A null [onClick] renders plain
+ * editorial text: no ripple and no button semantics, preserving the
  * biography-gated click.
  */
 @Composable
@@ -555,31 +558,30 @@ fun SecondaryContributorBlock(
             Modifier
           }
         )
-        .padding(vertical = DipeSpacing.xs)
+        .padding(vertical = DipeSpacing.xxs)
         .testTag(testTag),
-    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
+    verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Box(
-      modifier = Modifier.size(42.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        painter = painterResource(iconKind.drawableRes),
-        contentDescription = iconKind.labelPt,
-        tint = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.size(22.dp).testTag("${testTag}_icon"),
-      )
-    }
+    Icon(
+      painter = painterResource(iconKind.drawableRes),
+      contentDescription = iconKind.labelPt,
+      tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+      modifier = Modifier.size(18.dp).testTag("${testTag}_icon"),
+    )
     Column(
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      verticalArrangement = Arrangement.spacedBy(0.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Text(
         text = presentation.name,
         style =
-          DipeTheme.typography.uiTitle.copy(fontSize = 15.sp, lineHeight = 20.sp),
-        color = MaterialTheme.colorScheme.onSurface,
+          DipeTheme.typography.uiBody.copy(
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+          ),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -590,10 +592,10 @@ fun SecondaryContributorBlock(
           text = occupation,
           style =
             DipeTheme.typography.uiBodySmall.copy(
-              fontSize = 12.5.sp,
-              lineHeight = 17.sp,
+              fontSize = 12.sp,
+              lineHeight = 16.sp,
             ),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
           textAlign = TextAlign.Center,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
