@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -285,9 +286,8 @@ class BookDetailEditSheetTest {
     composeTestRule.waitForIdle()
     assertEquals(true, featuredToggled)
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
-    composeTestRule
-      .onNodeWithTag("book_detail_feature_home_hint", useUnmergedTree = true)
-      .assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_feature_home_button").assertIsOn()
+    composeTestRule.onNodeWithTag("book_detail_edit_edition_button").performScrollTo().assertIsDisplayed()
 
     // Set primary edition (closes sheet and invokes callback)
     composeTestRule
@@ -303,6 +303,11 @@ class BookDetailEditSheetTest {
       .onNodeWithTag("book_detail_delete_edition_button")
       .performScrollTo()
       .performClick()
+    composeTestRule
+      .onNodeWithText(
+        "Esta ação exclui permanentemente a edição Companhia das Letras · 2019 e os exemplares vinculados a ela."
+      )
+      .assertIsDisplayed()
     composeTestRule.onNodeWithTag("edition_delete_confirm_button").performClick()
     assertEquals(11L, deletedEditionId)
 

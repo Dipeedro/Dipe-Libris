@@ -642,4 +642,10 @@
     <string name="version_item_removal">Remoções</string>
     <string name="settings_about_history">Histórico de versões</string>
     <string name="settings_about_history_desc">O que mudou em cada versão.</string>
+    <string name="detail_checking_updates">Buscando atualizações…</string>
+    <string name="book_detail_delete_edition_named">Remover edição %1$s</string>
+    <string name="book_detail_delete_edition_confirm_message_named">Esta ação exclui permanentemente a edição %1$s e os exemplares vinculados a ela.</string>
+    <string name="book_detail_edit_edition_accessibility">Editar edição %1$s, %2$s</string>
+    <string name="cd_expanded">Expandido</string>
+    <string name="cd_collapsed">Recolhido</string>
 </resources>

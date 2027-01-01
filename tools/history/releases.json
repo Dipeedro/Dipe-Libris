@@ -737,6 +737,40 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.0",
+      "titulo": "Editar limpo, alinhado no grid",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.0 (versionCode de CI)"
+      ],
+      "resumo": "A folha Editar da página do livro foi redesenhada sem ruído: sem títulos de grupo, sem legendas explicativas e sem fundos de caixa. Um grid único alinha ícone, texto e ação final em todas as linhas, a edição em foco aparece nomeada com capa, editora e ano, e o destaque na página inicial virou um interruptor de verdade.",
+      "destaques": [
+        "Grid único: ícone, texto e ação final alinhados em todas as linhas.",
+        "Edição em foco nomeada com capa, editora, ano e selo de principal.",
+        "Destacar na página inicial com switch; buscar atualizações sem cor de destaque."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "A folha Editar perdeu títulos de grupo, legendas e fundos de caixa.",
+          "detalhe": "Os grupos Obra, Edições e Biblioteca continuam existindo, mas agora são separados só por respiro e linhas finas, sem título escrito, sem texto de apoio embaixo das ações e sem superfície colorida atrás de cada bloco. O título do livro também não se repete na folha e o botão de fechar é só o X, sem círculo atrás. O que sobra é a lista de ações, na ordem de sempre, mais leve de ler nos três temas.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Todas as linhas seguem o mesmo grid de alinhamento.",
+          "detalhe": "Cada ação ocupa as mesmas colunas: um círculo tonal de 36 dp com o ícone, o texto começando sempre no mesmo ponto e a ação final, seta, interruptor ou progresso, encostada na mesma margem direita. As linhas divisórias começam na coluna do texto. Os ícones agora são todos da mesma família, Material Symbols Rounded, e o de buscar atualizações ficou neutro, sem cor de destaque, com um indicador discreto enquanto a busca roda.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A edição em foco aparece nomeada, com capa, editora e ano.",
+          "detalhe": "Antes, editar, definir principal e remover agiam sobre a edição focada sem dizer qual era. Agora a linha da edição mostra a miniatura da capa, editora e ano, como Harlequin · 2022, com o selo Principal quando é o caso, e tocar nela abre o editor dessa edição. Remover edição também nomeia a edição na linha e na confirmação. Novo exemplar e nova edição viraram duas pílulas lado a lado, e remover da biblioteca perdeu a faixa rosada, ficando só o texto vermelho separado por uma linha.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

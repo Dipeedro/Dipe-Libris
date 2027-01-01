@@ -36,6 +36,8 @@ internal fun BookDetailModalHost(
     BookDetailEditSheet(
       editions = editions,
       focusedEdition = focusedEdition,
+      workTitle = work.title,
+      workAuthor = work.author,
       focusedEditionCopies = focusedEditionCopies,
       activeReadingCopyId = activeJourney?.copy?.id,
       isCheckingUpdates = isCheckingUpdates,
@@ -272,7 +274,11 @@ internal fun BookDetailModalHost(
       },
       text = {
         Text(
-          text = stringResource(R.string.book_detail_delete_edition_confirm_message),
+          text =
+          stringResource(
+            R.string.book_detail_delete_edition_confirm_message_named,
+            editionIdentityLabel(target),
+          ),
           style = DipeTheme.typography.uiBody,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

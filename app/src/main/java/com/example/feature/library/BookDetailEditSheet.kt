@@ -1,6 +1,10 @@
 package com.example.feature.library
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,24 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.CompareArrows
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.outlined.TabletAndroid
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,16 +32,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
+import com.example.core.designsystem.components.BookCoverArtwork
 import com.example.core.designsystem.components.EditorialModalBottomSheet
-import com.example.core.designsystem.components.EditorialSectionHeader
 import com.example.core.designsystem.components.HairlineDivider
 import com.example.core.designsystem.components.copyMediaTypeLabel
 import com.example.core.model.BookCopy
@@ -53,14 +61,23 @@ import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 
 /**
- * Centralized editorial "Editar" sheet for Book Detail administrative actions.
- * Reuses the existing callbacks, modal flags, and confirmation dialogs without
- * duplicating ViewModel or persistence logic.
+ * Editorial "Editar" sheet for Book Detail administrative actions.
+ *
+ * One grid governs every row: a 36dp leading slot, a 16dp gutter, the label
+ * column, and a trailing slot right-aligned to the same edge. Dividers start
+ * at the label column. Groups are separated by space and hairlines only —
+ * no group titles, no supporting legends, no box backgrounds.
  */
+private val EditSheetLeadingSlot = 36.dp
+private val EditSheetGutter = 16.dp
+private val EditSheetRowMinHeight = 60.dp
+
 @Composable
 internal fun BookDetailEditSheet(
   editions: List<EditionWithBookCopies>,
   focusedEdition: Edition?,
+  workTitle: String = "",
+  workAuthor: String = "",
   focusedEditionCopies: List<BookCopy> = emptyList(),
   activeReadingCopyId: Long? = null,
   isCheckingUpdates: Boolean,
@@ -89,172 +106,176 @@ internal fun BookDetailEditSheet(
       modifier =
         Modifier.fillMaxWidth()
           .padding(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
-      verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
     ) {
-      Text(
-        text = stringResource(R.string.book_detail_edit),
-        style = MaterialTheme.typography.headlineLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(bottom = DipeSpacing.sm),
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = stringResource(R.string.book_detail_edit),
+          style = MaterialTheme.typography.headlineLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f),
+        )
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier.size(48.dp).testTag("book_detail_edit_sheet_close_button"),
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.ic_edit_sheet_close),
+            contentDescription = stringResource(R.string.cd_close),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(DipeSpacing.sm))
 
       // Obra
       Column(
         modifier = Modifier.fillMaxWidth().testTag("book_detail_admin_group_work"),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
       ) {
-        EditorialSectionHeader(
-          title = stringResource(R.string.book_detail_edit_group_work),
-          modifier = Modifier.padding(bottom = DipeSpacing.xs),
-        )
         EditSheetActionRow(
           label = stringResource(R.string.book_detail_edit_work),
-          icon = Icons.Outlined.Edit,
+          iconRes = R.drawable.ic_contributor_editing,
           testTag = "book_detail_edit_work_button",
           showChevron = true,
           onClick = onOpenWorkEdit,
         )
+        EditSheetDivider()
         EditSheetActionRow(
           label =
-            if (isCheckingUpdates) "…"
+            if (isCheckingUpdates) stringResource(R.string.detail_checking_updates)
             else stringResource(R.string.detail_check_updates),
-          icon = Icons.Outlined.AutoAwesome,
+          iconRes = R.drawable.ic_detail_update_suggestions,
           testTag = "book_detail_check_updates_button",
           enabled = !isCheckingUpdates,
+          showProgress = isCheckingUpdates,
           onClick = onCheckMetadataUpdates,
         )
-        EditSheetActionRow(
-          label =
-            stringResource(
-              if (isFeaturedOnHome) R.string.book_detail_remove_home_feature
-              else R.string.book_detail_feature_on_home,
-            ),
-          supportingText =
-            if (isFeaturedOnHome) stringResource(R.string.book_detail_featured_on_home_hint)
-            else null,
-          supportingTestTag = "book_detail_feature_home_hint",
-          icon = if (isFeaturedOnHome) Icons.Filled.Home else Icons.Outlined.Home,
-          accentTint =
-            if (isFeaturedOnHome) MaterialTheme.colorScheme.secondary
-            else MaterialTheme.colorScheme.onSurface,
-          testTag = "book_detail_feature_home_button",
-          onClick = { onToggleFeaturedOnHome(!isFeaturedOnHome) },
+        EditSheetDivider()
+        EditSheetFeatureRow(
+          label = stringResource(R.string.book_detail_feature_on_home),
+          checked = isFeaturedOnHome,
+          onCheckedChange = onToggleFeaturedOnHome,
         )
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.sm))
+      Spacer(modifier = Modifier.height(DipeSpacing.md))
       HairlineDivider()
       Spacer(modifier = Modifier.height(DipeSpacing.sm))
 
-      // Edições
+      // Edição em foco e exemplares
       Column(
         modifier = Modifier.fillMaxWidth().testTag("book_detail_admin_group_editions"),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
       ) {
-        EditorialSectionHeader(
-          title = stringResource(R.string.book_detail_edit_group_editions),
-          modifier = Modifier.padding(bottom = DipeSpacing.xs),
-        )
         if (focusedEdition != null) {
-          EditSheetActionRow(
-            label = stringResource(R.string.book_detail_edit_edition),
-            icon = Icons.AutoMirrored.Outlined.MenuBook,
-            testTag = "book_detail_edit_edition_button",
-            showChevron = true,
+          EditSheetEditionIdentityRow(
+            edition = focusedEdition,
+            workTitle = workTitle,
+            workAuthor = workAuthor,
             onClick = { onOpenEditionEdit(focusedEdition) },
           )
-          if (focusedEditionCopies.size == 1) {
-            val singleCopy = focusedEditionCopies.single()
-            val singleCopyLabel =
-              singleCopy.label?.takeIf { it.isNotBlank() }
-                ?: copyMediaTypeLabel(singleCopy.mediaType)
-            EditSheetActionRow(
-              label = stringResource(R.string.copy_edit_title),
-              supportingText = singleCopyLabel,
-              icon =
-                if (singleCopy.mediaType == CopyMediaType.DIGITAL) Icons.Outlined.TabletAndroid
-                else Icons.Outlined.AutoStories,
-              testTag = "book_detail_edit_sheet_edit_copy_button",
-              showChevron = true,
-              onClick = { onOpenEditCopy(singleCopy) },
-            )
-          } else if (focusedEditionCopies.size >= 2) {
-            EditSheetActionRow(
-              label = stringResource(R.string.copy_edit_title),
-              icon = Icons.Outlined.AutoStories,
-              testTag = "book_detail_edit_sheet_edit_copy_button",
-              trailingIcon =
-                if (copiesExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-              onClick = { copiesExpanded = !copiesExpanded },
-            )
-            if (copiesExpanded) {
-              val activeBadgeLabel = stringResource(R.string.copy_active_reading_badge)
-              Column(
-                modifier = Modifier.fillMaxWidth().padding(start = DipeSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
-              ) {
+          if (focusedEditionCopies.isNotEmpty()) {
+            EditSheetDivider()
+            if (focusedEditionCopies.size == 1) {
+              val singleCopy = focusedEditionCopies.single()
+              EditSheetActionRow(
+                label = stringResource(R.string.copy_edit_title),
+                iconRes =
+                  if (singleCopy.mediaType == CopyMediaType.DIGITAL)
+                    R.drawable.ic_edit_sheet_tablet_android
+                  else R.drawable.ic_edit_sheet_book_2,
+                testTag = "book_detail_edit_sheet_edit_copy_button",
+                showChevron = true,
+                onClick = { onOpenEditCopy(singleCopy) },
+              )
+            } else {
+              EditSheetActionRow(
+                label = stringResource(R.string.copy_edit_title),
+                iconRes = R.drawable.ic_edit_sheet_book_2,
+                testTag = "book_detail_edit_sheet_edit_copy_button",
+                trailingIconRes =
+                  if (copiesExpanded) R.drawable.ic_edit_sheet_expand_less
+                  else R.drawable.ic_edit_sheet_expand_more,
+                expanded = copiesExpanded,
+                onClick = { copiesExpanded = !copiesExpanded },
+              )
+              if (copiesExpanded) {
+                val activeBadgeLabel = stringResource(R.string.copy_active_reading_badge)
                 focusedEditionCopies.forEach { copy ->
+                  EditSheetDivider()
                   val isActiveCopy = activeReadingCopyId == copy.id
                   val copyTitle =
-                    copy.label?.takeIf { it.isNotBlank() } ?: copyMediaTypeLabel(copy.mediaType)
-                  val copyMeta =
-                    listOfNotNull(
-                      copyMediaTypeLabel(copy.mediaType),
-                      copy.locationOrPlatform?.takeIf { it.isNotBlank() },
-                      copy.physicalFormat?.takeIf { it.isNotBlank() },
-                      if (isActiveCopy) activeBadgeLabel else null,
-                    ).joinToString(" · ")
+                    copy.label?.takeIf { it.isNotBlank() }
+                      ?: copyMediaTypeLabel(copy.mediaType)
                   EditSheetActionRow(
                     label = copyTitle,
-                    supportingText = copyMeta,
-                    icon =
-                      if (copy.mediaType == CopyMediaType.DIGITAL) Icons.Outlined.TabletAndroid
-                      else Icons.AutoMirrored.Outlined.MenuBook,
-                    accentTint = if (isActiveCopy) MaterialTheme.colorScheme.secondary else null,
+                    iconRes =
+                      if (copy.mediaType == CopyMediaType.DIGITAL)
+                        R.drawable.ic_edit_sheet_tablet_android
+                      else R.drawable.ic_edit_sheet_book_2,
                     testTag = "book_detail_edit_sheet_copy_${copy.id}",
                     showChevron = true,
+                    trailingBadge = if (isActiveCopy) activeBadgeLabel else null,
                     onClick = { onOpenEditCopy(copy) },
                   )
                 }
               }
             }
           }
-          EditSheetActionRow(
-            label = stringResource(R.string.book_detail_add_copy),
-            icon = Icons.Outlined.Add,
-            testTag = "book_detail_edit_sheet_add_copy_button",
-            showChevron = true,
-            onClick = { onOpenAddCopy(focusedEdition) },
-          )
           if (!focusedEdition.isPrimary && editions.size > 1) {
+            EditSheetDivider()
             EditSheetActionRow(
               label = stringResource(R.string.book_detail_set_primary_edition),
-              icon = Icons.Outlined.StarOutline,
+              iconRes = R.drawable.ic_edit_sheet_star,
               testTag = "book_detail_set_primary_edition_button",
               onClick = { onSetPrimaryEdition(focusedEdition.id) },
             )
           }
+          if (editions.size >= 2) {
+            EditSheetDivider()
+            EditSheetActionRow(
+              label = stringResource(R.string.book_detail_compare_editions),
+              iconRes = R.drawable.ic_contributor_adaptation,
+              testTag = "book_detail_compare_editions_button",
+              showChevron = true,
+              onClick = onOpenComparison,
+            )
+          }
         }
-        EditSheetActionRow(
-          label = stringResource(R.string.book_detail_add_edition),
-          icon = Icons.Outlined.Add,
-          testTag = "book_detail_add_edition_button",
-          showChevron = true,
-          onClick = onOpenAddEdition,
-        )
-        if (editions.size >= 2) {
-          EditSheetActionRow(
-            label = stringResource(R.string.book_detail_compare_editions),
-            icon = Icons.AutoMirrored.Outlined.CompareArrows,
-            testTag = "book_detail_compare_editions_button",
-            showChevron = true,
-            onClick = onOpenComparison,
+
+        Spacer(modifier = Modifier.height(DipeSpacing.compact))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
+        ) {
+          if (focusedEdition != null) {
+            EditSheetCreatePill(
+              label = stringResource(R.string.book_detail_add_copy),
+              testTag = "book_detail_edit_sheet_add_copy_button",
+              modifier = Modifier.weight(1f),
+              onClick = { onOpenAddCopy(focusedEdition) },
+            )
+          }
+          EditSheetCreatePill(
+            label = stringResource(R.string.book_detail_add_edition),
+            testTag = "book_detail_add_edition_button",
+            modifier = Modifier.weight(1f),
+            onClick = onOpenAddEdition,
           )
         }
+
         if (focusedEdition != null && editions.size > 1) {
+          Spacer(modifier = Modifier.height(DipeSpacing.sm))
           EditSheetActionRow(
-            label = stringResource(R.string.book_detail_delete_edition),
-            icon = Icons.Outlined.DeleteOutline,
+            label =
+              stringResource(
+                R.string.book_detail_delete_edition_named,
+                editionIdentityLabel(focusedEdition),
+              ),
+            iconRes = R.drawable.ic_edit_sheet_delete,
             isDestructive = true,
             testTag = "book_detail_delete_edition_button",
             onClick = { onRequestDeleteEdition(focusedEdition) },
@@ -266,19 +287,14 @@ internal fun BookDetailEditSheet(
       HairlineDivider()
       Spacer(modifier = Modifier.height(DipeSpacing.sm))
 
-      // Biblioteca (zona destrutiva isolada)
+      // Biblioteca (zona destrutiva isolada, sem slab)
       Column(
         modifier = Modifier.fillMaxWidth().testTag("book_detail_admin_group_library"),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
       ) {
-        EditorialSectionHeader(
-          title = stringResource(R.string.book_detail_edit_group_library),
-        )
         EditSheetActionRow(
           label = stringResource(R.string.book_detail_delete),
-          icon = Icons.Outlined.DeleteOutline,
+          iconRes = R.drawable.ic_edit_sheet_delete,
           isDestructive = true,
-          isolatedDestructive = true,
           enabled = !isDeleting,
           testTag = "book_detail_delete_button",
           onClick = onRequestDeleteBook,
@@ -290,89 +306,315 @@ internal fun BookDetailEditSheet(
   }
 }
 
+/** "Harlequin · 2022" — publisher through the display formatter, year when present. */
+internal fun editionIdentityLabel(edition: Edition): String {
+  val publisher = publisherDisplayName(edition.publisherOrNote)
+  val parts =
+    listOfNotNull(
+      publisher?.takeIf { it.isNotBlank() },
+      edition.publicationYear?.toString(),
+    )
+  return parts.joinToString(" · ").ifBlank {
+    edition.editionLabel?.takeIf { it.isNotBlank() } ?: ""
+  }
+}
+
+@Composable
+private fun EditSheetDivider() {
+  HairlineDivider(
+    modifier = Modifier.padding(start = EditSheetLeadingSlot + EditSheetGutter)
+  )
+}
+
+@Composable
+private fun EditSheetLeadingIcon(
+  @DrawableRes iconRes: Int,
+  tint: Color,
+  containerColor: Color,
+) {
+  Box(
+    modifier =
+      Modifier.size(EditSheetLeadingSlot)
+        .clip(CircleShape)
+        .background(containerColor),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      painter = painterResource(iconRes),
+      contentDescription = null,
+      tint = tint,
+      modifier = Modifier.size(20.dp),
+    )
+  }
+}
+
+@Composable
+private fun EditSheetTrailingChevron() {
+  Box(
+    modifier = Modifier.width(EditSheetLeadingSlot),
+    contentAlignment = Alignment.CenterEnd,
+  ) {
+    Icon(
+      painter = painterResource(R.drawable.ic_edit_sheet_chevron_right),
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+      modifier = Modifier.size(18.dp),
+    )
+  }
+}
+
 @Composable
 private fun EditSheetActionRow(
   label: String,
-  icon: ImageVector,
+  @DrawableRes iconRes: Int,
   testTag: String,
   onClick: () -> Unit,
   enabled: Boolean = true,
   isDestructive: Boolean = false,
-  isolatedDestructive: Boolean = false,
   showChevron: Boolean = false,
-  trailingIcon: ImageVector? = null,
-  accentTint: Color? = null,
-  supportingText: String? = null,
-  supportingTestTag: String? = null,
+  showProgress: Boolean = false,
+  @DrawableRes trailingIconRes: Int? = null,
+  trailingBadge: String? = null,
+  expanded: Boolean? = null,
 ) {
-  val baseContentColor =
+  val contentColor =
     when {
+      !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
       isDestructive -> MaterialTheme.colorScheme.error
-      accentTint != null -> accentTint
       else -> MaterialTheme.colorScheme.onSurface
     }
-  val effectiveContentColor =
-    if (enabled) baseContentColor else baseContentColor.copy(alpha = 0.42f)
-  val effectiveIconTint =
+  val iconTint =
     when {
       !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
       isDestructive -> MaterialTheme.colorScheme.error
-      accentTint != null -> accentTint
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-  val containerColor =
-    if (isolatedDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.36f)
-    else Color.Transparent
+  val iconContainer =
+    if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+    else MaterialTheme.colorScheme.surfaceContainerLow
+  val expandedState = expanded?.let {
+    stringResource(if (it) R.string.cd_expanded else R.string.cd_collapsed)
+  }
 
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = EditSheetRowMinHeight)
+        .clickable(enabled = enabled, onClick = onClick)
+        .semantics(mergeDescendants = true) {
+          role = Role.Button
+          if (expandedState != null) stateDescription = expandedState
+        }
+        .testTag(testTag),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    EditSheetLeadingIcon(iconRes = iconRes, tint = iconTint, containerColor = iconContainer)
+    Spacer(modifier = Modifier.width(EditSheetGutter))
+    Text(
+      text = label,
+      style = DipeTheme.typography.uiLabel.copy(fontSize = 15.sp, lineHeight = 20.sp),
+      color = contentColor,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    if (trailingBadge != null) {
+      EditSheetBadge(text = trailingBadge)
+      Spacer(modifier = Modifier.width(DipeSpacing.sm))
+    }
+    when {
+      showProgress ->
+        Box(
+          modifier = Modifier.width(EditSheetLeadingSlot),
+          contentAlignment = Alignment.CenterEnd,
+        ) {
+          CircularProgressIndicator(
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      trailingIconRes != null ->
+        Box(
+          modifier = Modifier.width(EditSheetLeadingSlot),
+          contentAlignment = Alignment.CenterEnd,
+        ) {
+          Icon(
+            painter = painterResource(trailingIconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      showChevron -> EditSheetTrailingChevron()
+    }
+  }
+}
+
+@Composable
+private fun EditSheetFeatureRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = EditSheetRowMinHeight)
+        .toggleable(
+          value = checked,
+          role = Role.Switch,
+          onValueChange = onCheckedChange,
+        )
+        .testTag("book_detail_feature_home_button"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    EditSheetLeadingIcon(
+      iconRes = R.drawable.ic_edit_sheet_home,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    )
+    Spacer(modifier = Modifier.width(EditSheetGutter))
+    Text(
+      text = label,
+      style = DipeTheme.typography.uiLabel.copy(fontSize = 15.sp, lineHeight = 20.sp),
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    Switch(
+      checked = checked,
+      onCheckedChange = null,
+      colors =
+        SwitchDefaults.colors(
+          checkedTrackColor = MaterialTheme.colorScheme.secondary,
+          checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
+          checkedBorderColor = Color.Transparent,
+          uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+          uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+          uncheckedBorderColor = Color.Transparent,
+        ),
+      modifier = Modifier.testTag("book_detail_feature_home_switch"),
+    )
+  }
+}
+
+@Composable
+private fun EditSheetEditionIdentityRow(
+  edition: Edition,
+  workTitle: String,
+  workAuthor: String,
+  onClick: () -> Unit,
+) {
+  val identity = editionIdentityLabel(edition)
+  val label = identity.ifBlank { stringResource(R.string.book_detail_edit_edition) }
+  val primaryBadge = stringResource(R.string.book_detail_primary_edition_badge)
+  val description =
+    stringResource(
+      R.string.book_detail_edit_edition_accessibility,
+      label,
+      if (edition.isPrimary) primaryBadge else "",
+    ).trim().trimEnd(',', ' ')
+
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .heightIn(min = 64.dp)
+        .clickable(onClick = onClick)
+        .clearAndSetSemantics {
+          role = Role.Button
+          contentDescription = description
+          testTag = "book_detail_edit_edition_button"
+        },
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier.width(EditSheetLeadingSlot),
+      contentAlignment = Alignment.Center,
+    ) {
+      BookCoverArtwork(
+        title = workTitle,
+        author = workAuthor,
+        coverUri = edition.coverUri,
+        compact = true,
+        elevated = false,
+        shadowElevation = 0.dp,
+        modifier = Modifier.width(32.dp),
+      )
+    }
+    Spacer(modifier = Modifier.width(EditSheetGutter))
+    Text(
+      text = label,
+      style =
+        DipeTheme.typography.uiLabel.copy(
+          fontSize = 15.sp,
+          lineHeight = 20.sp,
+          fontWeight = FontWeight.Medium,
+        ),
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    if (edition.isPrimary) {
+      EditSheetBadge(text = primaryBadge)
+      Spacer(modifier = Modifier.width(DipeSpacing.xs))
+    }
+    EditSheetTrailingChevron()
+  }
+}
+
+@Composable
+private fun EditSheetBadge(text: String) {
+  Surface(
+    shape = RoundedCornerShape(percent = 50),
+    color = MaterialTheme.colorScheme.secondaryContainer,
+  ) {
+    Text(
+      text = text,
+      style = DipeTheme.typography.uiLabelMedium,
+      color = MaterialTheme.colorScheme.onSecondaryContainer,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = DipeSpacing.compact, vertical = 4.dp),
+    )
+  }
+}
+
+@Composable
+private fun EditSheetCreatePill(
+  label: String,
+  testTag: String,
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit,
+) {
   Surface(
     onClick = onClick,
-    enabled = enabled,
-    shape = MaterialTheme.shapes.medium,
-    color = containerColor,
-    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(testTag),
+    shape = RoundedCornerShape(percent = 50),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = modifier.heightIn(min = 48.dp).testTag(testTag),
   ) {
     Row(
       modifier =
         Modifier.fillMaxWidth()
-          .padding(horizontal = DipeSpacing.compact, vertical = DipeSpacing.compact),
-      horizontalArrangement = Arrangement.spacedBy(DipeSpacing.md),
+          .padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.compact),
+      horizontalArrangement = Arrangement.Center,
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Icon(
-        imageVector = icon,
+        painter = painterResource(R.drawable.ic_edit_sheet_add),
         contentDescription = null,
-        tint = effectiveIconTint,
-        modifier = Modifier.size(20.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(16.dp),
       )
-      Column(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
-      ) {
-        Text(
-          text = label,
-          style = DipeTheme.typography.uiLabel,
-          color = effectiveContentColor,
-        )
-        if (!supportingText.isNullOrBlank()) {
-          Text(
-            text = supportingText,
-            style = DipeTheme.typography.uiBodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-              if (supportingTestTag != null) Modifier.testTag(supportingTestTag) else Modifier,
-          )
-        }
-      }
-      val resolvedTrailingIcon =
-        trailingIcon ?: if (showChevron) Icons.AutoMirrored.Outlined.KeyboardArrowRight else null
-      if (resolvedTrailingIcon != null) {
-        Icon(
-          imageVector = resolvedTrailingIcon,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-          modifier = Modifier.size(18.dp),
-        )
-      }
+      Spacer(modifier = Modifier.width(DipeSpacing.xs))
+      Text(
+        text = label,
+        style = DipeTheme.typography.uiLabel.copy(fontSize = 14.sp, lineHeight = 19.sp),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }

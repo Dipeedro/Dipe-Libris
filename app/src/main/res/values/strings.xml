@@ -645,4 +645,10 @@
     <string name="version_history_hide_details">Hide explained details</string>
     <string name="settings_about_history">Version history</string>
     <string name="settings_about_history_desc">What changed in each version.</string>
+    <string name="detail_checking_updates">Checking for updates…</string>
+    <string name="book_detail_delete_edition_named">Remove edition %1$s</string>
+    <string name="book_detail_delete_edition_confirm_message_named">This permanently removes the %1$s edition and its linked copies.</string>
+    <string name="book_detail_edit_edition_accessibility">Edit edition %1$s, %2$s</string>
+    <string name="cd_expanded">Expanded</string>
+    <string name="cd_collapsed">Collapsed</string>
 </resources>

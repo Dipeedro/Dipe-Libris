@@ -335,13 +335,13 @@ class BookDetailMinimalistLayoutTest {
       .performScrollToNode(androidx.compose.ui.test.hasText("Anotação sobre a ambiguidade do narrador."))
     composeTestRule.onNodeWithText("Anotação sobre a ambiguidade do narrador.").assertIsDisplayed()
 
-    // Edit sheet headers remain intact and provide Edit Edition, Edit Copy, and Add Copy
+    // Edit sheet has no group titles and provides Edit Edition, Edit Copy, and Add Copy
     composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_work).uppercase()).assertIsDisplayed()
-    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_editions).uppercase()).assertIsDisplayed()
-    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_library).uppercase()).assertIsDisplayed()
+    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_work).uppercase()).assertDoesNotExist()
+    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_editions).uppercase()).assertDoesNotExist()
+    composeTestRule.onNodeWithText(ctx.getString(R.string.book_detail_edit_group_library).uppercase()).assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet_edit_copy_button").performClick()
     composeTestRule.waitForIdle()
