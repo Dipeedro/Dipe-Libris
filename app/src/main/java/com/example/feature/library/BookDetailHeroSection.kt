@@ -51,7 +51,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -164,10 +163,48 @@ private fun HeroCircleButton(
   }
 }
 
+/** Dense sampling keeps the shader's piecewise-linear interpolation smooth. */
+internal const val BOOK_DETAIL_HERO_GRADIENT_STOP_COUNT = 65
+
+/**
+ * Quintic smootherstep dissolve amount at [fraction] of the hero height.
+ * The geometry is unchanged: full color through 0.16 and pure background
+ * from 0.66 onward. Unlike cubic smoothstep, both slope and curvature are
+ * zero at the ends, so the dissolve neither starts nor stops abruptly.
+ */
+internal fun bookDetailHeroGradientDissolve(fraction: Float): Float {
+  val x = ((fraction - 0.16f) / 0.50f).coerceIn(0f, 1f)
+  return x * x * x * (x * (x * 6f - 15f) + 10f)
+}
+
+/**
+ * Gradient color at [fraction], interpolated in OKLab rather than sRGB.
+ * A straight OKLab path preserves the color's presence through the middle
+ * of the dissolve instead of collapsing through a grayish mauve band.
+ * Exact endpoints are returned untouched.
+ */
+internal fun bookDetailHeroGradientColorAt(
+  coverColor: Color,
+  background: Color,
+  fraction: Float,
+): Color {
+  val dissolve = bookDetailHeroGradientDissolve(fraction)
+  return when {
+    dissolve <= 0f -> coverColor
+    dissolve >= 1f -> background
+    else -> coverColor.toOklab().mix(background.toOklab(), dissolve).toColor()
+  }
+}
+
 /**
  * Cover backdrop stops. [coverColor] is already resolved and vividly tamed
  * by [BackdropColorResolver] for the active theme, including Tinta; this
  * function only holds it at the top and dissolves it into the background.
+ *
+ * Android interpolates linearly between gradient stops, so sampling the
+ * curve at only a few points turns its slope into a staircase with visible
+ * kinks. Sixty-five stops make adjacent slope changes imperceptible while
+ * keeping the same hold and dissolve geometry in every theme.
  */
 internal fun bookDetailHeroGradientStops(
   coverColor: Color?,
@@ -175,16 +212,18 @@ internal fun bookDetailHeroGradientStops(
   isDarkTheme: Boolean,
 ): List<Pair<Float, Color>> {
   if (coverColor == null) return listOf(0f to background, 1f to background)
-  val top = coverColor
-  fun smoothstep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-  }
-  // Hold to 0.16, fully dissolved by 0.66 of the hero height.
-  return (0..8).map { i ->
-    val fraction = i / 8f
-    val t = smoothstep((fraction - 0.16f) / 0.50f)
-    fraction to lerp(top, background, t)
+  val top = coverColor.toOklab()
+  val bottom = background.toOklab()
+  return (0 until BOOK_DETAIL_HERO_GRADIENT_STOP_COUNT).map { i ->
+    val fraction = i / (BOOK_DETAIL_HERO_GRADIENT_STOP_COUNT - 1).toFloat()
+    val dissolve = bookDetailHeroGradientDissolve(fraction)
+    val color =
+      when {
+        dissolve <= 0f -> coverColor
+        dissolve >= 1f -> background
+        else -> top.mix(bottom, dissolve).toColor()
+      }
+    fraction to color
   }
 }
 
@@ -372,9 +411,7 @@ internal fun BookDetailHeroSection(
         animatedCoverColor
       } else {
         val fraction = (-bounds.top / bounds.height).coerceIn(0f, 1f)
-        val dissolve =
-          ((fraction - 0.16f) / 0.50f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
-        lerp(animatedCoverColor, heroBackground, dissolve)
+        bookDetailHeroGradientColorAt(animatedCoverColor, heroBackground, fraction)
       }
     }
   val resolvedUseDarkStatusIcons =

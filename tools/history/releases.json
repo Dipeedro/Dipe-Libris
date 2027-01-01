@@ -579,6 +579,40 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.6.1",
+      "titulo": "Gradiente realmente suave",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.6.1 (versionCode de CI)"
+      ],
+      "resumo": "O palco colorido da página do livro perdeu os degraus que apareciam no meio da dissolução. A curva agora é amostrada densamente, entra e sai sem tranco e mistura as cores num espaço perceptualmente uniforme, então a cor da capa desliza até o fundo do tema como uma coisa só, sem faixa acinzentada no caminho.",
+      "destaques": [
+        "Sem kink visível no meio do gradiente da página do livro.",
+        "A cor mantém presença durante a dissolução, sem morrer em cinza malva.",
+        "Mesma geometria, mesmas cores vivas e mesmo comportamento nos três temas."
+      ],
+      "itens": [
+        {
+          "tipo": "correcao",
+          "texto": "O gradiente da página do livro ficou realmente suave, sem a mudança brusca de ritmo que aparecia no meio da dissolução.",
+          "detalhe": "Antes a curva era amostrada em apenas nove pontos e o Android ligava esses pontos com retas, multiplicando a inclinação de repente em cada parada. Agora são 65 paradas, então a velocidade da dissolução muda gradualmente e nenhum degrau de inclinação fica visível.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "A cor do palco não desbota para uma faixa acinzentada no meio do caminho até o fundo.",
+          "detalhe": "A mistura entre a cor resolvida da capa e o fundo do tema passou de RGB para OKLab, um espaço perceptualmente uniforme. Matiz e croma atravessam a dissolução pelo caminho perceptualmente reto em Paper, Sépia e Tinta, sem o colapso extra e a guinada de matiz que a mistura em sRGB produzia no meio do caminho.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A dissolução começa e termina mais macia, sem ligar ou desligar de repente.",
+          "detalhe": "A curva cúbica virou smootherstep quíntica, com inclinação e curvatura zeradas nas duas pontas. O topo continua cheio até o mesmo ponto e o fundo continua puro antes do título; só o ritmo entre esses extremos ficou mais elegante.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
