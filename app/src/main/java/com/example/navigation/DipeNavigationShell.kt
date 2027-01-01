@@ -87,6 +87,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -151,6 +152,39 @@ import com.example.feature.statistics.StatisticsViewModel
 import com.example.feature.version.VersionInfoScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * Replaces a finished featured book's detail with the Library without
+ * putting that detail into Home's saved back stack.
+ *
+ * The detail must leave the stack before the tab switch: popping
+ * Home+detail with `saveState = true` saves both destinations, so the
+ * next Home tab tap restores the finished book's detail instead of Home.
+ * Popping the detail first leaves only Home to save; both operations run
+ * synchronously under the shared-cover overlay when the return is
+ * cinematic, so no intermediate Home frame is drawn.
+ */
+internal fun NavController.navigateToLibraryFromFinishedHomeDetail() {
+  if (currentDestination?.hasRoute(BookDetailRoute::class) == true) {
+    popBackStack()
+  }
+  navigate(LibraryRoute) {
+    popUpTo(HomeRoute) {
+      inclusive = true
+      saveState = true
+    }
+    launchSingleTop = true
+    restoreState = true
+  }
+}
+
+internal fun NavController.navigateToTopLevelDestination(route: Any) {
+  navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+  }
+}
 
 @Composable
 fun DipeNavigationShell(
@@ -346,14 +380,7 @@ fun DipeNavigationShell(
   }
   val navigateToLibraryFromHomeDetail: () -> Unit = {
     prepareLibraryGridReturn()
-    navController.navigate(LibraryRoute) {
-      popUpTo(HomeRoute) {
-        inclusive = true
-        saveState = true
-      }
-      launchSingleTop = true
-      restoreState = true
-    }
+    navController.navigateToLibraryFromFinishedHomeDetail()
   }
   val homeFinishedReturn: (ReadingStatus?) -> Boolean = { status ->
     sharedCover.entryOrigin == SharedCoverOrigin.HOME &&
@@ -609,11 +636,7 @@ fun DipeNavigationShell(
         if (!alreadyOnTab) {
           sensory(SensoryEvent.NavTabSelected)
         }
-        navController.navigate(destination.route) {
-          popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-          launchSingleTop = true
-          restoreState = true
-        }
+        navController.navigateToTopLevelDestination(destination.route)
       }
     }
 

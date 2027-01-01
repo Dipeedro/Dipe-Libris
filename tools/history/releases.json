@@ -998,6 +998,28 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.9.1",
+      "titulo": "Home não restaura o livro concluído",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.9.1 (versionCode de CI)"
+      ],
+      "resumo": "Corrigido o retorno de um livro em destaque marcado como concluído: ele continua pousando na Biblioteca em grade, mas tocar depois na aba Home mostra a Home atualizada, sem reabrir a página do livro que acabou de ser concluído.",
+      "destaques": [
+        "Livro concluído a partir do destaque continua voltando para a Biblioteca.",
+        "Aba Home mostra a Home atualizada, sem restaurar o detalhe antigo.",
+        "Transição cinematográfica e fallback normal usam o mesmo caminho corrigido."
+      ],
+      "itens": [
+        {
+          "tipo": "correção",
+          "texto": "Estado salvo da Home não guarda mais o detalhe do livro concluído.",
+          "detalhe": "Ao trocar Home e detalhe pela Biblioteca, a navegação salvava a pilha inteira para restaurar a aba depois. Como o detalhe do livro concluído estava nessa pilha, tocar em Home restaurava a página dele em vez da Home vazia ou atualizada. Agora o detalhe sai da pilha antes da troca de aba, então só a Home é salva e restaurada. O pouso na grade, o retorno cinematográfico e o fallback sem animação continuam iguais.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
