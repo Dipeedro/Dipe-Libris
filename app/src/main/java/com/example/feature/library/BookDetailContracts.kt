@@ -65,7 +65,6 @@ internal enum class StartJourneyMode {
 
 @Stable
 internal class BookDetailModalState {
-  var showDeleteConfirmation by mutableStateOf(false)
   var editionPendingDelete by mutableStateOf<Edition?>(null)
   var showWorkEditSheet by mutableStateOf(false)
   var showAddEditionSheet by mutableStateOf(false)

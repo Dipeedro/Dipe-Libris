@@ -827,6 +827,40 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.3",
+      "titulo": "Editar harmônico, capa inteira e remover na pílula",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.3 (versionCode de CI)"
+      ],
+      "resumo": "A folha Editar ganhou harmonia visual: todos os ícones agora usam o mesmo peso, tamanho óptico e escala, a miniatura da edição mostra a capa inteira sem cortar as bordas e remover da biblioteca virou uma pílula pastel com confirmação dentro dela mesma, sem diálogo separado.",
+      "destaques": [
+        "Ícones da folha Editar no mesmo peso e tamanho óptico.",
+        "Miniatura da edição com a capa inteira, sem corte.",
+        "Remover da biblioteca em pílula pastel com Tem certeza? e confirmação no ✓."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Os ícones da folha Editar ficaram harmônicos.",
+          "detalhe": "Editar obra e buscar atualizações já usavam Material Symbols Rounded no peso 300, mas os ícones novos da folha tinham entrado no peso padrão 400, então casa, livro, lixeira e os sinais de criação pareciam mais grossos que os vizinhos. Agora todos os símbolos da folha, incluindo estrela, tablet, expandir e o novo ✓, são Rounded peso 300, tamanho óptico 48, e os ícones principais compartilham a mesma escala visual de 23 dp na mesma coluna do grid.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correção",
+          "texto": "A miniatura da edição não corta mais a capa.",
+          "detalhe": "A capa da edição em foco era desenhada com corte para preencher um retângulo 2:3, então capas com proporção diferente perdiam as laterais e o nome do autor aparecia cortado. Agora a miniatura usa enquadramento inteiro dentro do espaço de 36 por 48 dp: a capa aparece completa, centrada e sem distorção, seja ela mais larga, mais estreita ou tipográfica.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Remover da biblioteca virou pílula com confirmação inline.",
+          "detalhe": "Remover ganhou o mesmo peso visual das pílulas de novo exemplar e nova edição, em tom pastel e sem vermelho. O primeiro toque troca a lixeira e o texto por Tem certeza? dentro da própria pílula; tocar na pergunta cancela, fechar a folha ou esperar alguns segundos também cancela sem apagar nada, e só tocar no ✓ confirma a remoção. O diálogo separado de confirmação saiu desse caminho.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

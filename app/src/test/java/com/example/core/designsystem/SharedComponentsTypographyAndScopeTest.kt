@@ -64,6 +64,7 @@ import com.example.core.model.AppThemeMode
 import com.example.core.model.BookDetailAggregate
 import com.example.core.model.CatalogBook
 import com.example.core.model.DiaryEntry
+import com.example.core.model.Edition
 import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import com.example.feature.diary.DiaryScreen
@@ -321,7 +322,11 @@ class SharedComponentsTypographyAndScopeTest {
         author = "Clarice Lispector",
         status = ReadingStatus.READING,
       )
-    val modalState = BookDetailModalState().apply { showDeleteConfirmation = true }
+    val modalState =
+      BookDetailModalState().apply {
+        editionPendingDelete =
+          Edition(id = 20L, workId = 10L, publisherOrNote = "Companhia das Letras", publicationYear = 2008)
+      }
 
     composeTestRule.setContent {
       PtLocalizedScope {
@@ -343,8 +348,9 @@ class SharedComponentsTypographyAndScopeTest {
       }
     }
 
-    val deleteBookTitle = ptContext().getString(R.string.book_delete_confirm_title)
-    composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
+    val deleteBookTitle =
+      ptContext().getString(R.string.book_detail_delete_edition_confirm_title)
+    composeTestRule.onNodeWithTag("edition_delete_confirm_button").assertIsDisplayed()
     assertEquals(
       LibronFontFamily,
       composeTestRule.onNodeWithText(deleteBookTitle).resolvedTextStyle().fontFamily,

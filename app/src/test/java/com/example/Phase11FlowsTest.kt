@@ -10,7 +10,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -249,11 +251,11 @@ class Phase11FlowsTest {
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithTag("book_detail_delete_cancel_button").assertExists()
 
-    // Dismiss via cancel does not delete
-    composeTestRule.onNodeWithTag("book_delete_cancel_button").performClick()
+    // Tapping the question cancels inline and does not delete
+    composeTestRule.onNodeWithTag("book_detail_delete_cancel_button").performClick()
     assertFalse(deleted)
 
     // Re-open Edit sheet and confirm deletion
@@ -261,7 +263,7 @@ class Phase11FlowsTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("book_delete_confirm_button").performClick()
+    composeTestRule.onNodeWithTag("book_detail_delete_confirm_button").performClick()
     assertTrue(deleted)
 
     // Verify NotFound UI state
@@ -369,8 +371,8 @@ class Phase11FlowsTest {
   }
 
   @Test
-  fun appVersionIs272AndDisplayedInSettings() {
-    assertEquals("2.7.2", BuildConfig.VERSION_NAME)
+  fun appVersionIs273AndDisplayedInSettings() {
+    assertEquals("2.7.3", BuildConfig.VERSION_NAME)
     assertEquals(3, BuildConfig.VERSION_CODE)
 
     var language by mutableStateOf(AppLanguage.ENGLISH)
@@ -393,7 +395,7 @@ class Phase11FlowsTest {
     composeTestRule
       .onNodeWithTag("settings_lazy_column")
       .performScrollToNode(hasTestTag("settings_app_version"))
-    composeTestRule.onNodeWithText("Version 2.7.2").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Version 2.7.3").assertIsDisplayed()
   }
 
   @Test

@@ -157,6 +157,9 @@
     <string name="book_detail_open_diary">Open book diary</string>
     <string name="book_detail_no_notes">No notes for this book yet.</string>
     <string name="book_detail_delete">Remove from library</string>
+    <string name="book_detail_delete_are_you_sure">Are you sure?</string>
+    <string name="book_detail_delete_cancel_accessibility">Cancel removal from library</string>
+    <string name="book_detail_delete_confirm_accessibility">Confirm removal from library</string>
     <string name="book_delete_confirm_title">Remove from library?</string>
     <string name="book_delete_confirm_message">This permanently deletes the work, all editions, copies, reading history, and linked diary notes.</string>
     <string name="book_delete_confirm_action">Remove</string>

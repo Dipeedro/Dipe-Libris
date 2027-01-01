@@ -81,9 +81,9 @@ internal fun BookDetailModalHost(
         modalState.showEditActionsSheet = false
         modalState.editionPendingDelete = edition
       },
-      onRequestDeleteBook = {
+      onConfirmDeleteBook = {
         modalState.showEditActionsSheet = false
-        modalState.showDeleteConfirmation = true
+        actions.onConfirmDelete()
       },
     )
   }
@@ -311,56 +311,6 @@ internal fun BookDetailModalHost(
           )
         }
       },
-    )
-  }
-
-  if (modalState.showDeleteConfirmation) {
-    AlertDialog(
-      onDismissRequest = { modalState.showDeleteConfirmation = false },
-      shape = MaterialTheme.shapes.large,
-      containerColor = MaterialTheme.colorScheme.surface,
-      title = {
-        Text(
-          text = stringResource(R.string.book_delete_confirm_title),
-          style = MaterialTheme.typography.headlineSmall,
-        )
-      },
-      text = {
-        Text(
-          text = stringResource(R.string.book_delete_confirm_message),
-          style = DipeTheme.typography.uiBody,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            modalState.showDeleteConfirmation = false
-            actions.onConfirmDelete()
-          },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("book_delete_confirm_button"),
-        ) {
-          Text(
-            text = stringResource(R.string.book_delete_confirm_action),
-            style = DipeTheme.typography.uiLabel,
-            color = MaterialTheme.colorScheme.error,
-          )
-        }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = { modalState.showDeleteConfirmation = false },
-          modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("book_delete_cancel_button"),
-        ) {
-          Text(
-            text = stringResource(R.string.book_cancel_action),
-            style = DipeTheme.typography.uiLabel,
-          )
-        }
-      },
-      modifier = Modifier.testTag("book_delete_confirm_dialog"),
     )
   }
 

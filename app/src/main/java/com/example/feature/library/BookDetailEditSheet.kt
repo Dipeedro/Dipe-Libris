@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +58,7 @@ import com.example.core.model.BookCopy
 import com.example.core.model.CopyMediaType
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
+import kotlinx.coroutines.delay
 
 /**
  * Editorial "Editar" sheet for Book Detail administrative actions.
@@ -69,6 +73,8 @@ import com.example.core.model.EditionWithBookCopies
 private val EditSheetLeadingSlot = 36.dp
 private val EditSheetGutter = 16.dp
 private val EditSheetRowMinHeight = 56.dp
+private val EditSheetIconSize = 23.dp
+private val EditSheetDeleteConfirmTimeoutMs = 5_000L
 
 @Composable
 internal fun BookDetailEditSheet(
@@ -92,9 +98,16 @@ internal fun BookDetailEditSheet(
   onOpenAddEdition: () -> Unit,
   onOpenComparison: () -> Unit,
   onRequestDeleteEdition: (Edition) -> Unit,
-  onRequestDeleteBook: () -> Unit,
+  onConfirmDeleteBook: () -> Unit,
 ) {
   var copiesExpanded by remember(focusedEdition?.id) { mutableStateOf(false) }
+  var confirmingDelete by remember { mutableStateOf(false) }
+  LaunchedEffect(confirmingDelete) {
+    if (confirmingDelete) {
+      delay(EditSheetDeleteConfirmTimeoutMs)
+      confirmingDelete = false
+    }
+  }
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetTestTag = "book_detail_edit_sheet",
@@ -124,7 +137,7 @@ internal fun BookDetailEditSheet(
       ) {
         EditSheetActionRow(
           label = stringResource(R.string.book_detail_edit_work),
-          iconRes = R.drawable.ic_contributor_editing,
+          iconRes = R.drawable.ic_edit_sheet_edit_note,
           testTag = "book_detail_edit_work_button",
           onClick = onOpenWorkEdit,
         )
@@ -132,7 +145,7 @@ internal fun BookDetailEditSheet(
           label =
             if (isCheckingUpdates) stringResource(R.string.detail_checking_updates)
             else stringResource(R.string.detail_check_updates),
-          iconRes = R.drawable.ic_detail_update_suggestions,
+          iconRes = R.drawable.ic_edit_sheet_update,
           testTag = "book_detail_check_updates_button",
           enabled = !isCheckingUpdates,
           showProgress = isCheckingUpdates,
@@ -218,7 +231,7 @@ internal fun BookDetailEditSheet(
             EditSheetDivider()
             EditSheetActionRow(
               label = stringResource(R.string.book_detail_compare_editions),
-              iconRes = R.drawable.ic_contributor_adaptation,
+              iconRes = R.drawable.ic_edit_sheet_compare_arrows,
               testTag = "book_detail_compare_editions_button",
               onClick = onOpenComparison,
             )
@@ -268,14 +281,15 @@ internal fun BookDetailEditSheet(
       Column(
         modifier = Modifier.fillMaxWidth().testTag("book_detail_admin_group_library"),
       ) {
-        EditSheetActionRow(
-          label = stringResource(R.string.book_detail_delete),
-          iconRes = R.drawable.ic_edit_sheet_delete,
-          isDestructive = true,
-          usePastelTone = true,
+        EditSheetDeletePill(
+          confirming = confirmingDelete,
           enabled = !isDeleting,
-          testTag = "book_detail_delete_button",
-          onClick = onRequestDeleteBook,
+          onRequest = { confirmingDelete = true },
+          onCancel = { confirmingDelete = false },
+          onConfirm = {
+            confirmingDelete = false
+            onConfirmDeleteBook()
+          },
         )
       }
 
@@ -317,7 +331,7 @@ private fun EditSheetLeadingIcon(
       painter = painterResource(iconRes),
       contentDescription = null,
       tint = tint,
-      modifier = Modifier.size(20.dp),
+      modifier = Modifier.size(EditSheetIconSize),
     )
   }
 }
@@ -401,7 +415,7 @@ private fun EditSheetActionRow(
             painter = painterResource(trailingIconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(21.dp),
           )
         }
     }
@@ -486,9 +500,11 @@ private fun EditSheetEditionIdentityRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
-      modifier = Modifier.width(EditSheetLeadingSlot),
+      modifier = Modifier.size(width = EditSheetLeadingSlot, height = 48.dp),
       contentAlignment = Alignment.Center,
     ) {
+      // Fit, never Crop: the whole cover stays visible inside the slot,
+      // whatever its real aspect ratio, without distortion or cut edges.
       BookCoverArtwork(
         title = workTitle,
         author = workAuthor,
@@ -496,7 +512,9 @@ private fun EditSheetEditionIdentityRow(
         compact = true,
         elevated = false,
         shadowElevation = 0.dp,
-        modifier = Modifier.width(32.dp),
+        widthHintDp = 32.dp,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize(),
       )
     }
     Spacer(modifier = Modifier.width(EditSheetGutter))
@@ -559,7 +577,7 @@ private fun EditSheetCreatePill(
         painter = painterResource(R.drawable.ic_edit_sheet_add),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(16.dp),
+        modifier = Modifier.size(18.dp),
       )
       Spacer(modifier = Modifier.width(DipeSpacing.xs))
       Text(
@@ -569,6 +587,99 @@ private fun EditSheetCreatePill(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+  }
+}
+
+
+@Composable
+private fun EditSheetDeletePill(
+  confirming: Boolean,
+  enabled: Boolean,
+  onRequest: () -> Unit,
+  onCancel: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  val contentAlpha = if (enabled) 1f else 0.42f
+  Surface(
+    shape = RoundedCornerShape(percent = 50),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+  ) {
+    if (!confirming) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onRequest)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .testTag("book_detail_delete_button")
+            .padding(horizontal = DipeSpacing.md, vertical = DipeSpacing.compact),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          painter = painterResource(R.drawable.ic_edit_sheet_delete),
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+          modifier = Modifier.size(EditSheetIconSize),
+        )
+        Spacer(modifier = Modifier.width(DipeSpacing.xs))
+        Text(
+          text = stringResource(R.string.book_detail_delete),
+          style = DipeTheme.typography.uiLabel.copy(fontSize = 14.sp, lineHeight = 19.sp),
+          color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    } else {
+      val cancelDescription = stringResource(R.string.book_detail_delete_cancel_accessibility)
+      val confirmDescription = stringResource(R.string.book_detail_delete_confirm_accessibility)
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier =
+            Modifier.weight(1f)
+              .heightIn(min = 48.dp)
+              .clickable(enabled = enabled, onClick = onCancel)
+              .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = cancelDescription
+              }
+              .testTag("book_detail_delete_cancel_button")
+              .padding(start = 56.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = stringResource(R.string.book_detail_delete_are_you_sure),
+            style = DipeTheme.typography.uiLabel.copy(fontSize = 14.sp, lineHeight = 19.sp),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Box(
+          modifier =
+            Modifier.width(56.dp)
+              .heightIn(min = 48.dp)
+              .clickable(enabled = enabled, onClick = onConfirm)
+              .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = confirmDescription
+              }
+              .testTag("book_detail_delete_confirm_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.ic_edit_sheet_check),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+            modifier = Modifier.size(EditSheetIconSize),
+          )
+        }
+      }
     }
   }
 }

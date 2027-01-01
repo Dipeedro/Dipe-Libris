@@ -140,6 +140,9 @@
     <string name="book_detail_open_diary">Abrir diário do livro</string>
     <string name="book_detail_no_notes">Nenhuma nota associada a este livro.</string>
     <string name="book_detail_delete">Remover da biblioteca</string>
+    <string name="book_detail_delete_are_you_sure">Tem certeza?</string>
+    <string name="book_detail_delete_cancel_accessibility">Cancelar remoção da biblioteca</string>
+    <string name="book_detail_delete_confirm_accessibility">Confirmar remoção da biblioteca</string>
     <string name="book_delete_confirm_title">Remover da biblioteca?</string>
     <string name="book_delete_confirm_message">Esta ação exclui permanentemente a obra, suas edições, exemplares, histórico de leituras e notas do diário.</string>
     <string name="book_delete_confirm_action">Remover</string>

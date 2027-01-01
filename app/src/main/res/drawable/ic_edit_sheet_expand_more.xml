@@ -4,10 +4,10 @@
     android:viewportWidth="960"
     android:viewportHeight="960"
     android:tint="#000000">
-    <!-- Official Google Material Symbols Rounded: expand_more (opsz=24, GRAD=0, FILL=0), Apache License 2.0 -->
+    <!-- Official Google Material Symbols Rounded: keyboard_arrow_down (wght=300, opsz=48, GRAD=0, FILL=0), Apache License 2.0 -->
     <group android:translateY="960">
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M480-362q-8 0-15-2.5t-13-8.5L268-557q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-373q-6 6-13 8.5t-15 2.5Z" />
+            android:pathData="M469.19-371.46q-4.81-2-9.42-6.62L269.85-568q-6.7-6.69-6.58-16.12.12-9.42 7.19-16.49 7.08-7.08 16.31-7.08 9.23 0 16.31 7.08L480-423.08l177.54-177.53q6.69-6.7 15.81-6.58 9.11.11 16.19 7.19 7.07 7.08 7.07 16.31 0 9.23-7.07 16.3L500.23-378.08q-4.61 4.62-9.42 6.62t-10.81 2q-6 0-10.81-2Z" />
     </group>
 </vector>

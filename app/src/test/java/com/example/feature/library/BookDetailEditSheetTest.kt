@@ -329,12 +329,17 @@ class BookDetailEditSheetTest {
     composeTestRule.onNodeWithTag("edition_cancel_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
-    // Delete book confirmation
+    // Delete book confirmation happens inline in the pill: first tap asks,
+    // tapping the question cancels, and only the check deletes.
     composeTestRule.onNodeWithTag("book_detail_edit_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("book_detail_delete_button").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("book_delete_confirm_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("book_delete_confirm_button").performClick()
+    composeTestRule.onNodeWithText("Tem certeza?").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_delete_cancel_button").performClick()
+    composeTestRule.onNodeWithTag("book_detail_delete_button").assertIsDisplayed()
+    assertEquals(false, deletedBook)
+    composeTestRule.onNodeWithTag("book_detail_delete_button").performClick()
+    composeTestRule.onNodeWithTag("book_detail_delete_confirm_button").performClick()
     assertTrue(deletedBook)
   }
 
