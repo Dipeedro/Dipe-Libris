@@ -888,6 +888,27 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.5",
+      "titulo": "Miniatura da capa com raio proporcional",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.5 (versionCode de CI)"
+      ],
+      "resumo": "A miniatura da edição na folha Editar deixou de herdar os raios da capa grande, que transformavam o retângulo de 36 dp num formato de D. Agora ela usa raios proporcionais ao próprio tamanho, mantendo a capa inteira e sem alterar os tokens globais das capas grandes.",
+      "destaques": [
+        "Miniatura da edição sem o formato de D.",
+        "Raio de 2 dp na lombada e 4 dp na borda externa, só na folha Editar."
+      ],
+      "itens": [
+        {
+          "tipo": "correção",
+          "texto": "O contorno da miniatura da capa ficou proporcional.",
+          "detalhe": "A miniatura de 36 por 48 dp usava o mesmo shape da capa grande, com 8 dp de raio na lombada e 16 dp na borda externa. Numa largura de apenas 36 dp, os 16 dp consumiam quase metade da miniatura e os arcos dominavam o contorno, criando o formato de D visto no aparelho. A folha Editar agora passa um shape local de 2 dp na lombada e 4 dp na borda externa, preservando a relação visual entre os lados em escala de miniatura. O enquadramento inteiro da capa continua o mesmo e nenhum token global foi alterado, então biblioteca, busca e página do livro mantêm os raios atuais.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

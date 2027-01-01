@@ -77,6 +77,20 @@ private val EditSheetRowMinHeight = 56.dp
 private val EditSheetIconSize = 23.dp
 private val EditSheetDeleteConfirmTimeoutMs = 5_000L
 
+/**
+ * Proportional cover radii for the 36dp edition thumbnail. The large-cover
+ * shape (8dp spine / 16dp fore-edge) would consume almost half of this slot
+ * and turn the thumbnail into a D; these local radii keep the same spine /
+ * fore-edge relationship at thumbnail scale without touching global tokens.
+ */
+private val EditSheetCoverThumbnailShape =
+  RoundedCornerShape(
+    topStart = 2.dp,
+    bottomStart = 2.dp,
+    topEnd = 4.dp,
+    bottomEnd = 4.dp,
+  )
+
 @Composable
 internal fun BookDetailEditSheet(
   editions: List<EditionWithBookCopies>,
@@ -515,6 +529,7 @@ private fun EditSheetEditionIdentityRow(
         shadowElevation = 0.dp,
         widthHintDp = 32.dp,
         contentScale = ContentScale.Fit,
+        shape = EditSheetCoverThumbnailShape,
         modifier = Modifier.fillMaxSize(),
       )
     }
