@@ -445,6 +445,26 @@ internal fun BookDetailHeroSection(
   // cancel it out while spacedBy(4.dp) gives an 8.dp visual gap between
   // Favoritar and Editar.
   val heroButtonColors = bookDetailHeroCircleButtonColors(MaterialTheme.colorScheme)
+  // The update-suggestions glyph and the filled favorite heart follow the
+  // gradient: their tint is the resolved backdrop top color, adjusted only
+  // in lightness when it would not read on the opaque circle. Before the
+  // cover analysis settles there is no backdrop color yet, so they keep
+  // the theme secondary and crossfade into the backdrop hue with the same
+  // 420 ms rhythm as the gradient itself. Back, edit and the empty heart
+  // stay on the neutral theme icon color.
+  val heroAccentIconTarget =
+    backdropResolution?.color?.let { backdropColor ->
+      BackdropColorResolver.resolveAccentIconColor(
+        backdropColor = backdropColor,
+        circleBackground = heroButtonColors.background,
+      )
+    } ?: MaterialTheme.colorScheme.secondary
+  val animatedHeroAccentIconColor by
+    animateColorAsState(
+      targetValue = heroAccentIconTarget,
+      animationSpec = motion.standardTween(durationMillis = 420),
+      label = "bookDetailHeroAccentIconColor",
+    )
 
   // Stage D: one persistent cinematic book for the focused edition.
   // Horizontal drags rotate it through the decoupled Lab camera;
@@ -697,7 +717,7 @@ internal fun BookDetailHeroSection(
                 painter = painterResource(R.drawable.ic_detail_update_suggestions),
                 contentDescription =
                   stringResource(R.string.detail_suggestions_banner, pendingSuggestionsCount),
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = animatedHeroAccentIconColor,
                 modifier = Modifier.size(20.dp),
               )
             }
@@ -713,7 +733,7 @@ internal fun BookDetailHeroSection(
                 else Icons.Outlined.FavoriteBorder,
               contentDescription = stringResource(R.string.cd_toggle_favorite),
               tint =
-                if (work.isFavorite) MaterialTheme.colorScheme.secondary
+                if (work.isFavorite) animatedHeroAccentIconColor
                 else heroButtonColors.icon,
               modifier = Modifier.size(20.dp),
             )

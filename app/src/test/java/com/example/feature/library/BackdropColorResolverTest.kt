@@ -175,6 +175,34 @@ class BackdropColorResolverTest {
     assertFalse(retained)
   }
 
+  @Test
+  fun accentIconColorFollowsBackdropWithLegibleContrastOnCircle() {
+    // Light vivid backdrop colors deepen just enough to read on the light
+    // Paper/Sepia circles, keeping hue and chroma instead of going gray.
+    val lightTeal = Color(0xFF49AFBA)
+    val onPaper = BackdropColorResolver.resolveAccentIconColor(lightTeal, paper)
+    assertTrue(BackdropColorResolver.contrastRatio(onPaper, paper) >= 3.5f)
+    assertTrue(hueDistance(onPaper.toOklab().hueDegrees, lightTeal.toOklab().hueDegrees) <= 6f)
+    assertTrue(onPaper.toOklab().chroma >= 0.09f)
+    assertTrue(onPaper.toOklab().l < lightTeal.toOklab().l)
+
+    val amber = Color(0xFFC09B5D)
+    val onSepia = BackdropColorResolver.resolveAccentIconColor(amber, sepia)
+    assertTrue(BackdropColorResolver.contrastRatio(onSepia, sepia) >= 3.5f)
+    assertTrue(hueDistance(onSepia.toOklab().hueDegrees, amber.toOklab().hueDegrees) <= 6f)
+
+    // A dark Tinta glow lifts toward the dark circle instead of draining.
+    val darkTeal = Color(0xFF066A73)
+    val onTinta = BackdropColorResolver.resolveAccentIconColor(darkTeal, tinta)
+    assertTrue(BackdropColorResolver.contrastRatio(onTinta, tinta) >= 3.5f)
+    assertTrue(hueDistance(onTinta.toOklab().hueDegrees, darkTeal.toOklab().hueDegrees) <= 6f)
+    assertTrue(onTinta.toOklab().l > darkTeal.toOklab().l)
+
+    // A backdrop color that already reads on the circle is untouched.
+    val red = Color(0xFFAE4440)
+    assertEquals(red, BackdropColorResolver.resolveAccentIconColor(red, paper))
+  }
+
   private fun analysis(case: Case): BookCoverVisualAnalysis =
     BookCoverVisualAnalysis(
       palette =

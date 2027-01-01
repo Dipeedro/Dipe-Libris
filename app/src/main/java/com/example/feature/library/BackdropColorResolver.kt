@@ -148,6 +148,50 @@ internal object BackdropColorResolver {
     return (lighter + 0.05f) / (darker + 0.05f)
   }
 
+  /**
+   * Accent icon color derived from the resolved backdrop top color, for
+   * glyphs sitting on the opaque theme circle (update suggestions and the
+   * filled favorite heart). The backdrop color itself is returned whenever
+   * it already reads on the circle; otherwise only OKLCH lightness moves,
+   * in the smallest steps that reach a legible contrast, so hue and
+   * vividness survive: a light teal deepens instead of turning gray, and
+   * a dark glow on Tinta lifts instead of draining.
+   */
+  fun resolveAccentIconColor(backdropColor: Color, circleBackground: Color): Color {
+    if (contrastRatio(backdropColor, circleBackground) >= ACCENT_ICON_MIN_CONTRAST) {
+      return backdropColor
+    }
+    val source = backdropColor.toOklab()
+    val darken = relativeLuminance(circleBackground) > relativeLuminance(backdropColor)
+    var lightness = source.l
+    repeat(ACCENT_ICON_LIGHTNESS_STEPS) {
+      lightness =
+        if (darken) {
+          (lightness - ACCENT_ICON_LIGHTNESS_STEP).coerceAtLeast(0.05f)
+        } else {
+          (lightness + ACCENT_ICON_LIGHTNESS_STEP).coerceAtMost(0.97f)
+        }
+      val candidate =
+        Oklab.fromOklch(
+          lightness = lightness,
+          chroma = source.chroma,
+          hueDegrees = source.hueDegrees,
+        ).toColor()
+      if (contrastRatio(candidate, circleBackground) >= ACCENT_ICON_MIN_CONTRAST) {
+        return candidate
+      }
+    }
+    return Oklab.fromOklch(
+      lightness = lightness,
+      chroma = source.chroma,
+      hueDegrees = source.hueDegrees,
+    ).toColor()
+  }
+
+  private const val ACCENT_ICON_MIN_CONTRAST = 3.5f
+  private const val ACCENT_ICON_LIGHTNESS_STEP = 0.01f
+  private const val ACCENT_ICON_LIGHTNESS_STEPS = 92
+
   private fun vividDominantCandidate(
     dominant: Oklab,
     theme: BackdropTheme,

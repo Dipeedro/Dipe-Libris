@@ -613,6 +613,34 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.6.2",
+      "titulo": "Ícones na cor do palco",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.6.2 (versionCode de CI)"
+      ],
+      "resumo": "O ícone de atualização de informações e o coração de favorito preenchido deixaram o terracota fixo do tema e passaram a vestir a cor do palco do livro. Capa vermelha com palco teal ganha coração teal, capa branca com texto vermelho ganha coração vermelho, e os dois acompanham a troca de edição no mesmo ritmo do gradiente.",
+      "destaques": [
+        "Atualização e favorito preenchido na cor viva do gradiente da capa.",
+        "Os ícones cruzam de cor junto com o palco ao trocar de edição.",
+        "Contraste garantido sobre o círculo, sem lavar a cor nem virar cinza."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "O ícone de atualização e o coração preenchido agora seguem a cor do gradiente da página do livro.",
+          "detalhe": "Antes os dois usavam sempre o terracota do tema, igual em qualquer livro. Agora a cor vem do mesmo resolvedor do palco: dominante-acento continua mandando e dominante-fundo gira pro complementar, então o coração combina com o gradiente que está atrás dele. Na troca de edição os ícones cruzam da cor antiga pra nova nos mesmos 420 ms do palco, e antes de a análise da capa assentar eles ficam no terracota do tema e entram na cor nova junto com o gradiente. Voltar, editar e o coração vazio continuam neutros.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A cor dos ícones continua legível sobre o círculo claro ou escuro, sem perder a vividez.",
+          "detalhe": "Cor clara demais sobre o círculo do Paper ou do Sépia aprofunda só a luminosidade, em passos mínimos, até contraste de 3,5 para 1, preservando matiz e croma: teal claro vira teal mais fundo, não cinza. No Tinta acontece o contrário, o brilho escuro levanta até ler sobre o círculo quase preto. Cor que já lê bem fica intocada, e com reduzir movimento a troca é instantânea, sem fade.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
