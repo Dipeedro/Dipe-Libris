@@ -1,7 +1,6 @@
 package com.example.feature.library
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -32,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -63,10 +59,12 @@ import com.example.core.model.EditionWithBookCopies
 /**
  * Editorial "Editar" sheet for Book Detail administrative actions.
  *
- * One grid governs every row: a 36dp leading slot, a 16dp gutter, the label
- * column, and a trailing slot right-aligned to the same edge. Dividers start
- * at the label column. Groups are separated by space and hairlines only —
- * no group titles, no supporting legends, no box backgrounds.
+ * One grid governs every row: a 36dp leading slot with the icon loose in it
+ * (no circle behind it), a 16dp gutter, the label column, and a trailing
+ * slot right-aligned to the same edge. No chevrons and no close button:
+ * the sheet dismisses by drag, back press, or scrim tap. Dividers start at
+ * the label column. Groups are separated by space and hairlines only — no
+ * group titles, no supporting legends, no box backgrounds.
  */
 private val EditSheetLeadingSlot = 36.dp
 private val EditSheetGutter = 16.dp
@@ -107,27 +105,15 @@ internal fun BookDetailEditSheet(
         Modifier.fillMaxWidth()
           .padding(horizontal = DipeSpacing.lg, vertical = DipeSpacing.sm),
     ) {
-      Row(
+      Box(
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.CenterStart,
       ) {
         Text(
           text = stringResource(R.string.book_detail_edit),
           style = MaterialTheme.typography.headlineLarge,
           color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.weight(1f),
         )
-        IconButton(
-          onClick = onDismiss,
-          modifier = Modifier.size(48.dp).testTag("book_detail_edit_sheet_close_button"),
-        ) {
-          Icon(
-            painter = painterResource(R.drawable.ic_edit_sheet_close),
-            contentDescription = stringResource(R.string.cd_close),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
-        }
       }
 
       Spacer(modifier = Modifier.height(DipeSpacing.sm))
@@ -140,7 +126,6 @@ internal fun BookDetailEditSheet(
           label = stringResource(R.string.book_detail_edit_work),
           iconRes = R.drawable.ic_contributor_editing,
           testTag = "book_detail_edit_work_button",
-          showChevron = true,
           onClick = onOpenWorkEdit,
         )
         EditSheetActionRow(
@@ -176,7 +161,6 @@ internal fun BookDetailEditSheet(
             onClick = { onOpenEditionEdit(focusedEdition) },
           )
           if (focusedEditionCopies.isNotEmpty()) {
-            EditSheetDivider()
             if (focusedEditionCopies.size == 1) {
               val singleCopy = focusedEditionCopies.single()
               EditSheetActionRow(
@@ -186,7 +170,6 @@ internal fun BookDetailEditSheet(
                     R.drawable.ic_edit_sheet_tablet_android
                   else R.drawable.ic_edit_sheet_book_2,
                 testTag = "book_detail_edit_sheet_edit_copy_button",
-                showChevron = true,
                 onClick = { onOpenEditCopy(singleCopy) },
               )
             } else {
@@ -215,7 +198,6 @@ internal fun BookDetailEditSheet(
                         R.drawable.ic_edit_sheet_tablet_android
                       else R.drawable.ic_edit_sheet_book_2,
                     testTag = "book_detail_edit_sheet_copy_${copy.id}",
-                    showChevron = true,
                     trailingBadge = if (isActiveCopy) activeBadgeLabel else null,
                     onClick = { onOpenEditCopy(copy) },
                   )
@@ -238,7 +220,6 @@ internal fun BookDetailEditSheet(
               label = stringResource(R.string.book_detail_compare_editions),
               iconRes = R.drawable.ic_contributor_adaptation,
               testTag = "book_detail_compare_editions_button",
-              showChevron = true,
               onClick = onOpenComparison,
             )
           }
@@ -327,13 +308,9 @@ private fun EditSheetDivider() {
 private fun EditSheetLeadingIcon(
   @DrawableRes iconRes: Int,
   tint: Color,
-  containerColor: Color,
 ) {
   Box(
-    modifier =
-      Modifier.size(EditSheetLeadingSlot)
-        .clip(CircleShape)
-        .background(containerColor),
+    modifier = Modifier.size(EditSheetLeadingSlot),
     contentAlignment = Alignment.Center,
   ) {
     Icon(
@@ -341,21 +318,6 @@ private fun EditSheetLeadingIcon(
       contentDescription = null,
       tint = tint,
       modifier = Modifier.size(20.dp),
-    )
-  }
-}
-
-@Composable
-private fun EditSheetTrailingChevron() {
-  Box(
-    modifier = Modifier.width(EditSheetLeadingSlot),
-    contentAlignment = Alignment.CenterEnd,
-  ) {
-    Icon(
-      painter = painterResource(R.drawable.ic_edit_sheet_chevron_right),
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-      modifier = Modifier.size(18.dp),
     )
   }
 }
@@ -369,7 +331,6 @@ private fun EditSheetActionRow(
   enabled: Boolean = true,
   isDestructive: Boolean = false,
   usePastelTone: Boolean = false,
-  showChevron: Boolean = false,
   showProgress: Boolean = false,
   @DrawableRes trailingIconRes: Int? = null,
   trailingBadge: String? = null,
@@ -387,10 +348,6 @@ private fun EditSheetActionRow(
       isDestructive && !usePastelTone -> MaterialTheme.colorScheme.error
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-  val iconContainer =
-    if (isDestructive && !usePastelTone)
-      MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-    else MaterialTheme.colorScheme.surfaceContainerLow
   val expandedState = expanded?.let {
     stringResource(if (it) R.string.cd_expanded else R.string.cd_collapsed)
   }
@@ -407,7 +364,7 @@ private fun EditSheetActionRow(
         .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    EditSheetLeadingIcon(iconRes = iconRes, tint = iconTint, containerColor = iconContainer)
+    EditSheetLeadingIcon(iconRes = iconRes, tint = iconTint)
     Spacer(modifier = Modifier.width(EditSheetGutter))
     Text(
       text = label,
@@ -419,7 +376,9 @@ private fun EditSheetActionRow(
     )
     if (trailingBadge != null) {
       EditSheetBadge(text = trailingBadge)
-      Spacer(modifier = Modifier.width(DipeSpacing.sm))
+      if (showProgress || trailingIconRes != null) {
+        Spacer(modifier = Modifier.width(DipeSpacing.sm))
+      }
     }
     when {
       showProgress ->
@@ -445,7 +404,6 @@ private fun EditSheetActionRow(
             modifier = Modifier.size(18.dp),
           )
         }
-      showChevron -> EditSheetTrailingChevron()
     }
   }
 }
@@ -471,7 +429,6 @@ private fun EditSheetFeatureRow(
     EditSheetLeadingIcon(
       iconRes = R.drawable.ic_edit_sheet_home,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     )
     Spacer(modifier = Modifier.width(EditSheetGutter))
     Text(
@@ -558,9 +515,7 @@ private fun EditSheetEditionIdentityRow(
     )
     if (edition.isPrimary) {
       EditSheetBadge(text = primaryBadge)
-      Spacer(modifier = Modifier.width(DipeSpacing.xs))
     }
-    EditSheetTrailingChevron()
   }
 }
 

@@ -799,6 +799,34 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.2",
+      "titulo": "Editar sem círculos nem setinhas",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.2 (versionCode de CI)"
+      ],
+      "resumo": "A folha Editar ficou mais leve: os ícones perderam o círculo tonal atrás deles e agora ficam soltos na mesma coluna do grid, inclusive o de remover da biblioteca. O X do topo e as setinhas de navegação saíram, e a divisória entre a edição em foco e editar exemplar também. O switch de destaque, as pílulas de criação e o selo Principal continuam como estavam.",
+      "destaques": [
+        "Ícones soltos no grid, sem círculo atrás, inclusive remover.",
+        "Sem X no topo e sem setinhas nas linhas.",
+        "Sem divisória entre a edição e editar exemplar."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Os ícones da folha Editar ficaram soltos, sem círculo atrás.",
+          "detalhe": "Cada linha tinha o ícone dentro de um círculo tonal de 36 dp. O círculo saiu de todas as linhas, inclusive de remover da biblioteca, que mantém o tom pastel no ícone e no texto, sem vermelho. O grid não mudou: o ícone continua centrado na mesma coluna de 36 dp, o rótulo começa sempre no mesmo ponto e as alturas de 56 dp e os respiros seguem iguais, então o alinhamento se mantém sem o fundo chamando atenção atrás de cada símbolo.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Saíram o X, as setinhas e uma divisória.",
+          "detalhe": "O botão X do canto superior foi removido: a folha fecha arrastando para baixo, com o botão voltar ou tocando fora dela, como nas outras folhas do app. As setinhas de navegação no fim das linhas também saíram, e o selo Principal agora encosta na margem direita. Por fim, a linha divisória entre a edição em foco e editar exemplar foi retirada, deixando os dois como um bloco contínuo separado só pelo respiro. O switch de destacar na página inicial e as pílulas de novo exemplar e nova edição não mudaram.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

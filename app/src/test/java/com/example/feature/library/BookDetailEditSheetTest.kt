@@ -198,6 +198,8 @@ class BookDetailEditSheetTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("book_detail_edit_sheet").assertIsDisplayed()
+    // Sem botão X: fecha por gesto, voltar ou toque fora.
+    composeTestRule.onNodeWithTag("book_detail_edit_sheet_close_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_admin_group_work").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_admin_group_editions").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_admin_group_library").assertIsDisplayed()
