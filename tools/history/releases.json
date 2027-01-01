@@ -771,6 +771,34 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.1",
+      "titulo": "Editar com respiro certo",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.1 (versionCode de CI)"
+      ],
+      "resumo": "A folha Editar ganhou o acabamento fino: todas as linhas agora têm a mesma altura e os respiros entre grupos seguem uma medida só, sem o espaço sobrando embaixo do destaque. As divisórias internas do primeiro grupo e a linha antes de remover da biblioteca saíram, e remover perdeu o vermelho, usando o tom pastel das pílulas de criação.",
+      "destaques": [
+        "Linhas de 56 dp e respiros consistentes em toda a folha.",
+        "Sem divisórias entre editar obra, buscar atualizações e destacar.",
+        "Remover da biblioteca em tom pastel, sem vermelho."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "As distâncias da folha Editar foram igualadas.",
+          "detalhe": "A linha de destacar na página inicial tinha um espaço desnecessário embaixo porque a linha era mais alta que as outras e o respiro antes da divisória do grupo era maior que o respiro depois dela. Agora todas as linhas, inclusive a identidade da edição, têm 56 dp, os respiros em volta da divisória de grupo são iguais dos dois lados e as pílulas de criação ficam a uma distância única da ação seguinte. O resultado é um ritmo vertical só, do título até a última ação, sem buraco visual no meio da folha.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Menos linhas divisórias e remover sem vermelho.",
+          "detalhe": "Saíram as divisórias entre editar obra, buscar atualizações e destacar na página inicial, que agora formam um bloco contínuo separado só pelo respiro, e também a divisória entre as pílulas de novo exemplar e nova edição e a ação de remover da biblioteca. Remover deixou o texto e o ícone vermelhos e passou a usar as cores pastéis das pílulas: fundo tonal claro no círculo do ícone e texto na cor normal da folha, nos três temas. A confirmação antes de remover continua existindo.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

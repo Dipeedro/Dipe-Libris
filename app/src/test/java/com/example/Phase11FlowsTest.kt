@@ -369,8 +369,8 @@ class Phase11FlowsTest {
   }
 
   @Test
-  fun appVersionIs270AndDisplayedInSettings() {
-    assertEquals("2.7.0", BuildConfig.VERSION_NAME)
+  fun appVersionIs271AndDisplayedInSettings() {
+    assertEquals("2.7.1", BuildConfig.VERSION_NAME)
     assertEquals(3, BuildConfig.VERSION_CODE)
 
     var language by mutableStateOf(AppLanguage.ENGLISH)
@@ -393,7 +393,7 @@ class Phase11FlowsTest {
     composeTestRule
       .onNodeWithTag("settings_lazy_column")
       .performScrollToNode(hasTestTag("settings_app_version"))
-    composeTestRule.onNodeWithText("Version 2.7.0").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Version 2.7.1").assertIsDisplayed()
   }
 
   @Test

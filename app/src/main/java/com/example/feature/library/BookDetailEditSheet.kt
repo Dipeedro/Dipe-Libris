@@ -70,7 +70,7 @@ import com.example.core.model.EditionWithBookCopies
  */
 private val EditSheetLeadingSlot = 36.dp
 private val EditSheetGutter = 16.dp
-private val EditSheetRowMinHeight = 60.dp
+private val EditSheetRowMinHeight = 56.dp
 
 @Composable
 internal fun BookDetailEditSheet(
@@ -143,7 +143,6 @@ internal fun BookDetailEditSheet(
           showChevron = true,
           onClick = onOpenWorkEdit,
         )
-        EditSheetDivider()
         EditSheetActionRow(
           label =
             if (isCheckingUpdates) stringResource(R.string.detail_checking_updates)
@@ -154,7 +153,6 @@ internal fun BookDetailEditSheet(
           showProgress = isCheckingUpdates,
           onClick = onCheckMetadataUpdates,
         )
-        EditSheetDivider()
         EditSheetFeatureRow(
           label = stringResource(R.string.book_detail_feature_on_home),
           checked = isFeaturedOnHome,
@@ -162,7 +160,7 @@ internal fun BookDetailEditSheet(
         )
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.md))
+      Spacer(modifier = Modifier.height(DipeSpacing.sm))
       HairlineDivider()
       Spacer(modifier = Modifier.height(DipeSpacing.sm))
 
@@ -268,7 +266,7 @@ internal fun BookDetailEditSheet(
         }
 
         if (focusedEdition != null && editions.size > 1) {
-          Spacer(modifier = Modifier.height(DipeSpacing.sm))
+          Spacer(modifier = Modifier.height(DipeSpacing.compact))
           EditSheetActionRow(
             label =
               stringResource(
@@ -283,9 +281,7 @@ internal fun BookDetailEditSheet(
         }
       }
 
-      Spacer(modifier = Modifier.height(DipeSpacing.md))
-      HairlineDivider()
-      Spacer(modifier = Modifier.height(DipeSpacing.sm))
+      Spacer(modifier = Modifier.height(DipeSpacing.compact))
 
       // Biblioteca (zona destrutiva isolada, sem slab)
       Column(
@@ -295,6 +291,7 @@ internal fun BookDetailEditSheet(
           label = stringResource(R.string.book_detail_delete),
           iconRes = R.drawable.ic_edit_sheet_delete,
           isDestructive = true,
+          usePastelTone = true,
           enabled = !isDeleting,
           testTag = "book_detail_delete_button",
           onClick = onRequestDeleteBook,
@@ -371,6 +368,7 @@ private fun EditSheetActionRow(
   onClick: () -> Unit,
   enabled: Boolean = true,
   isDestructive: Boolean = false,
+  usePastelTone: Boolean = false,
   showChevron: Boolean = false,
   showProgress: Boolean = false,
   @DrawableRes trailingIconRes: Int? = null,
@@ -380,17 +378,18 @@ private fun EditSheetActionRow(
   val contentColor =
     when {
       !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
-      isDestructive -> MaterialTheme.colorScheme.error
+      isDestructive && !usePastelTone -> MaterialTheme.colorScheme.error
       else -> MaterialTheme.colorScheme.onSurface
     }
   val iconTint =
     when {
       !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-      isDestructive -> MaterialTheme.colorScheme.error
+      isDestructive && !usePastelTone -> MaterialTheme.colorScheme.error
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
   val iconContainer =
-    if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+    if (isDestructive && !usePastelTone)
+      MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
     else MaterialTheme.colorScheme.surfaceContainerLow
   val expandedState = expanded?.let {
     stringResource(if (it) R.string.cd_expanded else R.string.cd_collapsed)
@@ -520,7 +519,7 @@ private fun EditSheetEditionIdentityRow(
   Row(
     modifier =
       Modifier.fillMaxWidth()
-        .heightIn(min = 64.dp)
+        .heightIn(min = EditSheetRowMinHeight)
         .clickable(onClick = onClick)
         .clearAndSetSemantics {
           role = Role.Button
