@@ -42,7 +42,7 @@ import com.example.core.designsystem.components.editionFormatLabel
 import com.example.core.model.EditionWithBookCopies
 
 @Composable
-fun StartReadingJourneySheet(
+internal fun StartReadingJourneySheet(
   mode: StartJourneyMode,
   editions: List<EditionWithBookCopies>,
   preferredEditionId: Long?,
