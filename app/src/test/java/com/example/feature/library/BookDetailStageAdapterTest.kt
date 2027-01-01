@@ -24,7 +24,7 @@ class BookDetailStageAdapterTest {
     assertEquals("Dom Casmurro", params.title)
     assertEquals("Machado de Assis", params.author)
     assertEquals("file:///covers/dom.jpg", params.coverUri)
-    assertEquals("Editora Garnier", params.publisherText)
+    assertEquals("Garnier", params.publisherText)
     assertEquals(1899, params.publicationYear)
     assertEquals(256, params.totalPages)
     assertEquals("work-7-edition-11", params.backArtworkKey)

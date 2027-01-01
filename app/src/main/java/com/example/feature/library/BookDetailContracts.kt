@@ -93,7 +93,7 @@ internal fun rememberBookDetailHeroMetadata(
     }
   val editionDisplay =
     remember(focusedEdition?.publisherOrNote, unspecifiedLabel) {
-      focusedEdition?.publisherOrNote?.takeIf { it.isNotBlank() } ?: unspecifiedLabel
+      publisherDisplayName(focusedEdition?.publisherOrNote) ?: unspecifiedLabel
     }
   val seriesDisplay =
     remember(focusedEdition?.seriesName, focusedEdition?.seriesVolume) {

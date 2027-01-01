@@ -424,7 +424,7 @@ fun BookReviewScreen(
             title = stringResource(R.string.review_section_edition),
             summary =
               listOfNotNull(
-                  uiState.publisher.takeIf { it.isNotBlank() },
+                  publisherDisplayName(uiState.publisher),
                   uiState.publicationYear.takeIf { it.isNotBlank() },
                   uiState.isbn13.takeIf { it.isNotBlank() },
                 )

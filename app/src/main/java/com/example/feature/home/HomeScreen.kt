@@ -80,6 +80,7 @@ import com.example.core.model.CatalogBook
 import com.example.feature.library.QuickProgressSheet
 import com.example.feature.library.SharedCoverGridRestore
 import com.example.feature.library.SharedCoverOrigin
+import com.example.feature.library.publisherDisplayName
 import com.example.feature.library.sharedCoverAspectCompatible
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -471,7 +472,7 @@ private fun FeaturedReadingShowcase(
           book.totalPages?.let { add(LocaleManager.formatInteger(it, language) + " p.") }
         }
         book.publicationYear?.let { add(it.toString()) }
-        book.editionNote?.takeIf { it.isNotBlank() }?.let { add(it) }
+        publisherDisplayName(book.editionNote)?.let { add(it) }
       }
     }
 

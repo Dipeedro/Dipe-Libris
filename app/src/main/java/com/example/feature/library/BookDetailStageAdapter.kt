@@ -27,7 +27,7 @@ internal fun bookDetailStageParams(work: Work, edition: Edition?): BookDetailSta
     title = work.title,
     author = work.author,
     coverUri = edition?.coverUri?.takeIf { it.isNotBlank() },
-    publisherText = edition?.publisherOrNote?.takeIf { it.isNotBlank() },
+    publisherText = publisherDisplayName(edition?.publisherOrNote),
     publicationYear = edition?.publicationYear?.takeIf { it > 0 },
     // Real page count drives thickness inside the stage, which already
     // clamps it; unknown pages stay null instead of inventing a number.

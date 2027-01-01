@@ -71,6 +71,18 @@ fun MetadataSuggestionsSheet(
             contentPadding = PaddingValues(DipeSpacing.md),
             modifier = Modifier.testTag("suggestion_card_${suggestion.id}"),
           ) {
+            val currentDisplayValue =
+              if (suggestion.fieldName == "publisherOrNote") {
+                publisherDisplayName(suggestion.currentValue)
+              } else {
+                suggestion.currentValue?.takeIf { it.isNotBlank() }
+              }
+            val suggestedDisplayValue =
+              if (suggestion.fieldName == "publisherOrNote") {
+                publisherDisplayName(suggestion.suggestedValue) ?: suggestion.suggestedValue
+              } else {
+                suggestion.suggestedValue
+              }
             Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xs)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -103,8 +115,7 @@ fun MetadataSuggestionsSheet(
               Text(
                 text =
                   "${stringResource(R.string.suggestions_current_label)}: ${
-                    suggestion.currentValue?.takeIf { it.isNotBlank() }
-                      ?: stringResource(R.string.suggestions_empty)
+                    currentDisplayValue ?: stringResource(R.string.suggestions_empty)
                   }",
                 style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -113,7 +124,7 @@ fun MetadataSuggestionsSheet(
               )
 
               Text(
-                text = "${stringResource(R.string.suggestions_found_label)}: ${suggestion.suggestedValue}",
+                text = "${stringResource(R.string.suggestions_found_label)}: $suggestedDisplayValue",
                 style = DipeTheme.typography.uiBody,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 4,

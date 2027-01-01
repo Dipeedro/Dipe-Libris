@@ -776,7 +776,7 @@ private fun SearchEditionGalleryTile(
     coverUrls = compactEditionCovers,
     modifier = modifier,
     editionKey = edition.candidateId,
-    publisherText = edition.publisher,
+    publisherText = publisherDisplayName(edition.publisher),
     publicationYear = edition.publicationYear,
     totalPages = edition.totalPages,
     isSelected = isSelected,
@@ -1313,7 +1313,7 @@ private fun buildEditionCompactLabel(
   fallbackPrefix: String,
 ): String {
   val parts = buildList {
-    edition.publisher?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    publisherDisplayName(edition.publisher)?.let { add(it) }
     edition.publicationYear?.takeIf { it in 1400..2100 }?.let { add(it.toString()) }
     edition.bestIsbn?.takeLast(4)?.let { add("ISBN $it") }
     if (isEmpty()) {

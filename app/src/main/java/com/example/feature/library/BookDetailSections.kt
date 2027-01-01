@@ -241,7 +241,7 @@ internal fun CurrentReadingJourneySection(
                 text =
                   stringResource(
                     R.string.journey_other_edition_notice,
-                    readingEdition.publisherOrNote?.takeIf { it.isNotBlank() }
+                    publisherDisplayName(readingEdition.publisherOrNote)
                       ?: readingEdition.publicationYear?.toString()
                       ?: stringResource(R.string.book_detail_edition_label),
                   ),
@@ -1120,7 +1120,7 @@ internal fun JourneyHistoryCard(
   val copyDesc =
     journey.copy?.let { copy ->
       val label = copy.label?.takeIf { it.isNotBlank() } ?: copyMediaTypeLabel(copy.mediaType)
-      val ed = journey.edition?.publisherOrNote?.takeIf { it.isNotBlank() }
+      val ed = publisherDisplayName(journey.edition?.publisherOrNote)
       if (ed != null) "$label · $ed" else label
     } ?: stringResource(R.string.copy_archived_fallback)
 

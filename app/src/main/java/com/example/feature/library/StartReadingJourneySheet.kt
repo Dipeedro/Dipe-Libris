@@ -101,7 +101,7 @@ fun StartReadingJourneySheet(
             val selected = selectedCopyId == copy.id
             val editionSummary =
               listOfNotNull(
-                  edition.publisherOrNote?.takeIf { it.isNotBlank() },
+                  publisherDisplayName(edition.publisherOrNote),
                   edition.publicationYear?.toString(),
                   edition.format?.let { editionFormatLabel(it) },
                 )

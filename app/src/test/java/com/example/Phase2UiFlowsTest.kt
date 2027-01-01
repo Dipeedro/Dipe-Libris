@@ -182,8 +182,8 @@ class Phase2UiFlowsTest {
 
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasText("Editora 34"))
-    composeTestRule.onNodeWithText("Editora 34").performScrollTo().assertIsDisplayed()
+      .performScrollToNode(hasText("34"))
+    composeTestRule.onNodeWithText("34").performScrollTo().assertIsDisplayed()
 
     focusedId = 11L
     composeTestRule.waitForIdle()

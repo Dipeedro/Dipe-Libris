@@ -110,7 +110,7 @@ fun EditionComparisonSheet(
               )
 
               Text(
-                text = edition.publisherOrNote?.takeIf { it.isNotBlank() } ?: unspecified,
+                text = publisherDisplayName(edition.publisherOrNote) ?: unspecified,
                 style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
