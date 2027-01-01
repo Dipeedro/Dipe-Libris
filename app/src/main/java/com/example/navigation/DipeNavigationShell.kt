@@ -1149,7 +1149,7 @@ fun DipeNavigationShell(
               val route = backStackEntry.toRoute<AuthorDetailRoute>()
               val authorViewModel: AuthorDetailViewModel =
                 viewModel(
-                  key = "author_detail_${route.contributorId}",
+                  key = "author_detail_${route.contributorId}_${route.autoIdentify}",
                   factory =
                     dipeFactory(container) {
                       AuthorDetailViewModel(
@@ -1157,6 +1157,7 @@ fun DipeNavigationShell(
                         profileRepository = it.contributorProfileRepository,
                         enrichmentRepository = it.contributorEnrichmentRepository,
                         identityRepository = it.contributorIdentityRepository,
+                        autoIdentify = route.autoIdentify,
                       )
                     },
                 )
@@ -1181,6 +1182,7 @@ fun DipeNavigationShell(
                 onRetryOperation = authorViewModel::retryOperation,
                 onDismissOperationError = authorViewModel::dismissOperationError,
                 onDismissRefreshFeedback = authorViewModel::dismissRefreshFeedback,
+                onDismissAutoIdentifyFeedback = authorViewModel::dismissAutoIdentifyFeedback,
                 topInsetPadding = topSafePadding,
               )
             }
@@ -1272,6 +1274,15 @@ fun DipeNavigationShell(
                 onOpenAuthor = { contributorId ->
                   if (!isDeletingBook) {
                     navController.navigate(AuthorDetailRoute(contributorId)) {
+                      launchSingleTop = true
+                    }
+                  }
+                },
+                onIdentifyAuthor = { contributorId ->
+                  if (!isDeletingBook) {
+                    navController.navigate(
+                      AuthorDetailRoute(contributorId, autoIdentify = true)
+                    ) {
                       launchSingleTop = true
                     }
                   }

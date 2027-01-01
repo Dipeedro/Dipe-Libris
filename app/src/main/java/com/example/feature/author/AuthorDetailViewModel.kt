@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,6 +47,8 @@ data class AuthorIdentifyUiState(
   /** External candidate whose identifier already belongs to another group. */
   val pendingOwnerAssociation: ExternalAuthorCandidate? = null,
   val lastOutcome: IdentityAssociationOutcome? = null,
+  /** Name chosen by a high-confidence automatic identification, if any. */
+  val autoSelectedName: String? = null,
 )
 
 /** Why an identity write did not complete, for the profile error surface. */
@@ -192,6 +195,7 @@ class AuthorDetailViewModel(
   profileRepository: ContributorProfileRepository?,
   private val enrichmentRepository: ContributorEnrichmentRepository?,
   private val identityRepository: ContributorIdentityRepository? = null,
+  private val autoIdentify: Boolean = false,
 ) : ViewModel() {
 
   /** Refresh progress plus the last manual outcome, as one state. */
@@ -271,6 +275,12 @@ class AuthorDetailViewModel(
     // First opening: background enrichment. The repository resolves the
     // canonical row and itself refuses UNRESOLVED/CONFLICT and fresh rows.
     launchEnrichment(forceRefresh = false, origin = EnrichmentOrigin.AUTOMATIC)
+    if (autoIdentify) {
+      viewModelScope.launch {
+        val loaded = uiState.first { !it.isLoading }
+        if (loaded.canIdentify) openIdentify(autoSelect = true)
+      }
+    }
   }
 
   fun refresh() {
@@ -293,10 +303,11 @@ class AuthorDetailViewModel(
    * callbacks can never start a second flow or a competing search while an
    * identity write (association, confirmation or unassociation) is running.
    */
-  fun openIdentify() {
+  fun openIdentify(autoSelect: Boolean = false) {
     val repository = identityRepository ?: return
     if (identityOperationInFlight.get()) return
     if (identifyState.value.isOpen) return
+    if (!uiState.value.canIdentify) return
     val canonicalId = uiState.value.canonicalContributorId
     val name = uiState.value.presentation?.name ?: return
     if (canonicalId == 0L) return
@@ -313,16 +324,69 @@ class AuthorDetailViewModel(
         localResult.isFailure ||
           externalResult.isFailure ||
           externalResult.getOrNull()?.failedSources?.isNotEmpty() == true
+      val localCandidates = localResult.getOrDefault(emptyList())
+      val externalCandidates = externalResult.getOrNull()?.candidates.orEmpty()
+      var autoChoice: AuthorAutoIdentificationChoice? = null
       identifyState.update { state ->
-        if (!state.isOpen || generation != identifyGeneration) state
-        else
+        if (!state.isOpen || generation != identifyGeneration) {
+          state
+        } else {
+          if (autoSelect && !searchFailed) {
+            val presentation = uiState.value.presentation
+            autoChoice =
+              AuthorAutoIdentification.choose(
+                context =
+                  AuthorAutoIdentificationContext(
+                    name = name,
+                    workTitles = uiState.value.works.map { it.title },
+                    roles = uiState.value.works.flatMap { it.roles }.toSet(),
+                    birthDateText = presentation?.birthDateText,
+                    deathDateText = presentation?.deathDateText,
+                    occupations = presentation?.occupations.orEmpty(),
+                  ),
+                localCandidates = localCandidates,
+                externalCandidates = externalCandidates,
+                searchFailed = searchFailed,
+              )
+          }
           state.copy(
             isSearching = false,
-            localCandidates = localResult.getOrDefault(emptyList()),
-            externalCandidates =
-              externalResult.getOrNull()?.candidates.orEmpty(),
+            localCandidates = localCandidates,
+            externalCandidates = externalCandidates,
             searchFailed = searchFailed,
           )
+        }
+      }
+      // A stale/closed search never writes. Ambiguous or low-confidence
+      // results stay in the sheet above for explicit candidate choice.
+      if (autoChoice != null && generation == identifyGeneration && identifyState.value.isOpen) {
+        val operation =
+          when (val choice = autoChoice) {
+            is AuthorAutoIdentificationChoice.External ->
+              IdentityOperation.ConfirmExternal(
+                canonicalId,
+                choice.candidate.openLibraryOlid,
+                choice.candidate.wikidataQid,
+              )
+            is AuthorAutoIdentificationChoice.Local ->
+              IdentityOperation.Associate(canonicalId, choice.candidate.canonical.id)
+            is AuthorAutoIdentificationChoice.ExistingOwner ->
+              choice.candidate.existingOwnerId?.let {
+                IdentityOperation.Associate(canonicalId, it)
+              }
+            null -> null
+          }
+        val selectedName =
+          when (val choice = autoChoice) {
+            is AuthorAutoIdentificationChoice.External -> choice.candidate.name
+            is AuthorAutoIdentificationChoice.Local -> choice.candidate.canonical.name
+            is AuthorAutoIdentificationChoice.ExistingOwner -> choice.candidate.name
+            null -> null
+          }
+        if (operation != null) {
+          identifyState.update { it.copy(autoSelectedName = selectedName) }
+          runIdentityOperation(operation, autoSelectedName = selectedName)
+        }
       }
     }
   }
@@ -471,9 +535,14 @@ class AuthorDetailViewModel(
     retryableOperation = null
   }
 
+  fun dismissAutoIdentifyFeedback() {
+    identifyState.update { it.copy(autoSelectedName = null) }
+  }
+
   private fun runIdentityOperation(
     operation: IdentityOperation,
     reconcileFirst: Boolean = false,
+    autoSelectedName: String? = null,
   ) {
     val repository = identityRepository ?: return
     // The in-flight state flips synchronously, in the same call that
@@ -519,8 +588,14 @@ class AuthorDetailViewModel(
             operationErrorState.value = null
             identifyGeneration++
             identifyState.value =
-              AuthorIdentifyUiState(lastOutcome = result.outcome)
-            if (operation is IdentityOperation.ConfirmExternal) {
+              AuthorIdentifyUiState(
+                lastOutcome = result.outcome,
+                autoSelectedName = autoSelectedName,
+              )
+            if (
+              operation is IdentityOperation.ConfirmExternal ||
+                operation is IdentityOperation.Associate
+            ) {
               // Identity was just confirmed explicitly; enrich canonical.
               launchEnrichment(
                 forceRefresh = true,

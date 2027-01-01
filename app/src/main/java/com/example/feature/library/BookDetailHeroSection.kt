@@ -364,7 +364,9 @@ internal fun BookDetailHeroSection(
   // Marco 4B: non-null only for a single unambiguous primary contributor
   // whose name is exactly the displayed author; otherwise plain text.
   heroAuthorContributorId: Long? = null,
+  heroAuthorAutoIdentify: Boolean = false,
   onOpenAuthor: ((Long) -> Unit)? = null,
+  onIdentifyAuthor: ((Long) -> Unit)? = null,
   // Pending metadata suggestions: the top-bar update button only exists
   // while there is something to review, immediately left of favorite.
   pendingSuggestionsCount: Int = 0,
@@ -911,9 +913,16 @@ internal fun BookDetailHeroSection(
           modifier =
             Modifier.padding(horizontal = horizontalPadding)
               .then(
-                if (heroAuthorContributorId != null && onOpenAuthor != null) {
+                if (
+                  heroAuthorContributorId != null &&
+                    (onOpenAuthor != null || onIdentifyAuthor != null)
+                ) {
                   Modifier.clickable(role = Role.Button) {
-                      onOpenAuthor(heroAuthorContributorId)
+                      if (heroAuthorAutoIdentify) {
+                        (onIdentifyAuthor ?: onOpenAuthor)?.invoke(heroAuthorContributorId)
+                      } else {
+                        onOpenAuthor?.invoke(heroAuthorContributorId)
+                      }
                     }
                     .testTag("book_detail_hero_author_link")
                 } else {

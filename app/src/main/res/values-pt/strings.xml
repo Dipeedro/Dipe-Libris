@@ -529,6 +529,7 @@
     <string name="author_identify_cancel">Cancelar</string>
     <string name="author_identify_confirm">Confirmar</string>
     <string name="author_identify_conflict">Esta associação conflita com dados de identidade existentes. Nada foi alterado.</string>
+    <string name="author_auto_identify_done">Autor identificado automaticamente como %1$s.</string>
     <string name="author_identify_done">Identidade atualizada.</string>
     <string name="author_unassociate">Desfazer associação</string>
     <string name="author_operation_conflict">Esta alteração conflita com dados de identidade existentes. Nada foi alterado.</string>
@@ -538,7 +539,7 @@
     <string name="author_operation_invalid">Esta alteração já não é válida para o registo atual. Nada foi alterado.</string>
     <string name="author_operation_in_progress">A guardar…</string>
     <string name="author_also_as">Também como %1$s</string>
-    <string name="author_identify_note">Buscar pelo nome só encontra candidatos. Nada é associado sem a sua confirmação.</string>
+    <string name="author_identify_note">Buscar pelo nome só encontra candidatos. Uma correspondência clara e de alta confiança é confirmada automaticamente; candidatos ambíguos precisam da sua escolha.</string>
     <string name="detail_contributors_section">Colaboradores</string>
     <string name="detail_series_label">Coleção</string>
     <string name="suggestions_sheet_title">Sugestões de atualização</string>

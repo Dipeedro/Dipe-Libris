@@ -100,6 +100,9 @@ data class AuthorPresentation(
   val isConflict: Boolean
     get() = identityState == ContributorEntity.IDENTITY_CONFLICT
 
+  val isUnresolved: Boolean
+    get() = identityState == ContributorEntity.IDENTITY_UNRESOLVED
+
   /** Any real persisted biography releases the Book Detail author click. */
   val hasBiography: Boolean
     get() = !biography.isNullOrBlank()
@@ -350,18 +353,22 @@ fun bookContributorHierarchy(
 
 /**
  * The Hero author name may only become a link when exactly one primary
- * contributor exists, its name is exactly the displayed work author, and a
- * real biography was found for it. Anything else keeps the Hero as plain
- * text; the string is never split or matched by similarity.
+ * contributor exists and its name is exactly the displayed work author.
+ * A real biography opens the profile; an unresolved author opens automatic
+ * identification instead of being a dead click. Anything else keeps the
+ * Hero as plain text; the string is never split or matched by similarity.
  */
 fun unambiguousHeroAuthor(
   workAuthor: String,
   contributors: List<WorkContributor>,
+  allowUnresolved: Boolean = false,
 ): WorkContributor? {
   val primary = primaryAuthorContributors(contributors)
   val single = primary.singleOrNull() ?: return null
   return single.takeIf {
-    it.name.trim() == workAuthor.trim() && it.toAuthorPresentation().hasBiography
+    val presentation = it.toAuthorPresentation()
+    it.name.trim() == workAuthor.trim() &&
+      (presentation.hasBiography || (allowUnresolved && presentation.isUnresolved))
   }
 }
 

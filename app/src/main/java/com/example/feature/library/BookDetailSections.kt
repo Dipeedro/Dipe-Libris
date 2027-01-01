@@ -1026,14 +1026,15 @@ internal fun synopsisFadeStops(): Array<Pair<Float, Color>> {
  * matches their role in this work. Every other contributor is secondary:
  * a smaller name under a same-color role icon, with no photo, painting or
  * monogram. No card, section title, divider or photo credit (the full
- * credit lives on Author Detail). A contributor is only clickable once a
- * real biography was found; without one the block is plain editorial
- * text. People are never merged or duplicated.
+ * credit lives on Author Detail). A real biography opens the profile; an
+ * unresolved contributor opens automatic identification instead of being
+ * a dead click. People are never merged or duplicated by name alone.
  */
 @Composable
 internal fun BookDetailAuthorBlockSection(
   contributors: List<WorkContributor>,
   onOpenAuthor: (Long) -> Unit,
+  onIdentifyAuthor: (Long) -> Unit = onOpenAuthor,
   modifier: Modifier = Modifier,
 ) {
   val hierarchy = bookContributorHierarchy(contributors)
@@ -1048,10 +1049,10 @@ internal fun BookDetailAuthorBlockSection(
       CompactAuthorBlock(
         presentation = presentation,
         onClick =
-          if (presentation.hasBiography) {
-            { onOpenAuthor(author.contributorId) }
-          } else {
-            null
+          when {
+            presentation.hasBiography -> ({ onOpenAuthor(author.contributorId) })
+            presentation.isUnresolved -> ({ onIdentifyAuthor(author.contributorId) })
+            else -> null
           },
         centered = true,
         testTag = "book_detail_author_block_${author.contributorId}",
@@ -1068,10 +1069,11 @@ internal fun BookDetailAuthorBlockSection(
           SecondaryContributorBlock(
             presentation = presentation,
             onClick =
-              if (presentation.hasBiography) {
-                { onOpenAuthor(contributor.contributorId) }
-              } else {
-                null
+              when {
+                presentation.hasBiography -> ({ onOpenAuthor(contributor.contributorId) })
+                presentation.isUnresolved ->
+                  ({ onIdentifyAuthor(contributor.contributorId) })
+                else -> null
               },
             testTag = "book_detail_contributor_block_${contributor.contributorId}",
           )

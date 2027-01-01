@@ -749,9 +749,11 @@ class ContributorCanonicalMarco5ATest {
         identityResolutionState = row.identityResolutionState,
         isEditorialDataCustomized = row.isEditorialDataCustomized,
         occupations = ContributorProfileRepository.parseOccupations(row.occupationsJson),
+        biography = row.biography,
         photoReference = row.photoReference,
         photoSource = row.photoSource,
         photoLocalPath = row.photoLocalPath,
+        photoReferencesJson = row.photoReferencesJson,
       )
     })
     assertEquals(3L, hero?.contributorId)

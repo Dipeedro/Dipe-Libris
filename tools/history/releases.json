@@ -963,7 +963,41 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.9.0",
+      "titulo": "Autor desconhecido se identifica no toque",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.9.0 (versionCode de CI)"
+      ],
+      "resumo": "Tocar num autor ainda não resolvido na página do livro deixou de ser clique morto: o Libris busca candidatos na Open Library e no Wikidata, pontua nome, obra, profissão, datas e referência cruzada, e só confirma sozinho quando a correspondência é clara, de alta confiança e sem rival próximo. Se houver ambiguidade ou falha, a folha de candidatos abre para a sua escolha, sem fundir ninguém só pelo nome.",
+      "destaques": [
+        "Autor desconhecido clicável no herói e no bloco de contribuidores.",
+        "Busca automática com feedback de busca, erro e identificação.",
+        "Confirmação automática só com alta confiança e margem única.",
+        "Ambiguidade abre candidatos para escolha manual."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Clique no autor desconhecido dispara a identificação.",
+          "detalhe": "Antes, sem biografia persistida, o nome do autor no herói e o bloco de contribuidores eram texto morto, e um autor não resolvido nunca tinha biografia para liberar o clique. Agora o autor não resolvido é clicável nos dois lugares e abre o perfil já buscando candidatos na Open Library e no Wikidata, com a folha mostrando o estado de busca. Autor confirmado com biografia continua abrindo o perfil normalmente, e conflito de identidade não ganha atalho novo.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A melhor opção só é escolhida com confiança alta e margem.",
+          "detalhe": "O nome exato apenas localiza candidatos e nunca confirma sozinho. A pontuação exige nome exato ou nome alternativo exato, pelo menos duas corroborações independentes entre obra correspondente, profissão compatível com o papel no livro, datas compatíveis e referência cruzada declarada entre Open Library e Wikidata, pontuação mínima alta e distância clara para o segundo candidato. Datas conflitantes derrubam a pontuação, falha de qualquer fonte impede a decisão automática e homônimos empatados ficam para escolha manual na folha de candidatos.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Identidade confirmada por ID atualiza foto, biografia e profissão.",
+          "detalhe": "Quando a escolha automática passa no critério, a confirmação usa o mesmo caminho transacional da confirmação manual: o identificador OLID ou QID fica no registro canônico, aliases e vínculos são preservados, identificador de outro registro vira associação local reversível em vez de cópia, e o enriquecimento roda em seguida buscando foto, biografia, profissão, datas e gênero gramatical declarado. Uma linha discreta no perfil avisa quem foi identificado automaticamente; erro ou ambiguidade não alteram nada.",
+          "commits_origem": []
+        }
+      ]
     }
-
   ]
 }

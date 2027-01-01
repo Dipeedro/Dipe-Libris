@@ -57,6 +57,7 @@ import com.example.core.model.Work
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.feature.author.bookContributorHierarchy
+import com.example.feature.author.toAuthorPresentation
 import com.example.feature.author.unambiguousHeroAuthor
 
 /**
@@ -110,6 +111,7 @@ internal fun BookDetailScreen(
   onOpenDiary: () -> Unit,
   onConfirmDelete: ((Boolean) -> Unit) -> Unit,
   onOpenAuthor: (Long) -> Unit = {},
+  onIdentifyAuthor: (Long) -> Unit = onOpenAuthor,
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   onSelectEdition: (Long) -> Unit = {},
@@ -350,6 +352,12 @@ internal fun BookDetailScreen(
                   }
                 val heroPlaceable =
                   subcompose("hero") {
+                    val heroAuthor =
+                      unambiguousHeroAuthor(
+                        work.author,
+                        detail.contributors,
+                        allowUnresolved = true,
+                      )
                     BookDetailHeroSection(
                       work = work,
                       editions = editions,
@@ -372,10 +380,11 @@ internal fun BookDetailScreen(
                       onEditionPresented = { presentedHeroEditionKey = it },
                       retainedStageCamera = retainedStageCamera,
                       onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
-                      heroAuthorContributorId =
-                        unambiguousHeroAuthor(work.author, detail.contributors)
-                          ?.contributorId,
+                      heroAuthorContributorId = heroAuthor?.contributorId,
+                      heroAuthorAutoIdentify =
+                        heroAuthor?.toAuthorPresentation()?.isUnresolved == true,
                       onOpenAuthor = onOpenAuthor,
+                      onIdentifyAuthor = onIdentifyAuthor,
                       pendingSuggestionsCount = detail.pendingSuggestions.size,
                       onReviewSuggestions = { modalState.openSuggestions() },
                       targetHeight = heroTargetHeight,
@@ -441,6 +450,7 @@ internal fun BookDetailScreen(
                 BookDetailAuthorBlockSection(
                   contributors = detail.contributors,
                   onOpenAuthor = onOpenAuthor,
+                  onIdentifyAuthor = onIdentifyAuthor,
                   modifier = Modifier.padding(horizontal = horizontalPadding),
                 )
               }

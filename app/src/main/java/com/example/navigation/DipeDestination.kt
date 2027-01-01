@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class BookDiaryRoute(val workId: Long)
 
 /** Author Detail keyed exclusively by the stable local contributor id. */
-@Serializable data class AuthorDetailRoute(val contributorId: Long)
+@Serializable data class AuthorDetailRoute(val contributorId: Long, val autoIdentify: Boolean = false)
 
 @Serializable data class BookSearchRoute(val initialQuery: String? = null)
 

@@ -88,6 +88,7 @@ fun AuthorDetailScreen(
   onRetryOperation: () -> Unit = {},
   onDismissOperationError: () -> Unit = {},
   onDismissRefreshFeedback: () -> Unit = {},
+  onDismissAutoIdentifyFeedback: () -> Unit = {},
   topInsetPadding: Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
@@ -209,6 +210,35 @@ fun AuthorDetailScreen(
           }
         }
         HairlineDivider()
+      }
+      if (!uiState.identify.isOpen) {
+        uiState.identify.autoSelectedName?.let { selectedName ->
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(vertical = DipeSpacing.sm)
+                .testTag("author_auto_identify_feedback"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.author_auto_identify_done, selectedName),
+              style = DipeTheme.typography.uiBodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(
+              onClick = onDismissAutoIdentifyFeedback,
+              modifier = Modifier.testTag("author_auto_identify_feedback_dismiss"),
+            ) {
+              Text(
+                text = stringResource(R.string.author_operation_dismiss),
+                style = DipeTheme.typography.uiLabel,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          HairlineDivider()
+        }
       }
       uiState.refreshFeedback?.let { feedback ->
         // Marco 5B.2: manual-refresh outcome as one discreet editorial

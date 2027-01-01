@@ -65,7 +65,7 @@ class DevModeHistoryTest {
   fun localBuildIdentityIsHonestFallback() {
     val identity = BuildIdentity.fromBuildConfig()
     // Local/test builds have no CI injection: no invented provenance.
-    assertEquals("2.8.0", identity.publicVersion)
+    assertEquals("2.9.0", identity.publicVersion)
     if (identity.ciRunNumber.isBlank()) {
       assertTrue(identity.isLocal)
       assertTrue(identity.summary().contains("build local"))
@@ -78,19 +78,19 @@ class DevModeHistoryTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repository = HistoryRepository(context)
     val meta = repository.meta()
-    assertEquals(29, meta.totalPublicVersions)
-    assertEquals(181, meta.totalPublicItems)
-    assertEquals("2.8.0", meta.currentVersion)
+    assertEquals(30, meta.totalPublicVersions)
+    assertEquals(184, meta.totalPublicItems)
+    assertEquals("2.9.0", meta.currentVersion)
     assertEquals(145, meta.totalCuratedCommits)
     assertTrue(meta.totalCommits >= 145)
 
     val changelog = repository.changelog()
-    assertEquals(29, changelog.versions.size)
-    assertEquals(181, changelog.versions.sumOf { it.items.size })
-    assertEquals("2.8.0", changelog.currentVersion)
-    assertEquals("2.8.0", changelog.versions.last().number)
+    assertEquals(30, changelog.versions.size)
+    assertEquals(184, changelog.versions.sumOf { it.items.size })
+    assertEquals("2.9.0", changelog.currentVersion)
+    assertEquals("2.9.0", changelog.versions.last().number)
     assertEquals(
-      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.6.1", "2.6.2", "2.6.3", "2.6.4", "2.6.5", "2.7.0", "2.7.1", "2.7.2", "2.7.3", "2.7.4", "2.7.5", "2.8.0"),
+      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "2.6.1", "2.6.2", "2.6.3", "2.6.4", "2.6.5", "2.7.0", "2.7.1", "2.7.2", "2.7.3", "2.7.4", "2.7.5", "2.8.0", "2.9.0"),
       changelog.versions.map { it.number },
     )
 
@@ -198,7 +198,7 @@ class DevModeHistoryTest {
     composeTestRule.onNodeWithTag("version_info_current_version").assertIsDisplayed()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       try {
-        composeTestRule.onNodeWithTag("version_info_2.8.0").assertExists()
+        composeTestRule.onNodeWithTag("version_info_2.9.0").assertExists()
         composeTestRule.onNodeWithTag("version_info_current_badge").assertExists()
         true
       } catch (t: Throwable) {

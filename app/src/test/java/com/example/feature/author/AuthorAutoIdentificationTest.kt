@@ -1,0 +1,187 @@
+package com.example.feature.author
+
+import com.example.core.bibliographic.network.ExternalAuthorCandidate
+import com.example.core.data.local.db.ContributorEntity
+import com.example.core.data.repository.LocalAuthorCandidate
+import com.example.core.model.ContributorRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AuthorAutoIdentificationTest {
+  private val context =
+    AuthorAutoIdentificationContext(
+      name = "Machado de Assis",
+      workTitles = listOf("Dom Casmurro", "O Alienista"),
+      roles = setOf(ContributorRole.AUTHOR),
+      birthDateText = "1839-06-21",
+      deathDateText = "1908-09-29",
+    )
+
+  private fun candidate(
+    name: String = "Machado de Assis",
+    olid: String? = "OL123A",
+    qid: String? = "Q123",
+    evidence: String? = "Dom Casmurro",
+    occupations: List<String> = listOf("escritor"),
+    sources: Set<String> = setOf("openlibrary", "wikidata"),
+    birth: String? = "21 June 1839",
+    death: String? = "29 September 1908",
+    ownerId: Long? = null,
+    ownerConflict: Boolean = false,
+  ) =
+    ExternalAuthorCandidate(
+      name = name,
+      openLibraryOlid = olid,
+      wikidataQid = qid,
+      birthDateText = birth,
+      deathDateText = death,
+      evidence = evidence,
+      occupations = occupations,
+      sources = sources,
+      existingOwnerId = ownerId,
+      existingOwnerName = ownerId?.let { name },
+      existingOwnerConflict = ownerConflict,
+    )
+
+  @Test
+  fun exactNameWorkCrossReferenceOccupationAndDatesAutoSelect() {
+    val choice =
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates = listOf(candidate()),
+        searchFailed = false,
+      )
+    assertTrue(choice is AuthorAutoIdentificationChoice.External)
+    assertEquals(
+      "OL123A",
+      (choice as AuthorAutoIdentificationChoice.External).candidate.openLibraryOlid,
+    )
+  }
+
+  @Test
+  fun exactNameAloneNeverAutoSelects() {
+    val choice =
+      AuthorAutoIdentification.choose(
+        context.copy(workTitles = emptyList(), birthDateText = null, deathDateText = null),
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(
+            candidate(
+              qid = null,
+              evidence = null,
+              occupations = emptyList(),
+              sources = setOf("openlibrary"),
+              birth = null,
+              death = null,
+            )
+          ),
+        searchFailed = false,
+      )
+    assertNull(choice)
+  }
+
+  @Test
+  fun ambiguousHomonymsStayForManualChoice() {
+    val first = candidate(olid = "OL123A", qid = "Q123")
+    val second = candidate(olid = "OL456A", qid = "Q456")
+    assertNull(
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates = listOf(first, second),
+        searchFailed = false,
+      )
+    )
+  }
+
+  @Test
+  fun failedSourceNeverAutoSelects() {
+    assertNull(
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates = listOf(candidate()),
+        searchFailed = true,
+      )
+    )
+  }
+
+  @Test
+  fun conflictingDatesBlockAutoSelect() {
+    assertNull(
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(candidate(birth = "1 January 1950", death = null, evidence = null)),
+        searchFailed = false,
+      )
+    )
+  }
+
+  @Test
+  fun existingOwnerIsAssociationChoiceNotCopiedIdentifier() {
+    val choice =
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates = listOf(candidate(ownerId = 99L)),
+        searchFailed = false,
+      )
+    assertTrue(choice is AuthorAutoIdentificationChoice.ExistingOwner)
+  }
+
+  @Test
+  fun unresolvedLocalDuplicateByNameAloneNeverAutoMerges() {
+    val local =
+      LocalAuthorCandidate(
+        canonical =
+          ContributorEntity(
+            id = 12L,
+            name = "Machado de Assis",
+            normalizedName = "machado de assis",
+            identityResolutionState = ContributorEntity.IDENTITY_UNRESOLVED,
+          ),
+        memberIds = listOf(12L),
+        workTitles = listOf("Memórias Póstumas de Brás Cubas"),
+      )
+    assertNull(
+      AuthorAutoIdentification.choose(
+        context.copy(birthDateText = null, deathDateText = null),
+        localCandidates = listOf(local),
+        externalCandidates = emptyList(),
+        searchFailed = false,
+      )
+    )
+  }
+
+  @Test
+  fun confirmedLocalWithSameWorkCanAutoAssociate() {
+    val local =
+      LocalAuthorCandidate(
+        canonical =
+          ContributorEntity(
+            id = 12L,
+            name = "Machado de Assis",
+            normalizedName = "machado de assis",
+            externalIdsJson = """{"openlibrary_author":"OL123A"}""",
+            occupationsJson = """["escritor"]""",
+            birthDateText = "1839-06-21",
+            identityResolutionState = ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
+          ),
+        memberIds = listOf(12L),
+        workTitles = listOf("Dom Casmurro"),
+      )
+    val choice =
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = listOf(local),
+        externalCandidates = emptyList(),
+        searchFailed = false,
+      )
+    assertTrue(choice is AuthorAutoIdentificationChoice.Local)
+  }
+}

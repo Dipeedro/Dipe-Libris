@@ -551,6 +551,7 @@
     <string name="author_identify_cancel">Cancel</string>
     <string name="author_identify_confirm">Confirm</string>
     <string name="author_identify_conflict">This association conflicts with existing identity data. Nothing was changed.</string>
+    <string name="author_auto_identify_done">Author identified automatically as %1$s.</string>
     <string name="author_identify_done">Identity updated.</string>
     <string name="author_unassociate">Undo association</string>
     <string name="author_operation_conflict">This change conflicts with existing identity data. Nothing was changed.</string>
@@ -560,7 +561,7 @@
     <string name="author_operation_invalid">This change is no longer valid for the current record. Nothing was changed.</string>
     <string name="author_operation_in_progress">Saving…</string>
     <string name="author_also_as">Also as %1$s</string>
-    <string name="author_identify_note">Searching by name only finds candidates. Nothing is associated without your confirmation.</string>
+    <string name="author_identify_note">Searching by name only finds candidates. A clear high-confidence match is confirmed automatically; ambiguous candidates need your choice.</string>
     <string name="detail_contributors_section">Contributors</string>
     <string name="detail_series_label">Series</string>
     <string name="suggestions_sheet_title">Metadata suggestions</string>
