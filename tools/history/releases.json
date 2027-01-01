@@ -675,6 +675,34 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.6.4",
+      "titulo": "Botões de progresso sem contorno",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.6.4 (versionCode de CI)"
+      ],
+      "resumo": "Os botões redondos de pausar e concluir, ao lado de “Atualizar progresso”, perderam o contorno fino. Ficou só o círculo suave do tema com o ícone no centro, mais limpo ao lado do botão principal colorido.",
+      "destaques": [
+        "Pausar e concluir sem outline, só o círculo suave.",
+        "Mesmo tamanho, mesmo fundo, mesmo ícone e mesmo toque.",
+        "Cartão de progresso mais limpo, sem linha competindo com o botão principal."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Os botões de pausar e concluir perderam o contorno fino.",
+          "detalhe": "Os dois círculos ao lado de “Atualizar progresso” tinham uma borda de 1 dp em cor de contorno do tema, que desenhava um anel discreto em volta de cada um. A borda saiu: continua o mesmo fundo suave, o mesmo ícone e o mesmo tamanho de toque, só sem a linha. Vale nos três temas, Paper, Sépia e Tinta, e nada muda no comportamento de pausar ou concluir a leitura.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "O cartão de progresso ficou visualmente mais leve.",
+          "detalhe": "Sem o anel nos botões secundários, o olho vai direto para o botão principal colorido e para a barra de progresso, que são a informação da área. Os botões de pausar e concluir continuam legíveis pelo contraste do círculo com o cartão, sem precisar de contorno para se separar do fundo.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
