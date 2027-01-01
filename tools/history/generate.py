@@ -5,17 +5,22 @@ Fonte de verdade dupla, sem invenção:
 - o git local (commits alcançáveis de --ref, arquivos, diffs textuais);
 - tools/history/curated.json (changelog público aprovado de 11 versões /
   113 itens, análise e papel dos 145 commits originais, prestação de
-  contas dos pushes e registros de builds conhecidos).
+  contas dos pushes e registros de builds conhecidos);
+- tools/history/releases.json (versões públicas posteriores à curadoria);
+- version.properties (fonte única da versão pública atual).
 
-Commits posteriores à curadoria entram no histórico técnico com papel
-"não catalogado", sem versão pública associada e sem análise — nunca com
-texto inventado. Builds oficiais rodam este script no CI antes de
+Commits posteriores citados por uma versão em releases.json recebem essa
+versão pública; os demais entram como "não catalogado", sem análise
+inventada. A última versão de releases.json deve coincidir exatamente
+com version.properties. Builds oficiais rodam este script no CI antes de
 compilar, então o pacote acompanha o commit do build; os assets
 versionados no repo são a linha de base dos 145 commits.
 
-Falha (exit != 0) se: contagens do changelog divergirem de 11/113, algum
-commit curado não estiver alcançável, a ordem dos 145 originais mudar,
-ou a varredura de segredos encontrar padrão proibido.
+Falha (exit != 0) se: a curadoria divergir de 11/113, releases.json não
+estiver em ordem semântica crescente, a versão atual divergir de
+version.properties, algum commit citado não estiver alcançável, a ordem
+dos 145 originais mudar, ou a varredura de segredos encontrar padrão
+proibido.
 """
 import argparse
 import gzip
@@ -166,6 +171,8 @@ def main() -> int:
     parser.add_argument("--repo", default=".")
     parser.add_argument("--ref", default="HEAD")
     parser.add_argument("--curated", default="tools/history/curated.json")
+    parser.add_argument("--releases", default="tools/history/releases.json")
+    parser.add_argument("--version-properties", default="version.properties")
     parser.add_argument("--out", default="app/src/main/assets/history")
     parser.add_argument(
         "--generated-at",
@@ -176,6 +183,16 @@ def main() -> int:
 
     repo = Path(args.repo).resolve()
     curated = json.loads(Path(args.curated).read_text(encoding="utf-8"))
+    releases = json.loads(Path(args.releases).read_text(encoding="utf-8"))
+    version_properties = {}
+    for line in Path(args.version_properties).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            version_properties[key.strip()] = value.strip()
+    current_version = version_properties.get("versionName", "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", current_version):
+        raise SystemExit(f"versionName inválida em version.properties: {current_version!r}")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -184,13 +201,38 @@ def main() -> int:
     if not hashes:
         raise SystemExit("nenhum commit alcançável a partir de --ref (clone raso?)")
 
-    changelog = curated["changelog"]
-    total_items = sum(len(v["itens"]) for v in changelog["versoes"])
-    if len(changelog["versoes"]) != 11 or total_items != 113:
+    curated_changelog = curated["changelog"]
+    curated_items = sum(len(v["itens"]) for v in curated_changelog["versoes"])
+    if len(curated_changelog["versoes"]) != 11 or curated_items != 113:
         raise SystemExit(
-            f"changelog curado divergiu: {len(changelog['versoes'])} versões, "
-            f"{total_items} itens (esperado 11/113)"
+            f"changelog curado divergiu: {len(curated_changelog['versoes'])} versões, "
+            f"{curated_items} itens (esperado 11/113)"
         )
+    release_versions = releases.get("versoes", [])
+    if not release_versions:
+        raise SystemExit("releases.json sem versões posteriores à curadoria")
+    def semver(version: str) -> tuple[int, int, int]:
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise SystemExit(f"versão pública inválida: {version!r} (esperado X.Y.Z)")
+        return tuple(int(part) for part in version.split("."))  # type: ignore[return-value]
+    all_versions = curated_changelog["versoes"] + release_versions
+    numbers = [v["numero"] for v in all_versions]
+    if len(numbers) != len(set(numbers)) or numbers != sorted(numbers, key=semver):
+        raise SystemExit(f"versões públicas duplicadas ou fora de ordem: {numbers}")
+    if numbers[-1] != current_version:
+        raise SystemExit(
+            f"versão atual divergiu: version.properties={current_version}, "
+            f"última de releases.json={numbers[-1]}"
+        )
+    changelog = dict(curated_changelog)
+    changelog["versoes"] = all_versions
+    changelog["versao_atual"] = current_version
+    total_items = sum(len(v["itens"]) for v in all_versions)
+    release_commit_version = {}
+    for version in release_versions:
+        for item in version["itens"]:
+            for origin in item.get("commits_origem", []):
+                release_commit_version[origin["hash"]] = version["numero"]
     curated_commits: dict = curated["commits_curados"]
     missing = [h for h in curated_commits if h not in hashes]
     if missing:
@@ -237,6 +279,12 @@ def main() -> int:
             confianca = (
                 "alta" if push["certeza"].endswith("alta_confianca") else "media"
             )
+        elif commit in release_commit_version:
+            papel = "contribui para a versão"
+            versao = release_commit_version[commit]
+            analise = None
+            push = None
+            confianca = "desconhecida"
         else:
             papel = "não catalogado"
             versao = None
@@ -303,6 +351,7 @@ def main() -> int:
         "total_commits_curados": len(curated_commits),
         "total_versoes_publicas": len(changelog["versoes"]),
         "total_itens_publicos": total_items,
+        "versao_atual": current_version,
         "pushes": {
             "reconstruidos_alta": push_counts["alta"],
             "reconstruidos_media": push_counts["media"],
@@ -333,7 +382,8 @@ def main() -> int:
 
     print(
         f"pacote histórico: {len(hashes)} commits ({len(curated_commits)} curados), "
-        f"11 versões, 113 itens, fonte {source[:12]} -> {out}"
+        f"{len(changelog['versoes'])} versões, {total_items} itens, "
+        f"atual {current_version}, fonte {source[:12]} -> {out}"
     )
     return 0
 

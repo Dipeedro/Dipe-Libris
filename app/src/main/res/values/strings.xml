@@ -629,6 +629,7 @@
     <!-- Version history (public) -->
     <string name="version_history_title">Version history</string>
     <string name="version_history_current">Version %1$s</string>
+    <string name="version_history_current_badge">Current version</string>
     <string name="version_history_intro">How Libris grew, version by version.</string>
     <string name="version_history_loading">Loading history…</string>
     <string name="version_history_error">History could not be loaded.</string>

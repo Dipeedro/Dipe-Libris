@@ -1,0 +1,477 @@
+{
+  "schema": 1,
+  "nota": "Versões públicas posteriores à curadoria aprovada de 28/12/2026. A última versão deve coincidir com version.properties.",
+  "versoes": [
+    {
+      "numero": "2.1.0",
+      "titulo": "O livro se forma na sua mão",
+      "periodo": "2026-12-26 a 2026-12-28",
+      "versao_tecnica_original": [
+        "1.2 (versionCode de CI)"
+      ],
+      "itens": [
+        {
+          "tipo": "novidade",
+          "texto": "Abrir um livro pela grade, pela galeria ou pelo destaque da Home faz a capa se formar no livro físico da página, e voltar desfaz o caminho até o lugar de origem.",
+          "commits_origem": [
+            {
+              "seq": 147,
+              "hash": "360f17ac09c9c0bc8b44146d5852146948a38f12"
+            },
+            {
+              "seq": 148,
+              "hash": "4e24737509098b5dd41b0f588088db78e2cf6e9e"
+            },
+            {
+              "seq": 151,
+              "hash": "6f1ab73e009d71e8b86730a99f343065371b92f6"
+            },
+            {
+              "seq": 152,
+              "hash": "b3832619cd5b6ece1dff96c5cb5d08637c6ee007"
+            },
+            {
+              "seq": 155,
+              "hash": "eddd46bc841d553a76ba8a55a2afb54366ef9b07"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Capas tipográficas mantêm a mesma identidade e o mesmo material durante a formação, sem trocar de desenho no meio do caminho.",
+          "commits_origem": [
+            {
+              "seq": 149,
+              "hash": "27bd0cfab8664879f4f39f04c2a76485ef7e8bab"
+            },
+            {
+              "seq": 150,
+              "hash": "a3e36a6d5905747b9a363b177c4ca6275a1fca18"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A formação leva 2,5 segundos e o retorno, 1 segundo; voltar no meio cancela na proporção do que já aconteceu.",
+          "commits_origem": [
+            {
+              "seq": 153,
+              "hash": "a51db6c58c1f9ab1a183be074e5a7b9a837e0357"
+            },
+            {
+              "seq": 154,
+              "hash": "f411150873a401340f6aabac4dff31e4f451fe00"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Girar o livro ganhou inércia: ele continua com o impulso do dedo, desacelera naturalmente e depois volta sozinho à pose principal.",
+          "commits_origem": [
+            {
+              "seq": 157,
+              "hash": "e48020f3152d720ced26b807e513d7d66d9aca54"
+            },
+            {
+              "seq": 158,
+              "hash": "ca99e80d494e9721d3d3fc3721f2ccab5dc99faa"
+            },
+            {
+              "seq": 159,
+              "hash": "5065508385fcf080aaa5ad86c5ea8ffcaef7d417"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "O histórico de versões e o modo de desenvolvedor escondido passaram a acompanhar o aplicativo, com a identidade exata de cada compilação.",
+          "commits_origem": [
+            {
+              "seq": 156,
+              "hash": "28bd8fb27f723844664951b302d286520577dea2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "2.2.0",
+      "titulo": "Página do livro editorial",
+      "periodo": "2026-12-28 a 2026-12-30",
+      "versao_tecnica_original": [
+        "1.2 (versionCode de CI)"
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "A página do livro ganhou um topo editorial com degradê tirado das cores da capa, favorito e ações de edição mais claros.",
+          "commits_origem": [
+            {
+              "seq": 160,
+              "hash": "1eaa12e44f2512369a6bc9a0f5637e437401222f"
+            },
+            {
+              "seq": 161,
+              "hash": "f8e0868d33bf98aadb6e7c25ca04bd03e078798d"
+            },
+            {
+              "seq": 162,
+              "hash": "3e6b8d115356ad20b4393fb5180675f2ec444424"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A primeira dobra ficou estável: título, metadados, botão de leitura e status ocupam lugares previsíveis mesmo com títulos longos.",
+          "commits_origem": [
+            {
+              "seq": 163,
+              "hash": "ac19f3746998ad8b9ba30e0d09f14a5563df5e48"
+            },
+            {
+              "seq": 164,
+              "hash": "c89c41bd96f1e5bd474b89ba9a2c1ab06e52ec2a"
+            },
+            {
+              "seq": 165,
+              "hash": "0dcd1f8058895ff1dc2c04e5de8a0abe24e57e59"
+            },
+            {
+              "seq": 169,
+              "hash": "426e2a529ac1419b7cea0128f8733cd414cd48a5"
+            },
+            {
+              "seq": 170,
+              "hash": "3c69baa5b70cf4e3c6aad1335cefd2378cf0ec0b"
+            },
+            {
+              "seq": 176,
+              "hash": "2733b7c646c6e3eb71dcf98166d5655f4fbf08da"
+            },
+            {
+              "seq": 177,
+              "hash": "cd3cbf0b17629224a62fa492cf64425e515feef3"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Começar uma leitura e trocar de edição ficou mais direto, com exemplares e administração recolhidos na folha de edição.",
+          "commits_origem": [
+            {
+              "seq": 171,
+              "hash": "193075c4f899603d80e54276c10e3f4edb4f8099"
+            },
+            {
+              "seq": 172,
+              "hash": "704d636151f81e7ff46d6e5194ec5241635ee7f4"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "O seletor de status perdeu o ripple e as bordas cinzentas e passou a usar as mesmas cores dos filtros da biblioteca.",
+          "commits_origem": [
+            {
+              "seq": 173,
+              "hash": "232e6eedfaaab6ed1d4bc398390093f7790258f9"
+            },
+            {
+              "seq": 174,
+              "hash": "0eb4a60c9eda02ef7067f60723dd37a9f76656bb"
+            },
+            {
+              "seq": 175,
+              "hash": "3c91785678a4f25f11df7d9181b63743bc08c994"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Livros sem sinopse podem receber uma sugestão complementar, sem sobrescrever texto já existente.",
+          "commits_origem": [
+            {
+              "seq": 178,
+              "hash": "02939d26bc3685537f4530933b7d122afb2dfd99"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A sinopse virou “Sobre a obra”: texto direto na página, justificado, com recuo, fade e “Leia mais”.",
+          "commits_origem": [
+            {
+              "seq": 179,
+              "hash": "dd80c84ea4b95b89dbbbf8474f9aa17d85745237"
+            },
+            {
+              "seq": 180,
+              "hash": "35d714609424ad4b6d7f4d29371432af0c292d29"
+            },
+            {
+              "seq": 181,
+              "hash": "73a5ba9e7c6badd147c7f5d91ac8e69ccc0a40ab"
+            },
+            {
+              "seq": 182,
+              "hash": "7be592d34f143bd4cce4a7be7657d383c1ac77c6"
+            }
+          ]
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Barras do sistema e contraste de ponta a ponta foram ajustados para a página respirar sem cortes.",
+          "commits_origem": [
+            {
+              "seq": 166,
+              "hash": "e5ccfc5a7a48998fe2338d914fb7020738e5083c"
+            },
+            {
+              "seq": 167,
+              "hash": "62a39c41527c6c68d05bb438bdcbb6a61d248a37"
+            },
+            {
+              "seq": 168,
+              "hash": "46aab83282af862399c6ebd2e29e2c2c5d367096"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "2.3.0",
+      "titulo": "Autores com identidade e perfil",
+      "periodo": "2026-12-30 a 2026-12-31",
+      "versao_tecnica_original": [
+        "1.2 (versionCode de CI)"
+      ],
+      "itens": [
+        {
+          "tipo": "novidade",
+          "texto": "Autores e outros contribuidores ganharam identidade própria: homônimos coexistem e nenhum nome é fundido só por ser igual.",
+          "commits_origem": [
+            {
+              "seq": 183,
+              "hash": "c533f858ee5efb07ef17ebb89bf3dd59a6fce1b6"
+            },
+            {
+              "seq": 184,
+              "hash": "4edf7373980f66ab1e2e8fc3200dbb59918c751c"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Quando a fonte do livro traz a identidade confirmada, o Libris busca biografia, datas, nacionalidade, profissões e foto, guardando tudo para uso offline.",
+          "commits_origem": [
+            {
+              "seq": 185,
+              "hash": "7d534254a29a00eee16c00717fdc953759a26cb5"
+            },
+            {
+              "seq": 186,
+              "hash": "2dfe79c9bae76c0111f7a45254d1157ca7e8c3bf"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Cada autor confirmado ganhou página própria, com retrato, biografia, crédito da foto e os livros dele na sua biblioteca.",
+          "commits_origem": [
+            {
+              "seq": 186,
+              "hash": "2dfe79c9bae76c0111f7a45254d1157ca7e8c3bf"
+            },
+            {
+              "seq": 187,
+              "hash": "ed816daded70c053297604492ef31be43f89e7d3"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Registros duplicados da mesma pessoa podem ser associados manualmente a um perfil principal, de forma reversível e sem apagar vínculos.",
+          "commits_origem": [
+            {
+              "seq": 189,
+              "hash": "76252b96d451ea162377764b41cd7b4be07b0eb5"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Open Library e Wikidata completam um ao outro pelas referências declaradas, com várias fotos possíveis e fallback quando uma falha.",
+          "commits_origem": [
+            {
+              "seq": 190,
+              "hash": "0f0522357219057271a6e2bcd9f8d55f386c7a0c"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Biografia e atualização ficaram mais cuidadosas: texto substancial não é rebaixado por descrição curta e cada resultado tem seu prazo de renovação.",
+          "commits_origem": [
+            {
+              "seq": 191,
+              "hash": "afeb104cdba96a00b3af9b7eb9cbaaa185090193"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A foto do autor entra com fade curto, sem pulo de layout, e falhas de download não se repetem sem parar.",
+          "commits_origem": [
+            {
+              "seq": 192,
+              "hash": "52654ecdcafa9bb6d8115d2af9c0ab11c5754d72"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "2.4.0",
+      "titulo": "Autores vivos na página",
+      "periodo": "2026-12-31 a 2026-12-31",
+      "versao_tecnica_original": [
+        "1.2 (versionCode de CI)"
+      ],
+      "itens": [
+        {
+          "tipo": "novidade",
+          "texto": "Salvar um livro enriquece os contribuidores em segundo plano, só pela identidade que veio da fonte, sem travar o cadastro.",
+          "commits_origem": [
+            {
+              "seq": 193,
+              "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Na página do livro, o autor mostra só foto, nome e profissão; o crédito completo da foto fica no perfil.",
+          "commits_origem": [
+            {
+              "seq": 193,
+              "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Autor só é clicável quando existe biografia real guardada; sem biografia, nenhum toque fantasma.",
+          "commits_origem": [
+            {
+              "seq": 193,
+              "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
+            }
+          ]
+        },
+        {
+          "tipo": "novidade",
+          "texto": "Autor sem foto ganha uma pintura impressionista de paisagem, sempre a mesma para aquela pessoa e disponível offline.",
+          "commits_origem": [
+            {
+              "seq": 194,
+              "hash": "a391219192495cb22f00a4d5e941e6661209dadc"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Profissões respeitam o gênero declarado na fonte: escritora, tradutora e produtora quando é o caso, sem chute pelo nome.",
+          "commits_origem": [
+            {
+              "seq": 195,
+              "hash": "5b914c01c113d0be1b9fcc8f817964056483a823"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A profissão do papel no livro vem primeiro, e só autores e coautores têm peso completo; os demais aparecem menores, com ícone da profissão e sem fundo.",
+          "commits_origem": [
+            {
+              "seq": 196,
+              "hash": "471d4a4cc2649def6860b67f7dab7153832c9d3b"
+            },
+            {
+              "seq": 197,
+              "hash": "88a05aa44b4a3f6a160fa58e1f3bb091006def8b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "2.5.0",
+      "titulo": "Biblioteca mais limpa e versão certa",
+      "periodo": "2026-12-31 a 2026-12-31",
+      "versao_tecnica_original": [
+        "2.5.0 (versionCode de CI)"
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Sugestões de atualização saíram do corpo da página e viraram um ícone no topo, ao lado do favoritar, que só aparece quando há algo para revisar.",
+          "commits_origem": [
+            {
+              "seq": 198,
+              "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "A lista da biblioteca mostra só o autor, sem coautores e colaboradores adicionais.",
+          "commits_origem": [
+            {
+              "seq": 198,
+              "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "O menu “Mudar status” virou um pop compacto bege, com ícones e fechar no topo, sem botão Cancelar ocupando espaço.",
+          "commits_origem": [
+            {
+              "seq": 198,
+              "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
+            }
+          ]
+        },
+        {
+          "tipo": "remocao",
+          "texto": "Galeria e lista perderam a tag de idioma; a galeria também perdeu a contagem de edições.",
+          "commits_origem": [
+            {
+              "seq": 198,
+              "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
+            },
+            {
+              "seq": 199,
+              "hash": "3a6a9395c1442c388b566fa93dcc6c23b1abc4a3"
+            }
+          ]
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Nomes de editora são limpos em dezenas de idiomas: “Editora Caju” aparece só como “Caju”, sem apagar o dado real guardado.",
+          "commits_origem": [
+            {
+              "seq": 200,
+              "hash": "1bc246c623ee6dda336aaa2b84c97d293c39748d"
+            }
+          ]
+        },
+        {
+          "tipo": "correcao",
+          "texto": "A versão do aplicativo, o histórico de versões e o nome do APK gerado passaram a vir da mesma fonte, encerrando o 1.2 congelado.",
+          "commits_origem": []
+        }
+      ]
+    }
+  ]
+}

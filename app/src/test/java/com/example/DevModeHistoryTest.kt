@@ -44,7 +44,7 @@ class DevModeHistoryTest {
   fun buildIdentityDistinguishesCiRerunsOfSameCommit() {
     val first =
       BuildIdentity(
-        publicVersion = "1.2",
+        publicVersion = "2.5.0",
         versionCode = 1146,
         ciRunNumber = "146",
         ciRunAttempt = "1",
@@ -65,7 +65,7 @@ class DevModeHistoryTest {
   fun localBuildIdentityIsHonestFallback() {
     val identity = BuildIdentity.fromBuildConfig()
     // Local/test builds have no CI injection: no invented provenance.
-    assertEquals("1.2", identity.publicVersion)
+    assertEquals("2.5.0", identity.publicVersion)
     if (identity.ciRunNumber.isBlank()) {
       assertTrue(identity.isLocal)
       assertTrue(identity.summary().contains("build local"))
@@ -74,20 +74,23 @@ class DevModeHistoryTest {
 
   // Etapa 1 — pacote de dados embutido
   @Test
-  fun embeddedPackagePreserves145Commits11Versions113Items() = runBlocking {
+  fun embeddedPackagePreserves145CuratedCommitsAndCurrentChangelog() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repository = HistoryRepository(context)
     val meta = repository.meta()
-    assertEquals(11, meta.totalPublicVersions)
-    assertEquals(113, meta.totalPublicItems)
+    assertEquals(16, meta.totalPublicVersions)
+    assertEquals(144, meta.totalPublicItems)
+    assertEquals("2.5.0", meta.currentVersion)
     assertEquals(145, meta.totalCuratedCommits)
     assertTrue(meta.totalCommits >= 145)
 
     val changelog = repository.changelog()
-    assertEquals(11, changelog.versions.size)
-    assertEquals(113, changelog.versions.sumOf { it.items.size })
+    assertEquals(16, changelog.versions.size)
+    assertEquals(144, changelog.versions.sumOf { it.items.size })
+    assertEquals("2.5.0", changelog.currentVersion)
+    assertEquals("2.5.0", changelog.versions.last().number)
     assertEquals(
-      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0"),
+      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0"),
       changelog.versions.map { it.number },
     )
 
@@ -189,7 +192,8 @@ class DevModeHistoryTest {
     composeTestRule.onNodeWithTag("version_info_current_version").assertIsDisplayed()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       try {
-        composeTestRule.onNodeWithTag("version_info_2.0.0").assertExists()
+        composeTestRule.onNodeWithTag("version_info_2.5.0").assertExists()
+        composeTestRule.onNodeWithTag("version_info_current_badge").assertExists()
         true
       } catch (t: Throwable) {
         false
@@ -245,7 +249,7 @@ class DevModeHistoryTest {
       .performScrollToNode(hasTestTag("dev_mode_open_commits"))
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       try {
-        composeTestRule.onNodeWithText("98 contribuintes", substring = true).assertExists()
+        composeTestRule.onNodeWithText("contribuintes ao", substring = true).assertExists()
         true
       } catch (t: Throwable) {
         false

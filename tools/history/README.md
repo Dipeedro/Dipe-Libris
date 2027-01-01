@@ -23,16 +23,20 @@ Decisões aprovadas pelo Pedro em 28/12/2026:
   aprovado (11 versões, 113 itens, numeração histórica intacta), análise
   e papel dos 145 commits, prestação de contas dos pushes e registros de
   builds conhecidos.
+- `releases.json` — versões públicas posteriores à curadoria. A última
+  entrada deve coincidir com `versionName` em `/version.properties`, a
+  fonte única da versão atual (ver `/VERSIONING.md`).
 - `generate.py` — gerador (somente biblioteca padrão do Python). Lê o
   git alcançável de `--ref`, mescla a curadoria por hash e escreve
   `app/src/main/assets/history/` (meta, changelog, índice, detalhe,
   diffs em um único `diffs.patch.dat` com índice de offsets e builds
-  conhecidos). Commits posteriores à curadoria entram como
-  "não catalogado", sem versão associada e sem análise inventada.
-- Os assets versionados no repo são a linha de base dos 145 commits
-  (`origin/main` em `899099b`). No CI, o workflow regenera o pacote do
-  commit exato do build antes de compilar e verifica que
-  `meta.commit_fonte == github.sha`.
+  conhecidos). Commits citados em `releases.json` recebem a versão
+  pública correspondente; os demais entram como "não catalogado", sem
+  análise inventada.
+- Os assets versionados no repo são regenerados antes de cada commit de
+  versão, para incluírem todos os commits citados no changelog. No CI, o
+  workflow regenera o pacote do commit exato do build antes de compilar e
+  verifica que `meta.commit_fonte == github.sha`.
 
 ## Regenerar localmente
 
@@ -40,10 +44,11 @@ Decisões aprovadas pelo Pedro em 28/12/2026:
 python3 tools/history/generate.py --ref origin/main
 ```
 
-O gerador falha se o changelog divergir de 11/113, se algum commit
-curado não estiver alcançável, se a ordem dos 145 originais mudar, ou se
-a varredura de segredos encontrar padrão proibido (chaves, tokens,
-chave privada, `.env` real, atribuições literais sensíveis).
+O gerador falha se a curadoria divergir de 11/113, se as versões de
+`releases.json` estiverem duplicadas/fora de ordem, se a última divergir
+de `version.properties`, se algum commit citado não estiver alcançável,
+se a ordem dos 145 originais mudar, ou se a varredura de segredos
+encontrar padrão proibido.
 
 ## Identidade de build
 

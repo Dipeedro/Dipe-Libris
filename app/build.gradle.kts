@@ -29,7 +29,18 @@ android {
           ?: error("Invalid versionCode override: '$rawVersionCode'. Expected a positive integer.")
       }
     versionCode = resolvedVersionCode
-    versionName = "1.2"
+    // Single source of truth for the public version: /version.properties.
+    // The same value must be the newest entry in tools/history/releases.json;
+    // tools/history/generate.py and CI fail when they diverge. The APK file
+    // name is derived from this versionName by the workflow.
+    val resolvedVersionName =
+      rootProject.file("version.properties").readLines()
+        .firstOrNull { it.trimStart().startsWith("versionName=") }
+        ?.substringAfter('=')?.trim().orEmpty()
+    require(Regex("""^\d+\.\d+\.\d+$""").matches(resolvedVersionName)) {
+      "Invalid versionName in version.properties: '$resolvedVersionName'. Expected X.Y.Z."
+    }
+    versionName = resolvedVersionName
 
     // Build identity (Dev Mode): injected by CI so every compilation is
     // uniquely identifiable, including re-runs of the same commit

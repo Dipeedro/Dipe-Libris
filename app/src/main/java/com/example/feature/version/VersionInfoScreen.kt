@@ -75,7 +75,7 @@ fun VersionInfoScreen(
     }
   val tapCounter = remember { TapCounter(clock = { System.currentTimeMillis() }) }
   DisposableEffect(tapCounter) { onDispose { tapCounter.reset() } }
-  var expandedVersion by remember { mutableStateOf<String?>(null) }
+  var expandedVersion by remember { mutableStateOf<String?>(BuildConfig.VERSION_NAME) }
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -141,8 +141,11 @@ fun VersionInfoScreen(
         is VersionInfoState.Loaded ->
           items(current.changelog.versions.asReversed(), key = { it.number }) { version ->
             val expanded = expandedVersion == version.number
+            val isCurrent = version.number == BuildConfig.VERSION_NAME
             EditorialSurfaceCard(
-              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+              containerColor =
+                if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerLow,
               contentPadding = PaddingValues(DipeSpacing.md),
               modifier = Modifier.testTag("version_info_${version.number}"),
             ) {
@@ -157,6 +160,14 @@ fun VersionInfoScreen(
                     style = DipeTheme.typography.uiTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                   )
+                  if (isCurrent) {
+                    Text(
+                      text = stringResource(R.string.version_history_current_badge),
+                      style = DipeTheme.typography.uiLabel,
+                      color = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.testTag("version_info_current_badge"),
+                    )
+                  }
                   if (version.period.isNotBlank()) {
                     Text(
                       text = version.period,
