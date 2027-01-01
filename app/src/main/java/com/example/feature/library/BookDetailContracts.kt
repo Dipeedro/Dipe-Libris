@@ -49,6 +49,20 @@ internal data class BookDetailActions(
   val onToggleFeaturedOnHome: (Boolean) -> Unit = {},
 )
 
+/**
+ * How the primary reading button frames starting a journey, by book state:
+ * first read, continuing/resuming, a reread after finishing, or coming back
+ * to an abandoned book. Only [REREAD] uses the reread action; the others
+ * start (or resume) a journey through the regular start action.
+ */
+internal enum class StartJourneyMode {
+  START,
+  CONTINUE,
+  RESUME,
+  REREAD,
+  RETURN,
+}
+
 @Stable
 internal class BookDetailModalState {
   var showDeleteConfirmation by mutableStateOf(false)
@@ -59,7 +73,7 @@ internal class BookDetailModalState {
   var addingCopyForEditionId by mutableStateOf<Long?>(null)
   var editingCopy by mutableStateOf<BookCopy?>(null)
   var showQuickProgressSheet by mutableStateOf(false)
-  var startJourneyModeIsReread by mutableStateOf<Boolean?>(null)
+  var startJourneyMode by mutableStateOf<StartJourneyMode?>(null)
   var showComparisonSheet by mutableStateOf(false)
   var showEditActionsSheet by mutableStateOf(false)
   var showSuggestionsSheet by mutableStateOf(false)

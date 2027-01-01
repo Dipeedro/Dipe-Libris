@@ -228,22 +228,22 @@ internal fun BookDetailModalHost(
     )
   }
 
-  modalState.startJourneyModeIsReread?.let { isReread ->
+  modalState.startJourneyMode?.let { mode ->
     if (editions.size < 2) {
-      modalState.startJourneyModeIsReread = null
+      modalState.startJourneyMode = null
     } else {
       StartReadingJourneySheet(
-        isReread = isReread,
+        mode = mode,
         editions = editions,
         preferredEditionId = focusedEdition?.id,
-        onDismiss = { modalState.startJourneyModeIsReread = null },
+        onDismiss = { modalState.startJourneyMode = null },
         onStart = { copyId, note ->
-          if (isReread) {
+          if (mode == StartJourneyMode.REREAD) {
             actions.onStartReread(copyId, note)
           } else {
             actions.onStartJourney(copyId, note)
           }
-          modalState.startJourneyModeIsReread = null
+          modalState.startJourneyMode = null
         },
       )
     }

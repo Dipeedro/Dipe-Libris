@@ -134,10 +134,9 @@ class BookDetailReadingActionsTest {
   }
 
   @Test
-  fun pausedStatePreservesResumeTextAndCircularFinishButton() {
+  fun pausedStateShowsNormalResumeButtonInsteadOfStatsCard() {
     val ctx = ptContext()
     var resumeClicks = 0
-    var finishClicks = 0
 
     composeTestRule.setContent {
       CompositionLocalProvider(
@@ -157,7 +156,7 @@ class BookDetailReadingActionsTest {
             onStartReread = {},
             onPause = {},
             onResume = { resumeClicks++ },
-            onFinish = { finishClicks++ },
+            onFinish = {},
             onJumpToReadingEdition = {},
           )
         }
@@ -165,13 +164,16 @@ class BookDetailReadingActionsTest {
     }
     composeTestRule.waitForIdle()
 
+    // Paused: the normal primary button replaces the statistics card,
+    // keeping only a discreet caption of where reading stopped.
+    composeTestRule.onNodeWithTag("book_detail_active_journey_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_update_progress_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_pause_button").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Pausado em p. 120 de 300 · 40%").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Retomar leitura").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_resume_button").assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithContentDescription("Concluir leitura").assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithText("Concluir").assertDoesNotExist()
 
     assertEquals(1, resumeClicks)
-    assertEquals(1, finishClicks)
   }
 
   @Test
@@ -206,5 +208,91 @@ class BookDetailReadingActionsTest {
     composeTestRule.onNodeWithTag("book_detail_update_progress_button").assertIsDisplayed()
     composeTestRule.onNodeWithContentDescription("Pausar leitura").assertIsDisplayed()
     composeTestRule.onNodeWithContentDescription("Concluir leitura").assertIsDisplayed()
+  }
+
+  private fun setSection(
+    activeJourney: ReadingJourneySummary?,
+    hasPastJourneys: Boolean,
+    workStatus: ReadingStatus,
+    onStartReading: (StartJourneyMode) -> Unit = {},
+    onStartReread: () -> Unit = {},
+  ) {
+    val ctx = ptContext()
+    composeTestRule.setContent {
+      CompositionLocalProvider(
+        LocalContext provides ctx,
+        LocalConfiguration provides ctx.resources.configuration,
+        LocalAppLanguage provides AppLanguage.PORTUGUESE_BR,
+      ) {
+        DipeLibrisTheme(themeMode = AppThemeMode.PAPER) {
+          CurrentReadingJourneySection(
+            activeJourney = activeJourney,
+            hasPastJourneys = hasPastJourneys,
+            workStatus = workStatus,
+            focusedEditionId = 2L,
+            language = AppLanguage.PORTUGUESE_BR,
+            onOpenProgress = {},
+            onStartReading = onStartReading,
+            onStartReread = onStartReread,
+            onPause = {},
+            onResume = {},
+            onFinish = {},
+            onJumpToReadingEdition = {},
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun abandonedBookInvitesReaderBackInsteadOfReread() {
+    var mode: StartJourneyMode? = null
+    var rereadClicks = 0
+    setSection(
+      activeJourney = null,
+      hasPastJourneys = true,
+      workStatus = ReadingStatus.ABANDONED,
+      onStartReading = { mode = it },
+      onStartReread = { rereadClicks++ },
+    )
+
+    composeTestRule.onNodeWithText("Nova releitura").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Volte a ler").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_return_reading_button").performClick()
+
+    assertEquals(StartJourneyMode.RETURN, mode)
+    assertEquals(0, rereadClicks)
+  }
+
+  @Test
+  fun pausedWithoutActiveJourneyResumesThroughStartAction() {
+    var mode: StartJourneyMode? = null
+    setSection(
+      activeJourney = null,
+      hasPastJourneys = false,
+      workStatus = ReadingStatus.PAUSED,
+      onStartReading = { mode = it },
+    )
+
+    composeTestRule.onNodeWithText("Retomar leitura").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_resume_button").performClick()
+
+    assertEquals(StartJourneyMode.RESUME, mode)
+  }
+
+  @Test
+  fun finishedBookOffersRereadAndUnreadOffersStart() {
+    var rereadClicks = 0
+    setSection(
+      activeJourney = null,
+      hasPastJourneys = true,
+      workStatus = ReadingStatus.FINISHED,
+      onStartReread = { rereadClicks++ },
+    )
+
+    composeTestRule.onNodeWithText("Nova releitura").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_start_reread_button").performClick()
+    assertEquals(1, rereadClicks)
   }
 }

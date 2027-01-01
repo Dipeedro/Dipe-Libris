@@ -1,16 +1,16 @@
 {
  "schema": 1,
- "gerado_em": "2027-01-01T04:15:34+00:00",
- "commit_fonte": "cb45e17fe0406bf39e15e5e98ec3b7fd7a2a0a45",
- "total_commits": 203,
+ "gerado_em": "2027-01-01T04:58:56+00:00",
+ "commit_fonte": "927d52b1f64b54ab6f835da35e79b17a3aae9659",
+ "total_commits": 204,
  "total_commits_curados": 145,
- "total_versoes_publicas": 19,
- "total_itens_publicos": 154,
- "versao_atual": "2.6.2",
+ "total_versoes_publicas": 20,
+ "total_itens_publicos": 157,
+ "versao_atual": "2.6.3",
  "pushes": {
   "reconstruidos_alta": 138,
   "reconstruidos_media": 7,
-  "nao_reconstruidos": 58,
+  "nao_reconstruidos": 59,
   "confirmados_por_eventos": 0,
   "indisponiveis": 1
  },

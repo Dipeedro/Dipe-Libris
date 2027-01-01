@@ -296,18 +296,18 @@ internal fun BookDetailScreen(
                         focusedEditionId = focusedEdition?.id,
                         language = language,
                         onOpenProgress = { modalState.showQuickProgressSheet = true },
-                        onStartReading = {
+                        onStartReading = { mode ->
                           when (val resolution = resolveStartJourneyAction(editions)) {
                             StartJourneyResolution.NoEdition -> Unit
                             is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null)
-                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = false
+                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyMode = mode
                           }
                         },
                         onStartReread = {
                           when (val resolution = resolveStartJourneyAction(editions)) {
                             StartJourneyResolution.NoEdition -> Unit
                             is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null)
-                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyModeIsReread = true
+                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyMode = StartJourneyMode.REREAD
                           }
                         },
                         onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },

@@ -641,6 +641,40 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.6.3",
+      "titulo": "Botão de leitura no estado do livro",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.6.3 (versionCode de CI)"
+      ],
+      "resumo": "O botão principal da página do livro passou a falar a língua do estado da leitura. Livro interrompido convida a voltar em vez de fingir uma releitura, livro pausado mostra o botão normal de retomar em vez do cartão de estatísticas, e cada estado ganhou o seu texto: iniciar, continuar, retomar, volte a ler ou nova releitura.",
+      "destaques": [
+        "Livro interrompido: “Volte a ler”, sem chamar de releitura o que nunca terminou.",
+        "Livro pausado: botão normal “Retomar leitura”, com a página onde parou numa legenda discreta.",
+        "Cada estado com o seu botão, e o sheet de escolha de exemplar com o mesmo título do botão."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "Livro interrompido agora mostra “Volte a ler” em vez de “Nova releitura”.",
+          "detalhe": "Antes, qualquer livro com uma jornada anterior caía no botão de releitura, inclusive quem foi abandonado no meio. Agora o estado interrompido tem convite próprio: “Volte a ler” abre uma jornada nova do começo, sem apagar o histórico da tentativa anterior, e o sheet de escolha de exemplar abre com o mesmo título. “Nova releitura” ficou só para livro concluído ou já lido de verdade.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Livro pausado trocou o cartão de estatísticas pelo botão normal “Retomar leitura”.",
+          "detalhe": "Pausar não é o momento de encarar números: a área de leitura volta a ser o botão grande e simples, com uma legenda discreta dizendo em que página e percentual a leitura parou. Tocar retoma a mesma sessão, na mesma página e no mesmo exemplar, e aí o cartão de progresso com atualizar, pausar e concluir volta. As estatísticas completas continuam no histórico de jornadas, logo abaixo na página.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Cada estado de leitura ganhou o seu botão: iniciar, continuar, retomar, volte a ler ou nova releitura.",
+          "detalhe": "Para ler mostra “Iniciar leitura”, em leitura sem jornada ativa mostra “Continuar leitura”, pausado mostra “Retomar leitura” mesmo quando o estado foi marcado na mão sem sessão, interrompido mostra “Volte a ler” e concluído mostra “Nova releitura”. Em leitura com jornada ativa nada muda: o cartão de progresso continua com atualizar progresso, pausar e concluir. Quando há mais de um exemplar, o sheet de escolha abre com o título do estado, para o caminho inteiro falar a mesma língua.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }

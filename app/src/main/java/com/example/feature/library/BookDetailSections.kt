@@ -126,7 +126,7 @@ internal fun CurrentReadingJourneySection(
   focusedEditionId: Long?,
   language: AppLanguage,
   onOpenProgress: () -> Unit,
-  onStartReading: () -> Unit,
+  onStartReading: (StartJourneyMode) -> Unit,
   onStartReread: () -> Unit,
   onPause: () -> Unit,
   onResume: () -> Unit,
@@ -142,7 +142,8 @@ internal fun CurrentReadingJourneySection(
         .testTag("book_detail_reading_area"),
     contentAlignment = Alignment.Center,
   ) {
-    if (activeJourney != null) {
+    val pausedJourney = activeJourney?.takeIf { it.session.status == ReadingStatus.PAUSED }
+    if (activeJourney != null && pausedJourney == null) {
       val session = activeJourney.session
       val totalPages =
         ReadingProgressMath.effectiveTotalPages(
@@ -360,37 +361,106 @@ internal fun CurrentReadingJourneySection(
         }
       }
     } else {
-      val showReread = hasPastJourneys || workStatus == ReadingStatus.FINISHED
+      // One normal primary button, named by the book's state instead of
+      // everything reading as a fresh start or a reread. A paused journey
+      // resumes its own session and page; an abandoned book invites the
+      // reader back into a new journey; only a finished (or previously
+      // read) book offers a reread.
+      val mode =
+        when {
+          pausedJourney != null -> StartJourneyMode.RESUME
+          workStatus == ReadingStatus.ABANDONED -> StartJourneyMode.RETURN
+          workStatus == ReadingStatus.PAUSED -> StartJourneyMode.RESUME
+          workStatus == ReadingStatus.READING -> StartJourneyMode.CONTINUE
+          workStatus == ReadingStatus.FINISHED || hasPastJourneys -> StartJourneyMode.REREAD
+          else -> StartJourneyMode.START
+        }
       Box(
         modifier = Modifier.fillMaxWidth().height(BookDetailReadingAreaHeight),
         contentAlignment = Alignment.Center,
       ) {
-        Button(
-          onClick = if (showReread) onStartReread else onStartReading,
-          shape = CircleShape,
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.secondary,
-              contentColor = MaterialTheme.colorScheme.onSecondary,
-            ),
-          contentPadding = PaddingValues(horizontal = DipeSpacing.xl),
-          modifier =
-            Modifier.widthIn(min = 220.dp, max = 320.dp)
-              .height(BookDetailStartReadingButtonHeight)
-              .testTag(
-                if (showReread) "book_detail_start_reread_button"
-                else "book_detail_start_reading_button"
-              ),
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
         ) {
-          Text(
-            text =
-              stringResource(
-                if (showReread) R.string.journey_start_reread else R.string.journey_start_reading
+          if (pausedJourney != null) {
+            val session = pausedJourney.session
+            val totalPages =
+              ReadingProgressMath.effectiveTotalPages(
+                pausedJourney.edition?.totalPages,
+                session.totalPagesSnapshot,
+              )
+            val progressText =
+              if (totalPages != null) {
+                stringResource(
+                  R.string.journey_page_of_total,
+                  LocaleManager.formatInteger(session.currentPage, language),
+                  LocaleManager.formatInteger(totalPages, language),
+                )
+              } else {
+                stringResource(
+                  R.string.journey_page_only,
+                  LocaleManager.formatInteger(session.currentPage, language),
+                )
+              }
+            Text(
+              text =
+                stringResource(
+                  R.string.journey_paused_at,
+                  progressText,
+                  LocaleManager.formatPercent(session.progressPercent, language),
+                ),
+              style = LocalDipeTypography.current.monoMetadata,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("book_detail_paused_caption"),
+            )
+          }
+          Button(
+            onClick = {
+              when {
+                mode == StartJourneyMode.REREAD -> onStartReread()
+                mode == StartJourneyMode.RESUME && pausedJourney != null -> onResume()
+                else -> onStartReading(mode)
+              }
+            },
+            shape = CircleShape,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
               ),
-            style = DipeTheme.typography.uiLabel,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+            contentPadding = PaddingValues(horizontal = DipeSpacing.xl),
+            modifier =
+              Modifier.widthIn(min = 220.dp, max = 320.dp)
+                .height(BookDetailStartReadingButtonHeight)
+                .testTag(
+                  when (mode) {
+                    StartJourneyMode.START -> "book_detail_start_reading_button"
+                    StartJourneyMode.CONTINUE -> "book_detail_continue_reading_button"
+                    StartJourneyMode.RESUME -> "book_detail_resume_button"
+                    StartJourneyMode.REREAD -> "book_detail_start_reread_button"
+                    StartJourneyMode.RETURN -> "book_detail_return_reading_button"
+                  }
+                ),
+          ) {
+            Text(
+              text =
+                stringResource(
+                  when (mode) {
+                    StartJourneyMode.START -> R.string.journey_start_reading
+                    StartJourneyMode.CONTINUE -> R.string.journey_continue_reading
+                    StartJourneyMode.RESUME -> R.string.journey_resume_reading
+                    StartJourneyMode.REREAD -> R.string.journey_start_reread
+                    StartJourneyMode.RETURN -> R.string.journey_return_reading
+                  }
+                ),
+              style = DipeTheme.typography.uiLabel,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
     }

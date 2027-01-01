@@ -43,7 +43,7 @@ import com.example.core.model.EditionWithBookCopies
 
 @Composable
 fun StartReadingJourneySheet(
-  isReread: Boolean,
+  mode: StartJourneyMode,
   editions: List<EditionWithBookCopies>,
   preferredEditionId: Long?,
   onDismiss: () -> Unit,
@@ -83,7 +83,13 @@ fun StartReadingJourneySheet(
       Text(
         text =
           stringResource(
-            if (isReread) R.string.start_reread_sheet_title else R.string.start_journey_sheet_title
+            when (mode) {
+              StartJourneyMode.START -> R.string.start_journey_sheet_title
+              StartJourneyMode.CONTINUE -> R.string.journey_continue_reading
+              StartJourneyMode.RESUME -> R.string.journey_resume_reading
+              StartJourneyMode.REREAD -> R.string.start_reread_sheet_title
+              StartJourneyMode.RETURN -> R.string.journey_return_reading
+            }
           ),
         style = MaterialTheme.typography.headlineLarge,
         color = MaterialTheme.colorScheme.onSurface,
@@ -198,7 +204,11 @@ fun StartReadingJourneySheet(
             Modifier.minimumInteractiveComponentSize().testTag("start_journey_confirm_button"),
         ) {
           Text(
-            text = stringResource(R.string.start_journey_action),
+            text =
+              stringResource(
+                if (mode == StartJourneyMode.RESUME) R.string.journey_resume
+                else R.string.start_journey_action
+              ),
             style = DipeTheme.typography.uiLabel,
           )
         }
