@@ -114,47 +114,6 @@ import com.example.feature.author.SecondaryContributorBlock
 import com.example.feature.author.bookContributorHierarchy
 import com.example.feature.author.toAuthorPresentation
 
-@Composable
-internal fun PendingSuggestionsBanner(
-  suggestionsCount: Int,
-  onReviewSuggestions: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  EditorialSurfaceCard(
-    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-    contentPadding = PaddingValues(DipeSpacing.md),
-    modifier = modifier.testTag("book_detail_suggestions_banner"),
-  ) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = stringResource(R.string.detail_suggestions_banner, suggestionsCount),
-        style = DipeTheme.typography.uiTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
-        color = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.weight(1f),
-      )
-      Button(
-        onClick = onReviewSuggestions,
-        shape = CircleShape,
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.secondary,
-            contentColor = MaterialTheme.colorScheme.onSecondary,
-          ),
-        modifier = Modifier.testTag("book_detail_review_suggestions_button"),
-      ) {
-        Text(
-          text = stringResource(R.string.detail_review_suggestions),
-          style = DipeTheme.typography.uiLabel,
-        )
-      }
-    }
-  }
-}
-
 private val BookDetailReadingAreaHeight: Dp = 152.dp
 private val BookDetailStartReadingButtonHeight: Dp = 56.dp
 

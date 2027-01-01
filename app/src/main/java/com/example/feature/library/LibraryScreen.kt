@@ -95,6 +95,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -137,6 +138,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.core.designsystem.DipeMotion.microPressScale
 import com.example.core.designsystem.DipeMotionConfig
@@ -158,7 +163,6 @@ import com.example.core.designsystem.components.MicroMetadataItem
 import com.example.core.designsystem.components.MinimalLanguageBadge
 import com.example.core.designsystem.components.readingStatusAccentColor
 import com.example.core.designsystem.components.readingStatusLabel
-import com.example.core.designsystem.components.shouldShowMinimalLanguageBadge
 import com.example.core.localization.LocalAppLanguage
 import com.example.core.localization.LocaleManager
 import com.example.core.model.CatalogBook
@@ -178,6 +182,14 @@ private const val VIEW_MODE_PILL_DURATION_MS = 1200L
 
 private const val LIBRARY_CONTENT_ENTER_MS = 170
 private const val LIBRARY_CONTENT_EXIT_MS = 120
+
+/**
+ * List rows show only the (first) author. The work author string is the denormalized
+ * ", "-joined primary-role summary (author, co-author, organizer), so the
+ * first segment is the first author; blank falls back to the raw value.
+ */
+internal fun libraryListAuthor(author: String): String =
+  author.substringBefore(",").trim().ifBlank { author.trim() }
 
 private enum class LibraryHeaderState {
   EXPANDED,
@@ -1203,75 +1215,96 @@ internal fun LibraryScreen(
   }
 
   statusDialogBook?.let { target ->
-      AlertDialog(
-        onDismissRequest = { statusDialogBook = null },
+    // Same pop-menu language as the list-row overflow: slightly darker
+    // beige surface, icon + label rows, no giant light modal and only a
+    // whisper of scrim so the library stays readable behind it.
+    Dialog(
+      onDismissRequest = { statusDialogBook = null },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+      SideEffect { dialogWindow?.setDimAmount(0.08f) }
+      Surface(
         shape = MaterialTheme.shapes.large,
-        containerColor = DipeTheme.colors.surfaceElevated,
-        title = {
-          Text(
-            text = stringResource(R.string.library_status_dialog_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-        },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs)) {
-            ReadingStatus.entries.forEach { status ->
-              val selected = target.status == status
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 8.dp,
+        modifier =
+          Modifier.widthIn(min = 264.dp, max = 320.dp)
+            .padding(horizontal = DipeSpacing.lg)
+            .testTag("library_status_dialog"),
+      ) {
+        Column(modifier = Modifier.padding(vertical = DipeSpacing.sm)) {
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(start = DipeSpacing.lg, end = DipeSpacing.xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.library_status_dialog_title),
+              style = MaterialTheme.typography.headlineSmall,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            IconButton(
+              onClick = { statusDialogBook = null },
+              modifier = Modifier.testTag("library_status_dialog_close"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = stringResource(R.string.book_cancel_action),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          ReadingStatus.entries.forEach { status ->
+            val selected = target.status == status
+            val contentColor =
+              if (selected) MaterialTheme.colorScheme.secondary
+              else MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clickable {
+                    onUpdateBookStatus(target.id, status)
+                    statusDialogBook = null
+                  }
+                  .minimumInteractiveComponentSize()
+                  .padding(horizontal = DipeSpacing.lg, vertical = DipeSpacing.xs)
+                  .testTag("library_status_choice_${status.name.lowercase()}"),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
               Row(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable {
-                      onUpdateBookStatus(target.id, status)
-                      statusDialogBook = null
-                    }
-                    .minimumInteractiveComponentSize()
-                    .padding(horizontal = DipeSpacing.sm, vertical = DipeSpacing.xs)
-                    .testTag("library_status_choice_${status.name.lowercase()}"),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(DipeSpacing.compact),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Row(
-                  horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Box(
-                    modifier =
-                      Modifier.size(8.dp)
-                        .clip(CircleShape)
-                        .background(readingStatusAccentColor(status)),
-                  )
-                  Text(
-                    text = readingStatusLabel(status),
-                    style = DipeTheme.typography.uiBody,
-                    color =
-                      if (selected) MaterialTheme.colorScheme.secondary
-                      else MaterialTheme.colorScheme.onSurface,
-                  )
-                }
-                if (selected) {
-                  Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
+                Icon(
+                  painter = painterResource(readingStatusSelectorIconRes(status)),
+                  contentDescription = null,
+                  tint = contentColor,
+                  modifier = Modifier.size(20.dp),
+                )
+                Text(
+                  text = readingStatusLabel(status),
+                  style = DipeTheme.typography.uiLabel,
+                  color = contentColor,
+                )
+              }
+              if (selected) {
+                Icon(
+                  imageVector = Icons.Outlined.Check,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(18.dp),
+                )
               }
             }
           }
-        },
-        confirmButton = {
-          TextButton(onClick = { statusDialogBook = null }) {
-            Text(
-              text = stringResource(R.string.book_cancel_action),
-              style = DipeTheme.typography.uiLabel,
-            )
-          }
-        },
-        modifier = Modifier.testTag("library_status_dialog"),
-      )
+        }
+      }
+    }
   }
 
   deleteConfirmBook?.let { target ->
@@ -2299,11 +2332,12 @@ private fun LibraryListRow(
             )
           }
           Text(
-            text = book.author,
+            text = libraryListAuthor(book.author),
             style = DipeTheme.typography.bookAuthor,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("library_list_author_${book.id}"),
           )
 
           FlowRow(
@@ -2608,36 +2642,6 @@ private fun LibraryGalleryItem(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
         )
-        val showGalleryBadge =
-          remember(book.primaryEdition?.language, language) {
-            shouldShowMinimalLanguageBadge(
-              languageTag = book.primaryEdition?.language,
-              appLanguage = language,
-              hideIfMatchesAppLanguage = true,
-            )
-          }
-        if (showGalleryBadge || book.editionCount > 1) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            MinimalLanguageBadge(
-              languageTag = book.primaryEdition?.language,
-              hideIfMatchesAppLanguage = true,
-            )
-            if (book.editionCount > 1) {
-              MicroMetadataItem(
-                icon = Icons.Outlined.Layers,
-                text =
-                  pluralStringResource(
-                    R.plurals.editions_short_count,
-                    book.editionCount,
-                    book.editionCount,
-                  ),
-              )
-            }
-          }
-        }
       }
 
       if (showActiveProgress) {

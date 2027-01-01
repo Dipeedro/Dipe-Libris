@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
@@ -289,6 +290,10 @@ internal fun BookDetailHeroSection(
   // whose name is exactly the displayed author; otherwise plain text.
   heroAuthorContributorId: Long? = null,
   onOpenAuthor: ((Long) -> Unit)? = null,
+  // Pending metadata suggestions: the top-bar update button only exists
+  // while there is something to review, immediately left of favorite.
+  pendingSuggestionsCount: Int = 0,
+  onReviewSuggestions: () -> Unit = {},
 ) {
   // Etapa 1: backdrop color comes from the Stage's own settled cover
   // analysis (same colors as spine/back/headband), never a second
@@ -552,6 +557,21 @@ internal fun BookDetailHeroSection(
           )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          if (pendingSuggestionsCount > 0) {
+            HeroCircleButton(
+              onClick = onReviewSuggestions,
+              testTag = "book_detail_update_suggestions_button",
+              containerColor = heroButtonColors.background,
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.ic_detail_update_suggestions),
+                contentDescription =
+                  stringResource(R.string.detail_suggestions_banner, pendingSuggestionsCount),
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
           HeroCircleButton(
             onClick = { onToggleFavorite(work.isFavorite) },
             testTag = "book_detail_favorite_button",

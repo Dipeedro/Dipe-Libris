@@ -354,6 +354,8 @@ internal fun BookDetailScreen(
                         unambiguousHeroAuthor(work.author, detail.contributors)
                           ?.contributorId,
                       onOpenAuthor = onOpenAuthor,
+                      pendingSuggestionsCount = detail.pendingSuggestions.size,
+                      onReviewSuggestions = { modalState.showSuggestionsSheet = true },
                       targetHeight = heroTargetHeight,
                     )
                   }.first().measure(looseConstraints)
@@ -386,16 +388,6 @@ internal fun BookDetailScreen(
                       unitPlaceable.height,
                   )
                 }
-              }
-            }
-
-            if (detail.pendingSuggestions.isNotEmpty()) {
-              item(key = "detail_pending_suggestions", contentType = "suggestions_banner") {
-                PendingSuggestionsBanner(
-                  suggestionsCount = detail.pendingSuggestions.size,
-                  onReviewSuggestions = { modalState.showSuggestionsSheet = true },
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
-                )
               }
             }
 

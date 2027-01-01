@@ -803,11 +803,10 @@ class Phase2UiFlowsTest {
       )
     composeTestRule.waitForIdle()
 
-    // Conditional sections render cleanly
-    composeTestRule
-      .onNodeWithTag("book_detail_lazy_column")
-      .performScrollToNode(hasTestTag("book_detail_suggestions_banner"))
-    composeTestRule.onNodeWithTag("book_detail_suggestions_banner").assertIsDisplayed()
+    // Conditional sections render cleanly; pending suggestions live in the
+    // top-bar update button, not a banner card in the body.
+    composeTestRule.onNodeWithTag("book_detail_suggestions_banner").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_update_suggestions_button").assertIsDisplayed()
 
     composeTestRule
       .onNodeWithTag("book_detail_lazy_column")

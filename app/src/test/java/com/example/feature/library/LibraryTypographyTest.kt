@@ -417,7 +417,8 @@ class LibraryTypographyTest {
     assertEquals(13.5.sp, galleryAuthorLayout.layoutInput.style.fontSize)
     assertFalse(galleryAuthorLayout.didOverflowHeight)
 
-    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertIsDisplayed()
+    // Gallery no longer shows the language pill or the edition count.
+    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertDoesNotExist()
     composeTestRule
       .onNode(
         hasText(context.getString(R.string.status_reading)) and
@@ -593,18 +594,9 @@ class LibraryTypographyTest {
         .style
         .fontFamily,
     )
-    assertEquals(
-      AlloFontFamily,
-      composeTestRule
-        .onNode(
-          hasText(cancelLabel) and hasAnyAncestor(hasTestTag("library_status_dialog")),
-          useUnmergedTree = true,
-        )
-        .resolvedTextLayout()
-        .layoutInput
-        .style
-        .fontFamily,
-    )
+    // Cancel is the top-right close icon now, not a footer text button.
+    composeTestRule.onNodeWithTag("library_status_dialog_close").assertIsDisplayed()
+    composeTestRule.onNodeWithText(cancelLabel).assertDoesNotExist()
     composeTestRule.onNodeWithTag("library_status_choice_finished").performClick()
     composeTestRule.waitForIdle()
     assertEquals(ReadingStatus.FINISHED, updatedStatus)
