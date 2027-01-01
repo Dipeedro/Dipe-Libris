@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -636,34 +637,14 @@ private fun EditSheetDeletePill(
       val cancelDescription = stringResource(R.string.book_detail_delete_cancel_accessibility)
       val confirmDescription = stringResource(R.string.book_detail_delete_confirm_accessibility)
       Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier =
+          Modifier.fillMaxWidth().padding(horizontal = DipeSpacing.md),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Box(
           modifier =
-            Modifier.weight(1f)
-              .heightIn(min = 48.dp)
-              .clickable(enabled = enabled, onClick = onCancel)
-              .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = cancelDescription
-              }
-              .testTag("book_detail_delete_cancel_button")
-              .padding(start = 56.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = stringResource(R.string.book_detail_delete_are_you_sure),
-            style = DipeTheme.typography.uiLabel.copy(fontSize = 14.sp, lineHeight = 19.sp),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        Box(
-          modifier =
-            Modifier.width(56.dp)
-              .heightIn(min = 48.dp)
+            Modifier.size(48.dp)
               .clickable(enabled = enabled, onClick = onConfirm)
               .semantics(mergeDescendants = true) {
                 role = Role.Button
@@ -677,6 +658,30 @@ private fun EditSheetDeletePill(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
             modifier = Modifier.size(EditSheetIconSize),
+          )
+        }
+        Spacer(modifier = Modifier.width(DipeSpacing.xs))
+        Box(
+          modifier =
+            // The 48dp confirm target is wider than its 23dp icon. Shifting
+            // the question back by half that difference keeps the visible
+            // icon + gap + text group centered exactly like trash + label.
+            Modifier.offset(x = (-12.5).dp)
+              .heightIn(min = 48.dp)
+              .clickable(enabled = enabled, onClick = onCancel)
+              .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = cancelDescription
+              }
+              .testTag("book_detail_delete_cancel_button"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = stringResource(R.string.book_detail_delete_are_you_sure),
+            style = DipeTheme.typography.uiLabel.copy(fontSize = 14.sp, lineHeight = 19.sp),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }

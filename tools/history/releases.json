@@ -861,6 +861,33 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.7.4",
+      "titulo": "Lixeira com mais presença e ✓ no lugar da lixeira",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.7.4 (versionCode de CI)"
+      ],
+      "resumo": "Dois refinamentos na pílula de remover da folha Editar: a lixeira ganhou um pouco mais de peso óptico sem destoar dos ícones vizinhos e, na confirmação, o ✓ passou para a esquerda do Tem certeza?, ocupando a mesma posição da lixeira com a mesma leve distância do texto.",
+      "destaques": [
+        "Lixeira um pouco mais pesada, ainda em harmonia com a folha.",
+        "✓ à esquerda do Tem certeza?, como a lixeira fica à esquerda do rótulo."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "A lixeira ganhou um pouco mais de peso.",
+          "detalhe": "Todos os ícones da folha Editar usam Material Symbols Rounded peso 300, mas a lixeira lia leve demais ao lado do texto da pílula de remover. Ela recebeu um reforço óptico discreto sobre o desenho peso 300, sem saltar para o peso 400, que ficaria grosso demais e quebraria a harmonia com editar obra, buscar atualizações, casa e livro. O tamanho continua o mesmo 23 dp dos demais ícones principais.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "O ✓ da confirmação foi para a esquerda do Tem certeza?.",
+          "detalhe": "Antes o Tem certeza? ficava centrado e o ✓ encostava na borda direita da pílula, longe da pergunta. Agora o ✓ ocupa a mesma posição visual da lixeira, à esquerda do texto e com a mesma leve distância de 4 dp, e o conjunto ícone mais pergunta fica centrado na pílula como lixeira mais rótulo. Tocar no ✓ continua sendo a única forma de confirmar; tocar na pergunta, fechar a folha ou esperar alguns segundos cancela sem apagar nada, e os alvos de toque e descrições acessíveis foram preservados.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
