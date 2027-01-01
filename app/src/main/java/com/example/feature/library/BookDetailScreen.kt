@@ -42,6 +42,7 @@ import com.example.R
 import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.components.BookStage3dCameraState
 import com.example.core.designsystem.components.EditorialEmptyState
 import com.example.core.designsystem.components.EditorialSubscreenTopBar
 import com.example.core.localization.LocalAppLanguage
@@ -139,7 +140,7 @@ internal fun BookDetailScreen(
   sharedCoverSuppressEntrance: Boolean = false,
   sharedCoverRevealed: Boolean = false,
   sharedCoverHeroHidden: Boolean = false,
-  onHeroStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean) -> Unit)? = null,
+  onHeroStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean, Float) -> Unit)? = null,
   onHeroStagePoseProviderChanged: (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit)? = null,
 ) {
   val view = LocalView.current
@@ -230,6 +231,15 @@ internal fun BookDetailScreen(
           editions.indexOfFirst { it.edition.id == uiState.focusedEditionId }.takeIf { it >= 0 } ?: 0
         }
       val focusedEdition = editions.getOrNull(focusedIndex)?.edition
+      // Retained above the LazyColumn first-fold item: scrolling far
+      // enough disposes that item, and re-entry must neither replay the
+      // hero entrance nor reset the book pose. Edition switches still
+      // animate because only the latest presented edition is remembered.
+      var presentedHeroEditionKey by remember(work.id) { mutableStateOf<String?>(null) }
+      val retainedStageCameras =
+        remember(work.id) { mutableMapOf<Long?, BookStage3dCameraState>() }
+      val retainedStageCamera =
+        retainedStageCameras.getOrPut(focusedEdition?.id) { BookStage3dCameraState() }
 
       val lazyListState = rememberLazyListState()
       val scrollToEdition: (Long) -> Unit = { targetEditionId ->
@@ -349,6 +359,9 @@ internal fun BookDetailScreen(
                       sharedCoverRevealed = sharedCoverRevealed,
                       sharedCoverHeroHidden = sharedCoverHeroHidden,
                       onStageBoundsChanged = onHeroStageBoundsChanged,
+                      presentedEditionKey = presentedHeroEditionKey,
+                      onEditionPresented = { presentedHeroEditionKey = it },
+                      retainedStageCamera = retainedStageCamera,
                       onStagePoseProviderChanged = onHeroStagePoseProviderChanged,
                       heroAuthorContributorId =
                         unambiguousHeroAuthor(work.author, detail.contributors)

@@ -105,6 +105,8 @@ import com.example.core.designsystem.WindowWidthClass
 import com.example.core.dev.DevToolsBridge
 import com.example.core.di.AppContainer
 import com.example.core.history.HistoryRepository
+import com.example.core.model.LibraryViewMode
+import com.example.core.model.ReadingStatus
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
@@ -135,6 +137,7 @@ import com.example.feature.library.SharedCoverEntryCancelAction
 import com.example.feature.library.SharedCoverOrigin
 import com.example.feature.library.SharedCoverPhase
 import com.example.feature.library.sharedCoverBackAction
+import com.example.feature.library.sharedCoverReturnOriginForStatus
 import com.example.feature.library.SharedCoverTransitionController
 import com.example.feature.library.SharedCoverTransitionEffects
 import com.example.feature.library.SharedCoverTransitionOverlay
@@ -330,22 +333,50 @@ fun DipeNavigationShell(
     }
   // Marco 3/4C: back from a shared-cover detail starts the cinematic return
   // when identity/edition/hero still match; anything else pops normally.
-  val tryBeginSharedCoverReturn: (Long, Long?) -> Boolean =
+  // Finished Home book lands in the Library: prepare a grid that is
+  // guaranteed to contain the card (no search/status/favorite/genre
+  // filter can hide it), then replace Home+detail with Library. Used by
+  // both the cinematic return and the normal fallback.
+  val prepareLibraryGridReturn: () -> Unit = {
+    libraryViewModel.setSearchQuery("")
+    libraryViewModel.setStatusFilter(null)
+    libraryViewModel.setFavoriteFilter(false)
+    libraryViewModel.setGenreFilter(null)
+    libraryViewModel.setViewMode(LibraryViewMode.GRID)
+  }
+  val navigateToLibraryFromHomeDetail: () -> Unit = {
+    prepareLibraryGridReturn()
+    navController.navigate(LibraryRoute) {
+      popUpTo(HomeRoute) {
+        inclusive = true
+        saveState = true
+      }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+  val homeFinishedReturn: (ReadingStatus?) -> Boolean = { status ->
+    sharedCover.entryOrigin == SharedCoverOrigin.HOME &&
+      sharedCoverReturnOriginForStatus(sharedCover.entryOrigin, status) ==
+        SharedCoverOrigin.GRID
+  }
+  val tryBeginSharedCoverReturn: (Long, Long?, ReadingStatus?) -> Boolean =
     remember(motion.reduceMotion) {
-      { workId, cardEditionId ->
-        !motion.reduceMotion && sharedCover.beginReturn(workId, cardEditionId)
+      { workId, cardEditionId, status ->
+        if (homeFinishedReturn(status)) prepareLibraryGridReturn()
+        !motion.reduceMotion && sharedCover.beginReturn(workId, cardEditionId, status)
       }
     }
   // One back decision for the top-bar button and system back. While a
   // return is preparing/active, repeat presses are consumed: falling
   // through to popBackStack would pop the detail early and the overlay
   // readiness callback would then pop a second time.
-  val sharedCoverBackActionFor: (Long, Long?) -> SharedCoverBackAction =
-    { workId, cardEditionId ->
+  val sharedCoverBackActionFor: (Long, Long?, ReadingStatus?) -> SharedCoverBackAction =
+    { workId, cardEditionId, status ->
       sharedCoverBackAction(
         isReturnActive = sharedCover.isReturnActive,
         canReturn =
-          !motion.reduceMotion && sharedCover.canReturn(workId, cardEditionId),
+          !motion.reduceMotion && sharedCover.canReturn(workId, cardEditionId, status),
         isEntryActive = sharedCover.isEntryActive,
         isEntryCancelling = sharedCover.isEntryCancelling,
       )
@@ -371,15 +402,26 @@ fun DipeNavigationShell(
       }
     }
   }
-  val onBookDetailBack: (Long, Long?) -> Unit = { workId, cardEditionId ->
-    when (sharedCoverBackActionFor(workId, cardEditionId)) {
+  val onBookDetailBack: (Long, Long?, ReadingStatus?) -> Unit = { workId, cardEditionId, status ->
+    // Normal fallback (book <70% visible, reduce-motion, identity
+    // mismatch): finished Home book still lands in the Library, never
+    // back on a Home highlight that no longer shows it.
+    val fallbackBack: () -> Unit = {
+      if (homeFinishedReturn(status)) {
+        sharedCover.clearReturnContext()
+        navigateToLibraryFromHomeDetail()
+      } else {
+        navController.popBackStack()
+      }
+    }
+    when (sharedCoverBackActionFor(workId, cardEditionId, status)) {
       SharedCoverBackAction.IGNORE -> Unit
       SharedCoverBackAction.CANCEL_ENTRY -> onSharedCoverEntryCancelBack()
       SharedCoverBackAction.BEGIN_RETURN ->
-        if (!tryBeginSharedCoverReturn(workId, cardEditionId)) {
-          navController.popBackStack()
+        if (!tryBeginSharedCoverReturn(workId, cardEditionId, status)) {
+          fallbackBack()
         }
-      SharedCoverBackAction.POP -> navController.popBackStack()
+      SharedCoverBackAction.POP -> fallbackBack()
     }
   }
   // Stable callbacks so hero/grid effects keyed by them do not restart on
@@ -439,7 +481,11 @@ fun DipeNavigationShell(
             }
             sharedCover.phase == SharedCoverPhase.RETURN_PREPARING -> {
               if (destination?.hasRoute(BookDetailRoute::class) == true) {
-                navController.popBackStack()
+                if (sharedCover.request?.returnToLibraryFromHome == true) {
+                  navigateToLibraryFromHomeDetail()
+                } else {
+                  navController.popBackStack()
+                }
                 sharedCover.markReturnNavigated(generation)
               } else {
                 sharedCover.cancel(generation)
@@ -503,7 +549,11 @@ fun DipeNavigationShell(
         sharedCover.request?.workId == workId &&
         sharedCover.phase == SharedCoverPhase.FALLBACK &&
         navController.currentDestination?.hasRoute(BookDetailRoute::class) == true) {
-        navController.popBackStack()
+        if (sharedCover.request?.returnToLibraryFromHome == true) {
+          navigateToLibraryFromHomeDetail()
+        } else {
+          navController.popBackStack()
+        }
       }
     },
   )
@@ -1155,31 +1205,42 @@ fun DipeNavigationShell(
                   ?.book
                   ?.primaryEdition
                   ?.id
+              val currentReadingStatus =
+                (bookDetailState as? com.example.feature.library.BookDetailUiState.Loaded)
+                  ?.book
+                  ?.work
+                  ?.status
               // System back mirrors the top-bar back: cinematic return
               // when this detail came from the grid, normal pop otherwise.
               // Sheets/modals composed later register their own handlers
               // and keep priority.
               BackHandler(
                 enabled =
-                  sharedCoverBackActionFor(route.workId, currentCardEditionId) != SharedCoverBackAction.POP
+                  sharedCoverBackActionFor(
+                    route.workId,
+                    currentCardEditionId,
+                    currentReadingStatus,
+                  ) != SharedCoverBackAction.POP || homeFinishedReturn(currentReadingStatus)
               ) {
-                onBookDetailBack(route.workId, currentCardEditionId)
+                onBookDetailBack(route.workId, currentCardEditionId, currentReadingStatus)
               }
               BookDetailScreen(
                 sharedCoverSuppressEntrance = sharedCover.suppressesEntranceFor(route.workId),
                 sharedCoverRevealed = sharedCover.revealedFor(route.workId),
                 sharedCoverHeroHidden = sharedCover.heroHiddenFor(route.workId),
-                onHeroStageBoundsChanged = { bounds, coverWidth, stageHeight, editionId, params, settled ->
-                  sharedCover.onDestinationBounds(
-                    workId = route.workId,
-                    editionId = editionId,
-                    boundsInWindow = bounds,
-                    coverWidthDp = coverWidth,
-                    stageHeightDp = stageHeight,
-                    params = params,
-                    heroSettled = settled,
-                  )
-                },
+                onHeroStageBoundsChanged =
+                  { bounds, coverWidth, stageHeight, editionId, params, settled, visibleFraction ->
+                    sharedCover.onDestinationBounds(
+                      workId = route.workId,
+                      editionId = editionId,
+                      boundsInWindow = bounds,
+                      coverWidthDp = coverWidth,
+                      stageHeightDp = stageHeight,
+                      params = params,
+                      heroSettled = settled,
+                      visibleFraction = visibleFraction,
+                    )
+                  },
                 onHeroStagePoseProviderChanged = onHeroStagePoseProviderChanged,
                 uiState = bookDetailState,
                 widthClass = widthClass,
@@ -1199,7 +1260,9 @@ fun DipeNavigationShell(
                 onConfirmDelete = {
                   bookDetailViewModel.deleteBook { navController.popBackStack() }
                 },
-                onNavigateBack = { onBookDetailBack(route.workId, currentCardEditionId) },
+                onNavigateBack = {
+                  onBookDetailBack(route.workId, currentCardEditionId, currentReadingStatus)
+                },
                 onSelectEdition = bookDetailViewModel::selectEdition,
                 onUpdateWorkMetadata = { newTitle, newAuthor ->
                   bookDetailViewModel.updateWorkMetadata(title = newTitle, author = newAuthor)

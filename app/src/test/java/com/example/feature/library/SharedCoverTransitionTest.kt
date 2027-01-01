@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.designsystem.components.BookStage3dPose
 import com.example.core.model.CatalogBook
 import com.example.core.model.Edition
+import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,6 +152,8 @@ class SharedCoverTransitionTest {
     heroEditionId: Long = 11L,
     heroSettled: Boolean = true,
     entryOrigin: SharedCoverOrigin = SharedCoverOrigin.GRID,
+    heroBounds: Rect = destination,
+    heroVisibleFraction: Float = 1f,
   ): SharedCoverTransitionController {
     val controller = SharedCoverTransitionController()
     assertTrue(
@@ -167,11 +170,12 @@ class SharedCoverTransitionTest {
     controller.onDestinationBounds(
       workId = 7L,
       editionId = heroEditionId,
-      boundsInWindow = destination,
+      boundsInWindow = heroBounds,
       coverWidthDp = 200.dp,
       stageHeightDp = 360.dp,
       params = bookDetailStageParams(book().work, book().primaryEdition),
       heroSettled = heroSettled,
+      visibleFraction = heroVisibleFraction,
     )
     controller.onHeroPoseProvider { BookStage3dPose(yawDeg = -28f, pitchDeg = 15f) }
     // Entry handoff cleanup retains origin + hero snapshot for the return.
@@ -561,6 +565,110 @@ class SharedCoverTransitionTest {
     // Degenerate inputs never fly.
     assertFalse(sharedCoverBoundsVisibleInWindow(Rect(0f, 0f, 0f, 0f), 1080, 2400))
     assertFalse(sharedCoverBoundsVisibleInWindow(Rect(100f, 200f, 688f, 1082f), 0, 2400))
+  }
+
+  @Test
+  fun scrollReentryDoesNotReplayHeroEntranceButEditionSwitchDoes() {
+    // Same edition already presented in this opening: born at rest.
+    val reentry = bookDetailHeroEntranceInitialState("work-7-edition-11", "work-7-edition-11")
+    assertEquals(1f, reentry.alpha, 0.0001f)
+    assertEquals(0f, reentry.offsetYDp, 0.0001f)
+    assertEquals(1f, reentry.scale, 0.0001f)
+    // First opening and a different edition keep the E entrance.
+    for (state in
+      listOf(
+        bookDetailHeroEntranceInitialState(null, "work-7-edition-11"),
+        bookDetailHeroEntranceInitialState("work-7-edition-11", "work-7-edition-12"),
+      )) {
+      assertEquals(0f, state.alpha, 0.0001f)
+      assertEquals(10f, state.offsetYDp, 0.0001f)
+      assertEquals(0.99f, state.scale, 0.0001f)
+    }
+  }
+
+  @Test
+  fun returnUsesRealUnclippedHeroBoundsWithoutOffset() {
+    // Stage partially above the window: real bounds keep negative top
+    // and full height; the overlay destination is exactly that rect.
+    val clippedStage = Rect(left = 0f, top = -240f, right = 1080f, bottom = 840f)
+    val controller =
+      controllerReadyToReturn(heroBounds = clippedStage, heroVisibleFraction = 0.85f)
+    assertEquals(clippedStage, controller.heroSnapshot?.boundsInWindow)
+    assertTrue(controller.beginReturn(7L))
+    assertEquals(clippedStage, controller.destinationBoundsInWindow)
+    assertEquals(-240f, controller.destinationBoundsInWindow?.top ?: 0f, 0.01f)
+    assertEquals(1080f, controller.destinationBoundsInWindow?.height ?: 0f, 0.01f)
+  }
+
+  @Test
+  fun heroBookVisibilityUsesBookRectAndSeventyPercentGate() {
+    // Stage 1080x1080 at top -240, cover 600px wide: book is 600x900,
+    // center y = -240 + 0.47*1080 = 267.6, so top = -182.4 and the
+    // visible height fraction is 717.6/900 = 0.797.
+    val stage = Rect(left = 0f, top = -240f, right = 1080f, bottom = 840f)
+    val bookBounds = sharedCoverHeroBookBounds(stage, coverWidthPx = 600f, stageHeightPx = 1080f)
+    assertEquals(240f, bookBounds.left, 0.01f)
+    assertEquals(-182.4f, bookBounds.top, 0.01f)
+    assertEquals(840f, bookBounds.right, 0.01f)
+    assertEquals(717.6f, bookBounds.bottom, 0.01f)
+    assertEquals(
+      0.7973f,
+      sharedCoverHeroVisibleFraction(stage, 600f, 1080f, 1080, 2400),
+      0.001f,
+    )
+    assertFalse(sharedCoverReturnVisibilityAllowed(0.69f))
+    assertTrue(sharedCoverReturnVisibilityAllowed(0.70f))
+    assertTrue(sharedCoverReturnVisibilityAllowed(0.71f))
+    // Controller gate: below 70% is the normal fallback, at/above flies.
+    assertFalse(controllerReadyToReturn(heroVisibleFraction = 0.69f).canReturn(7L))
+    assertFalse(controllerReadyToReturn(heroVisibleFraction = 0.69f).beginReturn(7L))
+    assertTrue(controllerReadyToReturn(heroVisibleFraction = 0.70f).canReturn(7L))
+    assertTrue(controllerReadyToReturn(heroVisibleFraction = 1f).canReturn(7L))
+  }
+
+  @Test
+  fun finishedHomeBookReturnsToLibraryGridOtherStatusesStayHome() {
+    assertEquals(
+      SharedCoverOrigin.GRID,
+      sharedCoverReturnOriginForStatus(SharedCoverOrigin.HOME, ReadingStatus.FINISHED),
+    )
+    for (status in
+      listOf(
+        ReadingStatus.UNREAD,
+        ReadingStatus.READING,
+        ReadingStatus.PAUSED,
+        ReadingStatus.ABANDONED,
+        null,
+      )) {
+      assertEquals(
+        SharedCoverOrigin.HOME,
+        sharedCoverReturnOriginForStatus(SharedCoverOrigin.HOME, status),
+      )
+    }
+    assertEquals(
+      SharedCoverOrigin.GRID,
+      sharedCoverReturnOriginForStatus(SharedCoverOrigin.GRID, ReadingStatus.FINISHED),
+    )
+    assertEquals(
+      SharedCoverOrigin.GALLERY,
+      sharedCoverReturnOriginForStatus(SharedCoverOrigin.GALLERY, ReadingStatus.FINISHED),
+    )
+
+    val finished = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.HOME)
+    assertTrue(finished.canReturn(7L, currentStatus = ReadingStatus.FINISHED))
+    assertTrue(finished.beginReturn(7L, currentStatus = ReadingStatus.FINISHED))
+    assertEquals(SharedCoverOrigin.GRID, finished.request?.origin)
+    assertTrue(finished.request?.returnToLibraryFromHome ?: false)
+    finished.markReturnNavigated()
+    val restore = finished.returnGridRestore
+    assertEquals(SharedCoverOrigin.GRID, restore?.origin)
+    assertEquals(7L, restore?.workId)
+    assertEquals(11L, restore?.editionId)
+
+    val stillReading = controllerReadyToReturn(entryOrigin = SharedCoverOrigin.HOME)
+    assertTrue(stillReading.beginReturn(7L, currentStatus = ReadingStatus.READING))
+    assertEquals(SharedCoverOrigin.HOME, stillReading.request?.origin)
+    assertFalse(stillReading.request?.returnToLibraryFromHome ?: true)
   }
 
   @Test

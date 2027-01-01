@@ -39,6 +39,7 @@ import com.example.core.designsystem.components.CinematicBook3dStage
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.core.model.CatalogBook
+import com.example.core.model.ReadingStatus
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -94,6 +95,8 @@ internal const val SHARED_COVER_ENTRY_CANCEL_WATCHDOG_MS =
   SHARED_COVER_ENTRY_CANCEL_MAX_DURATION_MS + 1_000L
 /** Marco 5 Grid gate: cinema only when >=70% of the real cover is visible. */
 internal const val SHARED_COVER_GRID_MIN_VISIBLE_FRACTION = 0.70f
+/** Return gate: below 70% of the hero book on screen, back is the normal pop. */
+internal const val SHARED_COVER_RETURN_MIN_VISIBLE_FRACTION = 0.70f
 
 internal enum class SharedCoverPhase {
   IDLE,
@@ -237,6 +240,64 @@ internal fun sharedCoverVisibleAreaFraction(
 }
 
 /**
+ * Canonical book rect inside the hero stage box: cover is 2:3, centered
+ * horizontally, with its center at 47% of the stage height (the same
+ * local center the overlay transform lands on). The stage box itself is
+ * full-width and taller than the book, so gating the return on the box
+ * would call a mostly-off-screen book visible.
+ */
+internal fun sharedCoverHeroBookBounds(
+  stageBounds: Rect,
+  coverWidthPx: Float,
+  stageHeightPx: Float,
+): Rect {
+  if (!stageBounds.isValidSharedCoverBounds() || coverWidthPx <= 0f || stageHeightPx <= 0f) {
+    return Rect.Zero
+  }
+  val coverHeightPx = coverWidthPx * 1.5f
+  val centerX = stageBounds.left + stageBounds.width * 0.5f
+  val centerY = stageBounds.top + stageHeightPx * 0.47f
+  return Rect(
+    left = centerX - coverWidthPx * 0.5f,
+    top = centerY - coverHeightPx * 0.5f,
+    right = centerX + coverWidthPx * 0.5f,
+    bottom = centerY + coverHeightPx * 0.5f,
+  )
+}
+
+internal fun sharedCoverHeroVisibleFraction(
+  stageBounds: Rect,
+  coverWidthPx: Float,
+  stageHeightPx: Float,
+  windowWidthPx: Int,
+  windowHeightPx: Int,
+): Float =
+  sharedCoverVisibleAreaFraction(
+    sharedCoverHeroBookBounds(stageBounds, coverWidthPx, stageHeightPx),
+    windowWidthPx,
+    windowHeightPx,
+  )
+
+internal fun sharedCoverReturnVisibilityAllowed(visibleFraction: Float): Boolean =
+  visibleFraction >= SHARED_COVER_RETURN_MIN_VISIBLE_FRACTION - 0.0001f
+
+/**
+ * A book opened from Home that is now finished no longer belongs to the
+ * Home highlight (auto-featured reading shelf): its return lands in the
+ * Library grid instead of flying to a highlight that no longer shows it.
+ * Every other status keeps the typed origin untouched.
+ */
+internal fun sharedCoverReturnOriginForStatus(
+  entryOrigin: SharedCoverOrigin?,
+  currentStatus: ReadingStatus?,
+): SharedCoverOrigin? =
+  if (entryOrigin == SharedCoverOrigin.HOME && currentStatus == ReadingStatus.FINISHED) {
+    SharedCoverOrigin.GRID
+  } else {
+    entryOrigin
+  }
+
+/**
  * Marco 5 Grid gate (Grid only; Gallery/Home/List/Spine gates are
  * untouched): the cinematic entry needs at least 70% of the real cover
  * area visible. Below that the tap opens naturally, with no overlay,
@@ -285,6 +346,9 @@ internal data class SharedCoverHeroSnapshot(
   // (alpha 1, no offset/scale). Returning earlier would jump from the
   // still-settling hero to the formed overlay.
   val settled: Boolean = false,
+  // Fraction of the canonical hero book rect inside the window, from
+  // unclipped bounds. The cinematic return requires >= 70%.
+  val visibleFraction: Float = 1f,
 )
 
 /** What a back press means while a shared-cover transition may own it. */
@@ -334,6 +398,9 @@ internal data class SharedCoverRequest(
   val origin: SharedCoverOrigin = SharedCoverOrigin.GRID,
   val capturedPose: BookStage3dPose? = null,
   val cardBoundsMeasured: Boolean = direction == SharedCoverDirection.ENTRY,
+  // Home-opened book finished in the detail: navigation must replace
+  // Home+detail with the Library under the overlay, not pop to Home.
+  val returnToLibraryFromHome: Boolean = false,
 )
 
 internal class SharedCoverTransitionController {
@@ -658,6 +725,7 @@ internal class SharedCoverTransitionController {
     stageHeightDp: Dp,
     params: BookDetailStageParams? = null,
     heroSettled: Boolean = false,
+    visibleFraction: Float = 1f,
     generation: Long? = null,
   ) {
     if (!boundsInWindow.isValidSharedCoverBounds()) return
@@ -677,6 +745,7 @@ internal class SharedCoverTransitionController {
           coverWidthDp = coverWidthDp,
           stageHeightDp = stageHeightDp,
           settled = heroSettled,
+          visibleFraction = visibleFraction.coerceIn(0f, 1f),
         )
       heroSnapshotExact = snapshot
       // Only publish to composition when identity/readiness/visibility
@@ -690,7 +759,11 @@ internal class SharedCoverTransitionController {
           previous.coverWidthDp != snapshot.coverWidthDp ||
           previous.stageHeightDp != snapshot.stageHeightDp ||
           previous.settled != snapshot.settled ||
-          (previous.boundsInWindow.bottom <= 0f) != (snapshot.boundsInWindow.bottom <= 0f)
+          (previous.boundsInWindow.bottom <= 0f) != (snapshot.boundsInWindow.bottom <= 0f) ||
+          // Publish when scroll crosses the 70% return gate so the back
+          // decision recomposes; exact fraction stays in the holder.
+          sharedCoverReturnVisibilityAllowed(previous.visibleFraction) !=
+            sharedCoverReturnVisibilityAllowed(snapshot.visibleFraction)
       ) {
         heroSnapshot = snapshot
       }
@@ -749,7 +822,11 @@ internal class SharedCoverTransitionController {
    * from the captured origin, refuse before preparing instead of landing
    * by fallback after the pop.
    */
-  fun canReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
+  fun canReturn(
+    workId: Long,
+    currentCardEditionId: Long? = null,
+    currentStatus: ReadingStatus? = null,
+  ): Boolean {
     if (isActive) return false
     // Marco 4A/4B/4C: Grid, Gallery and Home entries all return
     // cinematographically, each to its own surface, by explicit typed
@@ -775,9 +852,10 @@ internal class SharedCoverTransitionController {
     // is still settling (or C1 has not reported final materials), taking
     // over would jump. Back falls back to the normal pop instead.
     if (!hero.settled) return false
-    // Hero must be at least partially on screen; a scrolled-away hero
-    // falls back to the normal pop instead of flying in from nowhere.
-    if (hero.boundsInWindow.bottom <= 0f) return false
+    // At least 70% of the book itself must be on screen (unclipped
+    // bounds, canonical book rect). Below that, back is the normal
+    // pop/fallback instead of a flight from a mostly-hidden book.
+    if (!sharedCoverReturnVisibilityAllowed(hero.visibleFraction)) return false
     // The card represents the primary edition captured at entry. If the
     // user switched edition in the detail, landing would swap identity.
     if (origin.editionId != null && hero.editionId != null && origin.editionId != hero.editionId) {
@@ -791,9 +869,30 @@ internal class SharedCoverTransitionController {
    * same C1 gate reports final materials, then the caller pops navigation
    * and calls [markReturnNavigated]. Returns false for a normal pop.
    */
-  fun beginReturn(workId: Long, currentCardEditionId: Long? = null): Boolean {
-    if (!canReturn(workId, currentCardEditionId)) return false
-    val origin = returnOrigin ?: return false
+  fun beginReturn(
+    workId: Long,
+    currentCardEditionId: Long? = null,
+    currentStatus: ReadingStatus? = null,
+  ): Boolean {
+    if (!canReturn(workId, currentCardEditionId, currentStatus)) return false
+    val retainedOrigin = returnOrigin ?: return false
+    // Finished Home book: retarget the retained origin to the Library
+    // grid (dummy scroll; the library correctively scrolls to the card).
+    val returnToLibraryFromHome =
+      retainedOrigin.origin == SharedCoverOrigin.HOME &&
+        currentStatus == ReadingStatus.FINISHED
+    val origin =
+      if (returnToLibraryFromHome) {
+        retainedOrigin.copy(
+          itemIndex = 0,
+          firstVisibleItemIndex = 0,
+          firstVisibleItemScrollOffset = 0,
+          origin = SharedCoverOrigin.GRID,
+        )
+      } else {
+        retainedOrigin
+      }
+    returnOrigin = origin
     val hero = heroSnapshotExact ?: return false
     requestGeneration += 1L
     request =
@@ -811,6 +910,7 @@ internal class SharedCoverTransitionController {
         origin = origin.origin,
         capturedPose = heroPoseProvider?.invoke(),
         cardBoundsMeasured = false,
+        returnToLibraryFromHome = returnToLibraryFromHome,
       )
     destinationBoundsInWindow = hero.boundsInWindow
     destinationCoverWidthDp = hero.coverWidthDp

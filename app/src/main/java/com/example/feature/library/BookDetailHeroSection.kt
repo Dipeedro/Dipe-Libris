@@ -60,6 +60,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -111,6 +113,30 @@ internal fun bookDetailHeroDisplayedAlpha(
     sharedCoverHeroHidden -> 0f
     sharedCoverRevealed -> 1f
     else -> stageAlpha
+  }
+
+/** E-layer values a hero composition starts from. */
+internal data class BookDetailHeroEntranceState(
+  val alpha: Float,
+  val offsetYDp: Float,
+  val scale: Float,
+)
+
+/**
+ * Scroll re-entry must not replay the entrance: when this exact edition
+ * was already presented in this detail opening (state hoisted above the
+ * LazyColumn item, which is disposed when scrolled away), the hero is
+ * born at rest. A different edition, or first opening, keeps the E
+ * entrance. Edition switches while composed still hide/reveal below.
+ */
+internal fun bookDetailHeroEntranceInitialState(
+  presentedEditionKey: String?,
+  editionKey: String,
+): BookDetailHeroEntranceState =
+  if (presentedEditionKey != null && presentedEditionKey == editionKey) {
+    BookDetailHeroEntranceState(alpha = 1f, offsetYDp = 0f, scale = 1f)
+  } else {
+    BookDetailHeroEntranceState(alpha = 0f, offsetYDp = 10f, scale = 0.99f)
   }
 
 internal data class HeroCircleButtonColors(
@@ -325,9 +351,15 @@ internal fun BookDetailHeroSection(
   sharedCoverRevealed: Boolean = false,
   // Marco 3: hide the hero while the return overlay owns the book.
   sharedCoverHeroHidden: Boolean = false,
-  // Args: bounds, cover width, stage height, edition id, params, settled
-  // (C1 final materials + E layer at rest) for the Marco 3 return snapshot.
-  onStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean) -> Unit)? = null,
+  // Args: bounds (real, unclipped), cover width, stage height, edition
+  // id, params, settled, visible fraction of the book in the window.
+  onStageBoundsChanged: ((Rect, Dp, Dp, Long?, BookDetailStageParams, Boolean, Float) -> Unit)? = null,
+  // Presented-edition memory + camera retained above the LazyColumn item
+  // so scroll dispose/re-entry neither replays the E entrance nor loses
+  // the pose. Null keeps the standalone hero behavior.
+  presentedEditionKey: String? = null,
+  onEditionPresented: ((String) -> Unit)? = null,
+  retainedStageCamera: BookStage3dCameraState? = null,
   onStagePoseProviderChanged: (((() -> com.example.core.designsystem.components.BookStage3dPose)?) -> Unit)? = null,
   // Marco 4B: non-null only for a single unambiguous primary contributor
   // whose name is exactly the displayed author; otherwise plain text.
@@ -474,8 +506,9 @@ internal fun BookDetailHeroSection(
   val stageHeight = if (widthClass == WindowWidthClass.COMPACT) 360.dp else 400.dp
   // Keying the camera by work+edition makes the initial pose
   // deterministic on every edition change, in the first composition.
-  val stageCamera =
+  val localStageCamera =
     remember(work.id, focusedEdition?.id) { BookStage3dCameraState() }
+  val stageCamera = retainedStageCamera ?: localStageCamera
   val stagePoseProvider = remember(stageCamera) { { stageCamera.pose } }
   LaunchedEffect(stageCamera) {
     for (ignored in stageCamera.frameWakeups) {
@@ -536,7 +569,13 @@ internal fun BookDetailHeroSection(
   }
   // Latest stage bounds in a plain holder, not snapshot state: writing
   // state on every detail-scroll frame would recompose the hero.
-  val stageBoundsHolder = remember { object { var bounds: Rect? = null } }
+  val stageBoundsHolder =
+    remember {
+      object {
+        var bounds: Rect? = null
+        var visibleFraction: Float = 1f
+      }
+    }
 
   // Stage E: cinematic edition transition on the single Stage. The book
   // recedes briefly in the direction of travel, the edition swaps while
@@ -591,25 +630,29 @@ internal fun BookDetailHeroSection(
       generation = stageCamera.autoReturnGeneration,
     )
   }
-  val stageAlpha = remember { Animatable(0f) }
-  val stageOffsetXDp = remember { Animatable(0f) }
-  val stageOffsetYDp = remember { Animatable(10f) }
-  val stageScale = remember { Animatable(0.99f) }
   val editionKey = stageParams.backArtworkKey
+  val entranceInitialState =
+    remember(work.id) {
+      bookDetailHeroEntranceInitialState(presentedEditionKey, editionKey)
+    }
+  val stageAlpha = remember { Animatable(entranceInitialState.alpha) }
+  val stageOffsetXDp = remember { Animatable(0f) }
+  val stageOffsetYDp = remember { Animatable(entranceInitialState.offsetYDp) }
+  val stageScale = remember { Animatable(entranceInitialState.scale) }
   var readyEditionKey by remember { mutableStateOf<String?>(null) }
-  var presentedEditionKey by remember { mutableStateOf<String?>(null) }
+  var lastSeenEditionKey by remember { mutableStateOf<String?>(null) }
 
   // Edition changed outside the controls (or first swap after the
   // fade-out): keep the layer hidden until readiness so the reveal
   // never pops in at full opacity.
   LaunchedEffect(editionKey) {
-    if (presentedEditionKey != null && presentedEditionKey != editionKey) {
+    if (lastSeenEditionKey != null && lastSeenEditionKey != editionKey) {
       stageAlpha.snapTo(0f)
       stageOffsetXDp.snapTo(0f)
       stageOffsetYDp.snapTo(6f)
       stageScale.snapTo(0.99f)
     }
-    presentedEditionKey = editionKey
+    lastSeenEditionKey = editionKey
   }
   // Marco 2 handoff: reveal instantly, no second entrance animation.
   LaunchedEffect(sharedCoverRevealed) {
@@ -643,6 +686,10 @@ internal fun BookDetailHeroSection(
       stageOffsetXDp.value == 0f &&
       stageOffsetYDp.value == 0f &&
       stageScale.value == 1f
+  val latestOnEditionPresented by rememberUpdatedState(onEditionPresented)
+  LaunchedEffect(heroSettled, editionKey) {
+    if (heroSettled) latestOnEditionPresented?.invoke(editionKey)
+  }
   val latestStageParams by rememberUpdatedState(stageParams)
   val latestFocusedEditionId by rememberUpdatedState(focusedEdition?.id)
   val latestHeroSettled by rememberUpdatedState(heroSettled)
@@ -655,6 +702,7 @@ internal fun BookDetailHeroSection(
       latestFocusedEditionId,
       latestStageParams,
       latestHeroSettled,
+      stageBoundsHolder.visibleFraction,
     )
   }
   // Re-report when identity/readiness changes even if bounds did not
@@ -662,6 +710,14 @@ internal fun BookDetailHeroSection(
   LaunchedEffect(stageParams, focusedEdition?.id, heroSettled) {
     stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
   }
+
+  val density = LocalDensity.current
+  // This Compose version has no WindowInfo.containerSize; configuration
+  // screen size shares the boundsInWindow coordinate space closely
+  // enough for the visible-fraction gate (same approach as the gallery).
+  val configuration = LocalConfiguration.current
+  val windowWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }.toInt()
+  val windowHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }.toInt()
 
   // Custom layout: every child is measured once with unbounded height, so
   // a long title/author/metadata block is never clipped. The flexible
@@ -758,8 +814,19 @@ internal fun BookDetailHeroSection(
           Modifier.fillMaxWidth()
             .height(stageHeight)
             .onGloballyPositioned {
-              val bounds = it.boundsInWindow()
+              // Real unclipped bounds: boundsInWindow() pre-clips a
+              // partially off-screen stage, which displaced the return
+              // overlay by exactly the clipped amount.
+              val bounds = it.sharedCoverRealBoundsInWindow()
               stageBoundsHolder.bounds = bounds
+              stageBoundsHolder.visibleFraction =
+                sharedCoverHeroVisibleFraction(
+                  stageBounds = bounds,
+                  coverWidthPx = with(density) { stageCoverWidth.toPx() },
+                  stageHeightPx = with(density) { stageHeight.toPx() },
+                  windowWidthPx = windowWidthPx,
+                  windowHeightPx = windowHeightPx,
+                )
               reportStageBounds(bounds)
             }
             .bookDetailStageRotationGesture(stageCamera, motion.reduceMotion)

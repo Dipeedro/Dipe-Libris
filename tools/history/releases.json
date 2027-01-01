@@ -703,6 +703,40 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.6.5",
+      "titulo": "Voltar sem offset, pousar onde o livro está",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.6.5 (versionCode de CI)"
+      ],
+      "resumo": "Três correções no caminho de volta da página do livro. Rolar para baixo e voltar não repete mais a animação de entrada deslocada, o retorno cinematográfico só acontece com pelo menos 70% do livro na tela e, se um livro aberto pela Home for concluído, a volta pousa na Biblioteca em vez de desaparecer na Home.",
+      "destaques": [
+        "Scroll de ida e volta sem o livro renascer 10 dp abaixo da posição certa.",
+        "Menos de 70% do livro visível: volta normal, sem voo cinematográfico torto.",
+        "Livro da Home concluído volta para a grade da Biblioteca, onde ele está."
+      ],
+      "itens": [
+        {
+          "tipo": "correcao",
+          "texto": "Rolar a página e voltar não repete mais a animação de entrada do livro.",
+          "detalhe": "A primeira dobra é um item da lista rolável e era descartada quando saía da tela, levando junto o estado da entrada e a pose do livro. Ao voltar, o hero nascia invisível, 10 dp abaixo e subia em 320 ms, o offset percebido no scroll. Agora a memória da edição já apresentada e a câmera ficam acima do item da lista: reentrar por scroll mostra o livro parado, na pose em que estava. Abrir o livro e trocar de edição continuam com a animação de entrada de sempre.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "O retorno cinematográfico exige pelo menos 70% do livro na tela.",
+          "detalhe": "Antes bastava um pedaço do palco estar visível, e os limites reportados vinham clipados pela janela, então o livro do retorno nascia deslocado exatamente pela parte que tinha saído da tela. Agora os limites são os reais, sem clip, a fração visível é calculada sobre o retângulo do livro, não sobre a caixa inteira do palco, e abaixo de 70% o voltar usa a animação normal. Com 70% ou mais, o voo parte da posição exata e pousa no cartão.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Livro aberto pela Home e concluído volta para a Biblioteca.",
+          "detalhe": "Concluir o livro tira ele do destaque automático da Home, mas o retorno ainda voava para lá e o livro simplesmente desaparecia no pouso. Agora, se o estado atual é concluído, o destino da volta é a grade da Biblioteca: a grade é preparada sem busca ou filtros escondendo o cartão, o voo pousa nele e a tela final é a Biblioteca. Nos outros estados, para ler, em leitura, pausado ou interrompido, a volta para a Home continua exatamente como antes, e o fallback normal também respeita o novo destino.",
+          "commits_origem": []
+        }
+      ]
     }
   ]
 }
