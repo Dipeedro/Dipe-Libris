@@ -47,6 +47,8 @@ data class ChangelogVersion(
   @SerialName("titulo") val title: String,
   @SerialName("periodo") val period: String = "",
   @SerialName("versao_tecnica_original") val originalTechnicalVersion: List<String> = emptyList(),
+  @SerialName("resumo") val summary: String = "",
+  @SerialName("destaques") val highlights: List<String> = emptyList(),
   @SerialName("itens") val items: List<ChangelogItem> = emptyList(),
 )
 
@@ -54,6 +56,7 @@ data class ChangelogVersion(
 data class ChangelogItem(
   @SerialName("tipo") val type: String,
   @SerialName("texto") val text: String,
+  @SerialName("detalhe") val detail: String = "",
   @SerialName("commits_origem") val originCommits: List<ChangelogOriginCommit> = emptyList(),
 )
 

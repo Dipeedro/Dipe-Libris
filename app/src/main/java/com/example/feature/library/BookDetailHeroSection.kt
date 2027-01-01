@@ -1,5 +1,6 @@
 package com.example.feature.library
 
+import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -59,6 +61,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,6 +77,8 @@ import com.example.core.designsystem.DipeSpacing
 import com.example.core.designsystem.DipeTheme
 import com.example.core.designsystem.LocalDipeTypography
 import com.example.core.designsystem.WindowWidthClass
+import com.example.core.designsystem.components.BookCoverAnalyzer
+import com.example.core.designsystem.components.BookCoverVisualAnalysis
 import com.example.core.designsystem.components.BookStage3dAutoReturnPhase
 import com.example.core.designsystem.components.BookStage3dCameraState
 import com.example.core.designsystem.components.CinematicBook3dStage
@@ -82,6 +87,7 @@ import com.example.core.model.AppLanguage
 import com.example.core.model.Edition
 import com.example.core.model.EditionWithBookCopies
 import com.example.core.model.Work
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -159,11 +165,9 @@ private fun HeroCircleButton(
 }
 
 /**
- * Etapa 1: cover-color backdrop stops. The cover color holds at the top,
- * then dissolves with a smoothstep into the theme background well before
- * the title, so text always sits on the theme surface. In the dark theme
- * (Tinta) the cover color is first pulled toward the background so the
- * backdrop reads as a glow, never a stain. Pure and unit-tested.
+ * Cover backdrop stops. [coverColor] is already resolved and vividly tamed
+ * by [BackdropColorResolver] for the active theme, including Tinta; this
+ * function only holds it at the top and dissolves it into the background.
  */
 internal fun bookDetailHeroGradientStops(
   coverColor: Color?,
@@ -171,7 +175,7 @@ internal fun bookDetailHeroGradientStops(
   isDarkTheme: Boolean,
 ): List<Pair<Float, Color>> {
   if (coverColor == null) return listOf(0f to background, 1f to background)
-  val top = if (isDarkTheme) lerp(coverColor, background, 0.45f) else coverColor
+  val top = coverColor
   fun smoothstep(t: Float): Float {
     val x = t.coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
@@ -295,20 +299,55 @@ internal fun BookDetailHeroSection(
   pendingSuggestionsCount: Int = 0,
   onReviewSuggestions: () -> Unit = {},
 ) {
-  // Etapa 1: backdrop color comes from the Stage's own settled cover
-  // analysis (same colors as spine/back/headband), never a second
-  // extraction. Pending analysis paints the plain theme background, so no
-  // provisional color ever swaps. Edition change resets through the
-  // stageParams key below.
-  var coverAnalysisColor by remember(work.id, focusedEdition?.id) {
-    mutableStateOf<Color?>(null)
+  // The backdrop comes from the Stage's own settled cover analysis, never
+  // a second extraction. It is keyed by work, not edition: changing edition
+  // keeps the previous resolved color as the crossfade source until the new
+  // settled analysis arrives, so the stage never dips through the theme
+  // background. A cached analysis seeds the first frame synchronously.
+  var coverAnalysis by remember(work.id) {
+    mutableStateOf<BookCoverVisualAnalysis?>(
+      focusedEdition?.coverUri?.takeIf { it.isNotBlank() }?.let {
+        BookCoverAnalyzer.getCached(it)
+      }
+    )
+  }
+  LaunchedEffect(work.id, focusedEdition?.id, focusedEdition?.coverUri) {
+    focusedEdition?.coverUri?.takeIf { it.isNotBlank() }?.let { uri ->
+      BookCoverAnalyzer.getCached(uri)?.let { coverAnalysis = it }
+    }
   }
   val heroBackground = MaterialTheme.colorScheme.background
   val isDarkTheme = heroBackground.luminance() < 0.5f
+  val backdropTheme =
+    when {
+      isDarkTheme -> BackdropTheme.TINTA
+      heroBackground.toOklab().distanceTo(Color(0xFFF1E9D6).toOklab()) <
+        heroBackground.toOklab().distanceTo(Color(0xFFFAF8F3).toOklab()) ->
+        BackdropTheme.SEPIA
+      else -> BackdropTheme.PAPER
+    }
+  var useDarkStatusIcons by remember(work.id, backdropTheme) {
+    mutableStateOf<Boolean?>(null)
+  }
+  val backdropResolution =
+    remember(coverAnalysis, backdropTheme, heroBackground, useDarkStatusIcons) {
+      coverAnalysis?.let {
+        BackdropColorResolver.resolve(
+          analysis = it,
+          theme = backdropTheme,
+          background = heroBackground,
+          previousUseDarkStatusIcons = useDarkStatusIcons,
+        )
+      }
+    }
+  LaunchedEffect(backdropResolution?.useDarkStatusIcons) {
+    backdropResolution?.useDarkStatusIcons?.let { useDarkStatusIcons = it }
+  }
+  val motion = DipeTheme.motion
   val animatedCoverColor by
     animateColorAsState(
-      targetValue = coverAnalysisColor ?: heroBackground,
-      animationSpec = tween(durationMillis = 420),
+      targetValue = backdropResolution?.color ?: heroBackground,
+      animationSpec = motion.standardTween(durationMillis = 420),
       label = "bookDetailHeroCoverColor",
     )
   val gradientStops =
@@ -319,6 +358,50 @@ internal fun BookDetailHeroSection(
         isDarkTheme = isDarkTheme,
       )
     }
+
+  // The gradient passes behind the status bar, so icon polarity follows the
+  // actual animated top color while the hero top is under the bar. Bounds
+  // are tracked below; once scrolled past the dissolve, the theme polarity
+  // returns. Hysteresis in the resolver prevents flicker mid-crossfade.
+  var heroBoundsInWindow by remember(work.id) { mutableStateOf<Rect?>(null) }
+  val view = LocalView.current
+  val statusTopColor =
+    remember(animatedCoverColor, heroBackground, heroBoundsInWindow, topInsetPadding) {
+      val bounds = heroBoundsInWindow
+      if (bounds == null || bounds.height <= 0f) {
+        animatedCoverColor
+      } else {
+        val fraction = (-bounds.top / bounds.height).coerceIn(0f, 1f)
+        val dissolve =
+          ((fraction - 0.16f) / 0.50f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        lerp(animatedCoverColor, heroBackground, dissolve)
+      }
+    }
+  val resolvedUseDarkStatusIcons =
+    remember(statusTopColor, useDarkStatusIcons) {
+      BackdropColorResolver.resolveUseDarkStatusIcons(
+        topColor = statusTopColor,
+        previousUseDarkStatusIcons = useDarkStatusIcons,
+      )
+    }
+  if (!view.isInEditMode) {
+    SideEffect {
+      val window = (view.context as? Activity)?.window
+      if (window != null) {
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
+          resolvedUseDarkStatusIcons
+      }
+    }
+    DisposableEffect(view, isDarkTheme) {
+      onDispose {
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+          WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
+            !isDarkTheme
+        }
+      }
+    }
+  }
   // Flat circular top controls derived from the active Libris theme
   // (Paper, Sepia, Tinta). HeroCircleButton carries 2.dp transparent touch
   // padding around its 44.dp visual circle, so horizontal/top offsets
@@ -405,7 +488,6 @@ internal fun BookDetailHeroSection(
   // No fixed delay simulates readiness; reduce-motion snaps via
   // DipeTheme.motion specs. Rapid requests coalesce: only the latest
   // target is ever selected.
-  val motion = DipeTheme.motion
   // Automatic return rest wait: 5 s of foreground time only, after
   // inertia has fully ended (the camera schedules the wait). Each
   // resumed segment consumes its elapsed time into the camera, so
@@ -533,6 +615,17 @@ internal fun BookDetailHeroSection(
     modifier =
       modifier
         .fillMaxWidth()
+        .onGloballyPositioned {
+          val bounds = it.boundsInWindow()
+          val previous = heroBoundsInWindow
+          if (
+            previous == null ||
+              kotlin.math.abs(previous.top - bounds.top) > bounds.height * 0.02f ||
+              kotlin.math.abs(previous.height - bounds.height) > 1f
+          ) {
+            heroBoundsInWindow = bounds
+          }
+        }
         .background(Brush.verticalGradient(colorStops = gradientStops.toTypedArray()))
         .testTag("book_detail_hero_gradient"),
     content = {
@@ -652,7 +745,7 @@ internal fun BookDetailHeroSection(
               readyEditionKey = if (ready) editionKey else null
             },
             onCoverVisualAnalysisChanged = { analysis ->
-              coverAnalysisColor = analysis?.palette?.dominant
+              if (analysis != null) coverAnalysis = analysis
             },
             modifier = Modifier.fillMaxWidth().height(stageHeight).testTag("book_detail_stage"),
           )

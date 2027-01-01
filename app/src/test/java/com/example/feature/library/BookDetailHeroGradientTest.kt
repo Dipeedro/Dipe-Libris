@@ -1,7 +1,6 @@
 package com.example.feature.library
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,9 +33,9 @@ class BookDetailHeroGradientTest {
   }
 
   @Test
-  fun tintaPullsCoverColorTowardBackground() {
+  fun tintaUsesResolverColorWithoutDrainingItAgain() {
     val stops = bookDetailHeroGradientStops(coverRed, tintaBg, isDarkTheme = true)
-    assertEquals(lerp(coverRed, tintaBg, 0.45f), stops.first().second)
+    assertEquals(coverRed, stops.first().second)
     assertEquals(tintaBg, stops.last().second)
   }
 }

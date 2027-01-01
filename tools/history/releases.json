@@ -34,7 +34,8 @@
               "seq": 155,
               "hash": "eddd46bc841d553a76ba8a55a2afb54366ef9b07"
             }
-          ]
+          ],
+          "detalhe": "O caminho visual entre biblioteca e página ficou contínuo: a capa escolhida se forma no livro tridimensional e, ao voltar, desfaz o mesmo trajeto até a origem. Isso preserva orientação espacial e faz a abertura parecer manipulação de um objeto, não troca seca de telas."
         },
         {
           "tipo": "melhoria",
@@ -48,7 +49,8 @@
               "seq": 150,
               "hash": "a3e36a6d5905747b9a363b177c4ca6275a1fca18"
             }
-          ]
+          ],
+          "detalhe": "Livros sem capa fotográfica mantêm desenho, tecido e material durante a formação. A identidade tipográfica não troca no meio da animação, evitando o efeito de um livro virar outro antes de assentar."
         },
         {
           "tipo": "melhoria",
@@ -62,7 +64,8 @@
               "seq": 154,
               "hash": "f411150873a401340f6aabac4dff31e4f451fe00"
             }
-          ]
+          ],
+          "detalhe": "Os tempos foram coreografados para a formação ser contemplativa sem prender o usuário. Se voltar no meio, o cancelamento acompanha proporcionalmente o trecho já percorrido, sem salto para o início ou para o fim."
         },
         {
           "tipo": "novidade",
@@ -80,7 +83,8 @@
               "seq": 159,
               "hash": "5065508385fcf080aaa5ad86c5ea8ffcaef7d417"
             }
-          ]
+          ],
+          "detalhe": "O gesto de girar passou a respeitar impulso e desaceleração. Depois de um tempo parado em primeiro plano, o livro retorna lentamente à pose principal, pronto para a próxima leitura da página."
         },
         {
           "tipo": "novidade",
@@ -90,8 +94,15 @@
               "seq": 156,
               "hash": "28bd8fb27f723844664951b302d286520577dea2"
             }
-          ]
+          ],
+          "detalhe": "O aplicativo ganhou memória da própria evolução. O histórico público mostra as versões em linguagem editorial e o modo escondido guarda a identidade técnica exata de cada compilação para diagnóstico."
         }
+      ],
+      "resumo": "A página do livro deixou de ser uma tela que simplesmente aparece e passou a continuar o gesto de abrir o livro na biblioteca. A capa ganha corpo, gira com impulso e volta ao lugar, enquanto o histórico do próprio aplicativo passa a acompanhar cada compilação.",
+      "destaques": [
+        "A capa se forma no livro físico ao abrir pela grade, galeria ou Home.",
+        "A rotação ganhou inércia e retorno automático à pose principal.",
+        "Histórico de versões e Dev Mode escondido entraram no aplicativo."
       ]
     },
     {
@@ -118,7 +129,8 @@
               "seq": 162,
               "hash": "3e6b8d115356ad20b4393fb5180675f2ec444424"
             }
-          ]
+          ],
+          "detalhe": "O hero passou a usar a cor da capa como palco e a dissolvê-la no fundo do tema antes do título. Favorito, edição e voltar ficaram mais legíveis, e o livro parece flutuar sobre a própria cor."
         },
         {
           "tipo": "melhoria",
@@ -152,7 +164,8 @@
               "seq": 177,
               "hash": "cd3cbf0b17629224a62fa492cf64425e515feef3"
             }
-          ]
+          ],
+          "detalhe": "Título, autor, páginas, ano, edição, botão de leitura e status ganharam orçamento de layout previsível. Títulos longos consomem respiro antes de empurrar a estrutura, sem cortar conteúdo nem criar rolagem interna."
         },
         {
           "tipo": "melhoria",
@@ -166,7 +179,8 @@
               "seq": 172,
               "hash": "704d636151f81e7ff46d6e5194ec5241635ee7f4"
             }
-          ]
+          ],
+          "detalhe": "As ações principais ficaram perto da leitura e da troca de edição. Exemplares, administração e ajustes menos frequentes foram recolhidos para a folha de edição, limpando a primeira impressão da página."
         },
         {
           "tipo": "melhoria",
@@ -184,7 +198,8 @@
               "seq": 175,
               "hash": "3c91785678a4f25f11df7d9181b63743bc08c994"
             }
-          ]
+          ],
+          "detalhe": "O seletor de status perdeu efeitos genéricos e passou a falar a mesma linguagem cromática dos filtros da biblioteca. A escolha continua rápida, mas visualmente pertence ao Libris."
         },
         {
           "tipo": "novidade",
@@ -194,7 +209,8 @@
               "seq": 178,
               "hash": "02939d26bc3685537f4530933b7d122afb2dfd99"
             }
-          ]
+          ],
+          "detalhe": "Quando um livro não tem sinopse, o Libris pode procurar uma sugestão complementar e apresentá-la para revisão. Texto existente ou personalizado nunca é sobrescrito silenciosamente."
         },
         {
           "tipo": "melhoria",
@@ -216,7 +232,8 @@
               "seq": 182,
               "hash": "7be592d34f143bd4cce4a7be7657d383c1ac77c6"
             }
-          ]
+          ],
+          "detalhe": "A sinopse saiu do cartão e entrou na página como texto editorial, com título próprio, justificação, hifenização, recuo, fade e expansão. A leitura fica mais próxima de uma quarta capa bem composta."
         },
         {
           "tipo": "correcao",
@@ -234,8 +251,15 @@
               "seq": 168,
               "hash": "46aab83282af862399c6ebd2e29e2c2c5d367096"
             }
-          ]
+          ],
+          "detalhe": "Insetos de barras do sistema, contraste e respiros de ponta a ponta foram revistos para o conteúdo não encostar em áreas inseguras nem perder legibilidade nos temas claro e escuro."
         }
+      ],
+      "resumo": "A página do livro foi reorganizada como uma página editorial: o topo respira a cor da capa, a primeira dobra fica previsível mesmo com títulos longos e a sinopse passa a fazer parte da página, sem parecer um cartão de formulário.",
+      "destaques": [
+        "Topo editorial com degradê derivado da capa.",
+        "Primeira dobra estável com título, metadados, leitura e status.",
+        "Sinopse virou “Sobre a obra”, justificada e com expansão elegante."
       ]
     },
     {
@@ -258,7 +282,8 @@
               "seq": 184,
               "hash": "4edf7373980f66ab1e2e8fc3200dbb59918c751c"
             }
-          ]
+          ],
+          "detalhe": "Cada pessoa virou um registro próprio, ligado às obras pelos papéis que exerceu. Dois autores com o mesmo nome podem coexistir, e o aplicativo não funde identidades só porque o texto do nome é igual."
         },
         {
           "tipo": "novidade",
@@ -272,7 +297,8 @@
               "seq": 186,
               "hash": "2dfe79c9bae76c0111f7a45254d1157ca7e8c3bf"
             }
-          ]
+          ],
+          "detalhe": "Com OLID ou QID confirmado vindo da fonte, o Libris busca dados biográficos e foto, guarda proveniência e mantém o resultado disponível offline. Sem identidade confirmada, ele não inventa uma pessoa por busca de nome."
         },
         {
           "tipo": "novidade",
@@ -286,7 +312,8 @@
               "seq": 187,
               "hash": "ed816daded70c053297604492ef31be43f89e7d3"
             }
-          ]
+          ],
+          "detalhe": "O perfil reúne retrato ou monograma, datas, nacionalidade, profissões, biografia recolhível, crédito da imagem e as obras daquela pessoa presentes na biblioteca. É uma página de autor, não uma ficha administrativa."
         },
         {
           "tipo": "novidade",
@@ -296,7 +323,8 @@
               "seq": 189,
               "hash": "76252b96d451ea162377764b41cd7b4be07b0eb5"
             }
-          ]
+          ],
+          "detalhe": "Quando o mesmo autor existe duplicado, a associação a um perfil principal é manual, explícita e reversível. Os vínculos das obras são unidos na apresentação sem apagar os registros originais."
         },
         {
           "tipo": "melhoria",
@@ -306,7 +334,8 @@
               "seq": 190,
               "hash": "0f0522357219057271a6e2bcd9f8d55f386c7a0c"
             }
-          ]
+          ],
+          "detalhe": "Se uma fonte declara a referência da outra, o Libris completa a identidade e pode guardar várias fotos com licença e crédito próprios. Se uma imagem falha, outra elegível assume sem apagar a anterior."
         },
         {
           "tipo": "melhoria",
@@ -316,7 +345,8 @@
               "seq": 191,
               "hash": "afeb104cdba96a00b3af9b7eb9cbaaa185090193"
             }
-          ]
+          ],
+          "detalhe": "A escolha da biografia prefere texto substancial e em português quando disponível. Resultados completos, parciais, vazios e falhas têm prazos diferentes de renovação, sem apagar dados bons."
         },
         {
           "tipo": "melhoria",
@@ -326,8 +356,15 @@
               "seq": 192,
               "hash": "52654ecdcafa9bb6d8115d2af9c0ab11c5754d72"
             }
-          ]
+          ],
+          "detalhe": "A foto aparece com transição curta sobre uma base estável, sem mudar a altura do bloco. Falhas de materialização são lembradas durante a sessão para não repetir downloads inúteis a cada abertura."
         }
+      ],
+      "resumo": "Autores deixaram de ser apenas nomes escritos numa ficha. Cada contribuidor passou a ter identidade própria, perfil, biografia e foto quando a fonte confirma quem ele é, sem fundir homônimos nem adivinhar pessoas pelo nome.",
+      "destaques": [
+        "Identidade própria para autores e contribuidores, com homônimos separados.",
+        "Perfil de autor com biografia, retrato, crédito e livros da biblioteca.",
+        "Open Library e Wikidata se completam por referências declaradas."
       ]
     },
     {
@@ -346,7 +383,8 @@
               "seq": 193,
               "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
             }
-          ]
+          ],
+          "detalhe": "Ao salvar livro, edição ou cadastro manual, os contribuidores confirmados são enriquecidos em segundo plano. A gravação não espera rede, e quem não tem identidade da fonte continua aguardando identificação manual."
         },
         {
           "tipo": "melhoria",
@@ -356,7 +394,8 @@
               "seq": 193,
               "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
             }
-          ]
+          ],
+          "detalhe": "O bloco na página ficou enxuto e editorial: imagem, nome e profissão. O crédito completo, a licença e a proveniência continuam guardados e aparecem no perfil, onde há espaço para lê-los."
         },
         {
           "tipo": "melhoria",
@@ -366,7 +405,8 @@
               "seq": 193,
               "hash": "b1c013d9b4eeff611e3514bb1c5ebd971a44f861"
             }
-          ]
+          ],
+          "detalhe": "Somente quem tem biografia real persistida vira link. Isso evita tocar num nome e cair numa página vazia, mantendo a promessa visual de que há algo para descobrir ali."
         },
         {
           "tipo": "novidade",
@@ -376,7 +416,8 @@
               "seq": 194,
               "hash": "a391219192495cb22f00a4d5e941e6661209dadc"
             }
-          ]
+          ],
+          "detalhe": "Trinta pinturas impressionistas de paisagem, sem pessoas e com licença livre, foram embutidas no aplicativo. Cada autor recebe sempre a mesma, nas duas telas e sem depender de Wi-Fi; foto real continua vencendo quando existe."
         },
         {
           "tipo": "melhoria",
@@ -386,7 +427,8 @@
               "seq": 195,
               "hash": "5b914c01c113d0be1b9fcc8f817964056483a823"
             }
-          ]
+          ],
+          "detalhe": "O gênero gramatical vem do P21 do Wikidata para identidade confirmada, nunca de inferência pelo nome ou pela foto. Assim, Rowling aparece como escritora e Lia Wyler como tradutora, enquanto casos desconhecidos usam forma neutra."
         },
         {
           "tipo": "melhoria",
@@ -400,8 +442,15 @@
               "seq": 197,
               "hash": "88a05aa44b4a3f6a160fa58e1f3bb091006def8b"
             }
-          ]
+          ],
+          "detalhe": "Escritora vem antes de produtora e tradutora antes de linguista porque o papel exercido naquele livro manda na ordem. Autores e coautores mantêm foto ou pintura e nome grande; os demais usam ícone Google sem fundo, nome menor e menos respiro."
         }
+      ],
+      "resumo": "A página do livro passou a apresentar pessoas de verdade, não só créditos bibliográficos. Foto, pintura de fallback, profissão no gênero certo e hierarquia visual fazem o autor ocupar o centro, enquanto tradutores e outros contribuidores aparecem com peso menor e ícone próprio.",
+      "destaques": [
+        "Enriquecimento automático ao salvar, somente pela identidade vinda da fonte.",
+        "Pintura impressionista estável para autor sem foto, disponível offline.",
+        "Profissão do papel primeiro e hierarquia clara entre autores e demais contribuidores."
       ]
     },
     {
@@ -420,7 +469,8 @@
               "seq": 198,
               "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
             }
-          ]
+          ],
+          "detalhe": "O cartão grande de sugestões saiu do corpo da página. Quando existe algo pendente, um ícone de atualização aparece no topo, imediatamente à esquerda do favoritar; sem pendência, ele simplesmente não existe."
         },
         {
           "tipo": "melhoria",
@@ -430,7 +480,8 @@
               "seq": 198,
               "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
             }
-          ]
+          ],
+          "detalhe": "A visualização em lista passou a mostrar somente o primeiro autor. Coautores, organizadores e tradutores continuam na página do livro, mas não poluem a leitura rápida da biblioteca."
         },
         {
           "tipo": "melhoria",
@@ -440,7 +491,8 @@
               "seq": 198,
               "hash": "368f962fc09b8af4235690f70c27d8c83d701a97"
             }
-          ]
+          ],
+          "detalhe": "O menu de status abandonou o diálogo claro gigante e as bolinhas coloridas. Ele virou um pop bege compacto, com ícones Google da mesma família visual, selecionado em destaque e fechar no topo."
         },
         {
           "tipo": "remocao",
@@ -454,7 +506,8 @@
               "seq": 199,
               "hash": "3a6a9395c1442c388b566fa93dcc6c23b1abc4a3"
             }
-          ]
+          ],
+          "detalhe": "Tags que repetiam informação pouco útil na navegação foram removidas. A lista e a galeria ficaram mais limpas, com título e capa assumindo o protagonismo."
         },
         {
           "tipo": "melhoria",
@@ -464,11 +517,65 @@
               "seq": 200,
               "hash": "1bc246c623ee6dda336aaa2b84c97d293c39748d"
             }
-          ]
+          ],
+          "detalhe": "Um formatador multilíngue reconhece palavras genéricas como editora, publisher, publishing, Verlag, éditions, издательство e 出版社. A exibição mostra só o nome próprio, mas o valor real continua guardado e editável."
         },
         {
           "tipo": "correcao",
           "texto": "A versão do aplicativo, o histórico de versões e o nome do APK gerado passaram a vir da mesma fonte, encerrando o 1.2 congelado.",
+          "commits_origem": [],
+          "detalhe": "version.properties virou a fonte única da versão pública. Gradle, configurações, histórico, Dev Mode e o nome do APK do CI leem o mesmo número, e divergência com o changelog reprova o build."
+        }
+      ],
+      "resumo": "A biblioteca ficou mais limpa e o aplicativo finalmente passou a dizer a própria versão corretamente. Sugestões, status, lista, galeria e nomes de editora foram simplificados, e versão, histórico e nome do APK passaram a nascer da mesma fonte.",
+      "destaques": [
+        "Sugestões de atualização viraram ícone contextual no topo.",
+        "Lista só com autor e menu de status compacto com ícones.",
+        "Fim do 1.2 congelado: app, histórico e APK compartilham a mesma versão."
+      ]
+    },
+    {
+      "numero": "2.6.0",
+      "titulo": "Palco vivo e changelog explicado",
+      "periodo": "2026-12-31 a 2026-12-31",
+      "versao_tecnica_original": [
+        "2.6.0 (versionCode de CI)"
+      ],
+      "resumo": "O palco da página do livro aprendeu a separar o livro do fundo sem perder a identidade da capa. A cor dominante continua mandando quando é acento, mas quando ela é o próprio fundo, o gradiente usa a complementar viva e editorial. Junto disso, o CI passou a entregar notas de lançamento detalhadas e validadas, para cada APK contar claramente o que mudou.",
+      "destaques": [
+        "Capa vermelha com texto branco ganha palco teal complementar; capa branca com texto vermelho continua vermelha.",
+        "Cores com piso de vividez em Paper, Sépia e Tinta, sem pastel lavado nem neon.",
+        "Notas detalhadas da versão no step summary e em arquivo junto do APK."
+      ],
+      "itens": [
+        {
+          "tipo": "melhoria",
+          "texto": "O gradiente da página do livro ficou inteligente: capa branca com texto vermelho continua vermelha, mas capa vermelha com texto branco ganha um palco complementar para o livro não mesclar com o fundo.",
+          "detalhe": "O sistema classifica se a cor dominante é acento ou o próprio fundo da capa usando cor de fundo, confiança, faixa superior e paleta completa. Dominante-acento vira gradiente; dominante-fundo gira 180 graus em OKLCH para a cor complementar, com transição suave nos casos limítrofes.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "As cores do palco ficaram mais vivas e presentes, sem pastel lavado e sem neon.",
+          "detalhe": "Paper, Sépia e Tinta ganharam faixas próprias de luminosidade e croma em OKLCH, com piso de vividez para cores cromáticas. A dominante-acento preserva quase todo o croma original e o complementar nasce com presença editorial, sempre separado da silhueta do livro.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Os ícones da barra de status agora acompanham a cor real do topo do gradiente.",
+          "detalhe": "O aplicativo escolhe ícones claros ou escuros pelo contraste contra a cor animada atrás da barra, com histerese para não piscar durante a troca de edição. Ao rolar para fora do gradiente, a polaridade do tema volta automaticamente.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Trocar de edição cruza direto da cor antiga para a nova, sem apagar o palco no meio.",
+          "detalhe": "A análise anterior permanece como origem do crossfade até a nova capa assentar, e uma análise já em cache semeia o primeiro frame. Com reduzir movimento ativado, a cor troca instantaneamente, sem fade de 420 ms.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "novidade",
+          "texto": "O changelog do CI ficou explicado de verdade, com notas detalhadas junto do APK.",
+          "detalhe": "Cada versão a partir da 2.1.0 ganhou resumo, destaques e explicação item a item em linguagem do usuário. O GitHub Actions valida as notas, publica tudo no step summary e anexa um arquivo Markdown de notas ao lado do APK, com versão, data, commits e instruções para instalar por cima.",
           "commits_origem": []
         }
       ]

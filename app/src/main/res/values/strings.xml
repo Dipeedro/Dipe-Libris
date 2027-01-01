@@ -637,6 +637,8 @@
     <string name="version_item_improvement">Improvements</string>
     <string name="version_item_fix">Fixes</string>
     <string name="version_item_removal">Removals</string>
+    <string name="version_history_show_details">Show explained details</string>
+    <string name="version_history_hide_details">Hide explained details</string>
     <string name="settings_about_history">Version history</string>
     <string name="settings_about_history_desc">What changed in each version.</string>
 </resources>

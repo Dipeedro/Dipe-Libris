@@ -76,6 +76,7 @@ fun VersionInfoScreen(
   val tapCounter = remember { TapCounter(clock = { System.currentTimeMillis() }) }
   DisposableEffect(tapCounter) { onDispose { tapCounter.reset() } }
   var expandedVersion by remember { mutableStateOf<String?>(BuildConfig.VERSION_NAME) }
+  var detailedVersions by remember { mutableStateOf<Set<String>>(emptySet()) }
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
 
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -184,6 +185,41 @@ fun VersionInfoScreen(
                 }
               }
               if (expanded) {
+                if (version.summary.isNotBlank()) {
+                  Text(
+                    text = version.summary,
+                    style = DipeTheme.typography.uiBodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = DipeSpacing.sm),
+                  )
+                }
+                version.highlights.forEach { highlight ->
+                  Text(
+                    text = "✦  $highlight",
+                    style = DipeTheme.typography.uiBodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = DipeSpacing.xs),
+                  )
+                }
+                if (version.items.any { it.detail.isNotBlank() }) {
+                  val detailed = version.number in detailedVersions
+                  TextButton(
+                    onClick = {
+                      detailedVersions =
+                        if (detailed) detailedVersions - version.number
+                        else detailedVersions + version.number
+                    },
+                    modifier = Modifier.testTag("version_info_details_toggle_${version.number}"),
+                  ) {
+                    Text(
+                      text =
+                        stringResource(
+                          if (detailed) R.string.version_history_hide_details
+                          else R.string.version_history_show_details
+                        )
+                    )
+                  }
+                }
                 val grouped = version.items.groupBy { it.type }
                 listOf("novidade", "melhoria", "correcao", "remocao").forEach { type ->
                   val groupItems = grouped[type].orEmpty()
@@ -207,6 +243,14 @@ fun VersionInfoScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = DipeSpacing.xs),
                       )
+                      if (version.number in detailedVersions && item.detail.isNotBlank()) {
+                        Text(
+                          text = item.detail,
+                          style = DipeTheme.typography.uiBodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.padding(start = DipeSpacing.md, top = DipeSpacing.xs),
+                        )
+                      }
                     }
                   }
                 }

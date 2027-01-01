@@ -11,8 +11,10 @@ repositório (`versionName=X.Y.Z`).
    Push comum não sobe versão sozinho.
 2. Atualize `versionName` em `version.properties`.
 3. Adicione a mesma versão, como última entrada, em
-   `tools/history/releases.json`, com título, período real e itens em
-   linguagem do usuário. Cite os commits de origem quando existirem.
+   `tools/history/releases.json`, com título, período real, `resumo`,
+   pelo menos dois `destaques` e itens em linguagem do usuário, cada um
+   com `detalhe` explicado. Cite os commits de origem quando existirem.
+   Valide com `python3 tools/history/release_notes.py --validate-only`.
 4. Antes do commit da versão, regenere o pacote histórico local:
    `python3 tools/history/generate.py --ref HEAD`. Assim os assets
    versionados incluem todos os commits citados no changelog; o CI ainda
@@ -32,6 +34,11 @@ repositório (`versionName=X.Y.Z`).
 - Depois de compilar, o CI confere o `versionName` real dentro do APK e
   renomeia o arquivo para `Dipe Libris vX.Y.Z.apk`. Esse é o nome do
   artifact baixado do GitHub Actions.
+- As notas detalhadas são obrigatórias: o CI reprova versão atual sem
+  resumo, destaques ou detalhe item a item, publica as notas completas no
+  step summary e anexa `Dipe Libris vX.Y.Z - notas.md` como artifact ao
+  lado do APK, com data, commit, versionCode, commits da versão e
+  instruções para instalar por cima sem desinstalar.
 
 Se a versão não mudar num push, o APK continua com o nome da versão atual;
 quem distingue compilações da mesma versão é o `versionCode`, o número da

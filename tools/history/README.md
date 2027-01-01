@@ -23,9 +23,12 @@ Decisões aprovadas pelo Pedro em 28/12/2026:
   aprovado (11 versões, 113 itens, numeração histórica intacta), análise
   e papel dos 145 commits, prestação de contas dos pushes e registros de
   builds conhecidos.
-- `releases.json` — versões públicas posteriores à curadoria. A última
-  entrada deve coincidir com `versionName` em `/version.properties`, a
-  fonte única da versão atual (ver `/VERSIONING.md`).
+- `releases.json` — versões públicas posteriores à curadoria, com
+  resumo, destaques e detalhe explicado por item. A última entrada deve
+  coincidir com `versionName` em `/version.properties`, a fonte única da
+  versão atual (ver `/VERSIONING.md`).
+- `release_notes.py` — valida as notas detalhadas e gera o Markdown do
+  step summary e do artifact de notas do CI a partir da mesma fonte.
 - `generate.py` — gerador (somente biblioteca padrão do Python). Lê o
   git alcançável de `--ref`, mescla a curadoria por hash e escreve
   `app/src/main/assets/history/` (meta, changelog, índice, detalhe,

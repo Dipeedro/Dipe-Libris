@@ -44,7 +44,7 @@ class DevModeHistoryTest {
   fun buildIdentityDistinguishesCiRerunsOfSameCommit() {
     val first =
       BuildIdentity(
-        publicVersion = "2.5.0",
+        publicVersion = "2.6.0",
         versionCode = 1146,
         ciRunNumber = "146",
         ciRunAttempt = "1",
@@ -65,7 +65,7 @@ class DevModeHistoryTest {
   fun localBuildIdentityIsHonestFallback() {
     val identity = BuildIdentity.fromBuildConfig()
     // Local/test builds have no CI injection: no invented provenance.
-    assertEquals("2.5.0", identity.publicVersion)
+    assertEquals("2.6.0", identity.publicVersion)
     if (identity.ciRunNumber.isBlank()) {
       assertTrue(identity.isLocal)
       assertTrue(identity.summary().contains("build local"))
@@ -78,21 +78,27 @@ class DevModeHistoryTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repository = HistoryRepository(context)
     val meta = repository.meta()
-    assertEquals(16, meta.totalPublicVersions)
-    assertEquals(144, meta.totalPublicItems)
-    assertEquals("2.5.0", meta.currentVersion)
+    assertEquals(17, meta.totalPublicVersions)
+    assertEquals(149, meta.totalPublicItems)
+    assertEquals("2.6.0", meta.currentVersion)
     assertEquals(145, meta.totalCuratedCommits)
     assertTrue(meta.totalCommits >= 145)
 
     val changelog = repository.changelog()
-    assertEquals(16, changelog.versions.size)
-    assertEquals(144, changelog.versions.sumOf { it.items.size })
-    assertEquals("2.5.0", changelog.currentVersion)
-    assertEquals("2.5.0", changelog.versions.last().number)
+    assertEquals(17, changelog.versions.size)
+    assertEquals(149, changelog.versions.sumOf { it.items.size })
+    assertEquals("2.6.0", changelog.currentVersion)
+    assertEquals("2.6.0", changelog.versions.last().number)
     assertEquals(
-      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0"),
+      listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.8.1", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0"),
       changelog.versions.map { it.number },
     )
+
+    changelog.versions.drop(11).forEach { version ->
+      assertTrue(version.summary.length >= 60)
+      assertTrue(version.highlights.size >= 2)
+      assertTrue(version.items.all { it.detail.length >= 60 })
+    }
 
     val index = repository.commitIndex()
     assertEquals(meta.totalCommits, index.size)
@@ -192,7 +198,7 @@ class DevModeHistoryTest {
     composeTestRule.onNodeWithTag("version_info_current_version").assertIsDisplayed()
     composeTestRule.waitUntil(timeoutMillis = 10_000) {
       try {
-        composeTestRule.onNodeWithTag("version_info_2.5.0").assertExists()
+        composeTestRule.onNodeWithTag("version_info_2.6.0").assertExists()
         composeTestRule.onNodeWithTag("version_info_current_badge").assertExists()
         true
       } catch (t: Throwable) {
@@ -212,6 +218,13 @@ class DevModeHistoryTest {
   fun commitFilterSearchesHashSeqAndFilters() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repository = HistoryRepository(context)
+    val changelog = repository.changelog()
+    changelog.versions.drop(11).forEach { version ->
+      assertTrue(version.summary.length >= 60)
+      assertTrue(version.highlights.size >= 2)
+      assertTrue(version.items.all { it.detail.length >= 60 })
+    }
+
     val index = repository.commitIndex()
     val details = repository.commitDetails().associateBy { it.seq }
 
