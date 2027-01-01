@@ -241,6 +241,8 @@ class LibraryUiPackageTest {
     composeTestRule.onNodeWithTag("library_list_author_7", useUnmergedTree = true).assertExists()
     composeTestRule.onNodeWithText("Caju", useUnmergedTree = true).assertExists()
     composeTestRule.onNodeWithText("Caju, Coautor, Organizador").assertDoesNotExist()
+    // No language tag in list view either (edition language is "en", app language pt-BR).
+    composeTestRule.onNodeWithText("EN").assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("library_list_more_7").performClick()
     composeTestRule.onNodeWithTag("library_list_action_status_7").performClick()

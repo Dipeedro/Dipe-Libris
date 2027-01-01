@@ -160,7 +160,6 @@ import com.example.core.designsystem.components.EditorialMetadataStrip
 import com.example.core.designsystem.components.EditorialProgressBar
 import com.example.core.designsystem.components.EditorialSurfaceCard
 import com.example.core.designsystem.components.MicroMetadataItem
-import com.example.core.designsystem.components.MinimalLanguageBadge
 import com.example.core.designsystem.components.readingStatusAccentColor
 import com.example.core.designsystem.components.readingStatusLabel
 import com.example.core.localization.LocalAppLanguage
@@ -2313,24 +2312,14 @@ private fun LibraryListRow(
           modifier = Modifier.weight(1f),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Row(
+          Text(
+            text = book.title,
+            style = DipeTheme.typography.bookListTitle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DipeSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = book.title,
-              style = DipeTheme.typography.bookListTitle,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f),
-            )
-            MinimalLanguageBadge(
-              languageTag = book.primaryEdition?.language,
-              hideIfMatchesAppLanguage = true,
-            )
-          }
+          )
           Text(
             text = libraryListAuthor(book.author),
             style = DipeTheme.typography.bookAuthor,

@@ -366,7 +366,8 @@ class LibraryTypographyTest {
     composeTestRule
       .onNodeWithText("${context.getString(R.string.status_reading)} · 50%", useUnmergedTree = true)
       .assertIsDisplayed()
-    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertIsDisplayed()
+    // List no longer shows the language tag.
+    composeTestRule.onNodeWithText("EN", useUnmergedTree = true).assertDoesNotExist()
 
     composeTestRule.onNodeWithTag("library_list_more_1").performClick()
     composeTestRule.waitForIdle()
