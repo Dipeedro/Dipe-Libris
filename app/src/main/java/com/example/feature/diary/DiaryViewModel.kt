@@ -10,6 +10,8 @@ import com.example.core.model.DiaryEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -23,6 +25,8 @@ sealed interface DiaryUiState {
   data class Loaded(
     val book: CatalogBook,
     val entries: List<DiaryEntry>,
+    val isSaving: Boolean = false,
+    val saveFailed: Boolean = false,
   ) : DiaryUiState
 
   @Immutable data object NotFound : DiaryUiState
@@ -34,17 +38,24 @@ class DiaryViewModel(
   libraryRepository: LibraryRepository,
 ) : ViewModel() {
 
+  private val isSaving = MutableStateFlow(false)
+  private val saveFailed = MutableStateFlow(false)
+
   val uiState: StateFlow<DiaryUiState> =
     combine(
         libraryRepository.observeBook(workId),
         diaryRepository.observeEntriesForWork(workId),
-      ) { book, entries ->
+        isSaving,
+        saveFailed,
+      ) { book, entries, saving, failed ->
         if (book == null) {
           DiaryUiState.NotFound
         } else {
           DiaryUiState.Loaded(
             book = book,
             entries = entries,
+            isSaving = saving,
+            saveFailed = failed,
           )
         }
       }
@@ -55,15 +66,45 @@ class DiaryViewModel(
         initialValue = DiaryUiState.Loading,
       )
 
-  fun addEntry(content: String, onSaved: () -> Unit = {}) {
-    if (content.isBlank()) return
+  fun addEntry(content: String, onResult: (Boolean) -> Unit = {}) {
+    if (content.isBlank() || isSaving.value) {
+      onResult(false)
+      return
+    }
+    isSaving.value = true
+    saveFailed.value = false
     viewModelScope.launch {
-      diaryRepository.addEntry(content = content, workId = workId)
-      onSaved()
+      var success = false
+      try {
+        diaryRepository.addEntry(content = content, workId = workId)
+        success = true
+      } catch (e: CancellationException) {
+        isSaving.value = false
+        throw e
+      } catch (_: Exception) {
+        saveFailed.value = true
+      } finally {
+        isSaving.value = false
+      }
+      onResult(success)
     }
   }
 
   fun deleteEntry(entryId: Long) {
-    viewModelScope.launch { diaryRepository.deleteEntry(entryId) }
+    if (isSaving.value) return
+    isSaving.value = true
+    saveFailed.value = false
+    viewModelScope.launch {
+      try {
+        diaryRepository.deleteEntry(entryId)
+      } catch (e: CancellationException) {
+        isSaving.value = false
+        throw e
+      } catch (_: Exception) {
+        saveFailed.value = true
+      } finally {
+        isSaving.value = false
+      }
+    }
   }
 }

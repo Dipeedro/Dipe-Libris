@@ -909,6 +909,61 @@
           "commits_origem": []
         }
       ]
+    },
+    {
+      "numero": "2.8.0",
+      "titulo": "Página do livro sem caminhos mortos nem escritas frágeis",
+      "periodo": "2027-01-01 a 2027-01-01",
+      "versao_tecnica_original": [
+        "2.8.0 (versionCode de CI)"
+      ],
+      "resumo": "A Etapa 1 da auditoria da página do livro fechou os riscos de integridade sem mudar o visual aprovado: escritas agora mostram salvamento e erro sem descartar o rascunho, sugestões obsoletas não sobrescrevem edição manual, contribuidores sobrevivem à edição da obra, a jornada virou máquina de estados idempotente, sempre existe uma edição principal e o diário do livro finalmente é alcançável pela página.",
+      "destaques": [
+        "Falha ao salvar mantém a folha aberta com o rascunho e mostra o erro.",
+        "Sugestão antiga, manual ou de outra edição não sobrescreve mais nada.",
+        "Editar autor e título original preserva organizadores e a identidade do autor.",
+        "Concluir, abandonar, reler e tocar no status atual não duplicam jornadas.",
+        "Diário alcançável pela página do livro para criar e ler notas."
+      ],
+      "itens": [
+        {
+          "tipo": "correção",
+          "texto": "Escritas da página do livro têm salvamento, erro e rascunho protegido.",
+          "detalhe": "Antes cada folha fechava no toque em salvar e a escrita rodava em segundo plano sem canal de erro: se o banco falhasse, o texto digitado já tinha sido descartado e a exceção podia derrubar a tela. Agora cada operação tem estado pendente e erro próprios, a folha só fecha depois do sucesso, fechar por gesto, scrim ou voltar fica travado enquanto salva, e uma faixa editorial discreta mostra Salvando ou o erro com o rascunho intacto para tentar de novo. Apagar o livro também não pisca mais a tela de não encontrado nem fecha outra rota: a navegação remove exatamente a entrada daquele detalhe, e voltar fica bloqueado durante a remoção.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correção",
+          "texto": "Sugestões de metadados são revalidadas e atômicas.",
+          "detalhe": "Aceitar uma sugestão agora reserva a sugestão pendente e grava o campo na mesma transação, relendo o valor atual antes de aplicar. Se você editou editora, páginas, sinopse ou outro campo manualmente depois que a sugestão nasceu, se o campo está protegido pela máscara de edição manual ou capa personalizada, se a edição pertence a outra obra ou se o campo é desconhecido, a sugestão é descartada sem tocar nos seus dados. Aceitar duas vezes não reaplica nada e rejeitar nunca transforma uma sugestão já aceita em rejeitada.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correção",
+          "texto": "Editar a obra preserva contribuidores e a identidade do autor.",
+          "detalhe": "Editar título, autor e título original passou pelo mesmo caminho: só os papéis de autor e coautor são substituídos, então organizador e outros contribuidores de obra que o editor nem mostra continuam vinculados. Corrigir a grafia do mesmo autor na mesma posição mantém a mesma linha de contribuidor, com identidade confirmada, foto e biografia, em vez de criar uma pessoa nova sem identificação e orfanar a antiga. O título original entra na máscara de edição manual quando muda.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correção",
+          "texto": "Jornada e status viraram máquina de estados idempotente.",
+          "detalhe": "Progresso, conclusão, abandono e troca de exemplar só agem numa jornada ativa de verdade: concluir duas vezes não duplica log, abandonar um livro concluído não o reabre como interrompido, progresso não entra em sessão encerrada e desfazer uma conclusão antiga não sobrescreve o estado atual. Começar uma releitura com uma leitura já ativa mantém a leitura atual em vez de abandoná-la, então o toque duplo não destrói a releitura recém-criada. Tocar no status já selecionado na régua também não cria jornada sintética nova.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correção",
+          "texto": "Sempre existe uma edição principal, e ela pertence ao livro.",
+          "detalhe": "Apagar a edição principal promove a edição restante, desmarcar a principal de uma edição entre várias promove outra em vez de deixar o livro sem principal, e desmarcar a única edição a mantém principal. Definir principal, apagar ou editar uma edição de outra obra é recusado na camada de dados, não só escondido pela interface.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Folhas não reabrem sozinhas e o diário é alcançável.",
+          "detalhe": "As onze flags independentes das folhas ganharam abertura exclusiva e reconciliação com os dados: sugestões vazias, comparação sem duas edições, progresso sem jornada ativa e edição ou exemplar removido limpam a flag em vez de deixar a folha armada para reabrir sozinha depois, sem fechar a folha cuja escrita ainda está em andamento. A seção de notas ganhou cabeçalho do diário com ação para abrir o diário do livro, o texto vazio e os cartões de prévia também abrem o diário, e criar nota lá tem salvamento protegido: falha mantém o texto, toque duplo não duplica e o rascunho sobrevive à rotação.",
+          "commits_origem": []
+        }
+      ]
     }
+
   ]
 }

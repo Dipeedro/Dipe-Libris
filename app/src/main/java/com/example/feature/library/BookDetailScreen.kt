@@ -6,7 +6,9 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -105,35 +108,38 @@ internal fun BookDetailScreen(
   onToggleFavorite: (Boolean) -> Unit,
   onUpdateStatus: (ReadingStatus) -> Unit,
   onOpenDiary: () -> Unit,
-  onConfirmDelete: () -> Unit,
+  onConfirmDelete: ((Boolean) -> Unit) -> Unit,
   onOpenAuthor: (Long) -> Unit = {},
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   onSelectEdition: (Long) -> Unit = {},
-  onUpdateWorkMetadata: (title: String, author: String) -> Unit = { _, _ -> },
-  onAddEdition: (EditionEditorSubmission) -> Unit = {},
-  onUpdateEdition: (edition: Edition, pickedCoverUri: Uri?, removeCover: Boolean) -> Unit = { _, _, _ -> },
+  onUpdateWorkMetadata: (title: String, author: String, originalTitle: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, onResult -> onResult(true) },
+  onAddEdition: (EditionEditorSubmission, (Boolean) -> Unit) -> Unit = { _, onResult -> onResult(true) },
+  onUpdateEdition: (edition: Edition, pickedCoverUri: Uri?, removeCover: Boolean, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, onResult -> onResult(true) },
   onSetPrimaryEdition: (Long) -> Unit = {},
-  onDeleteEdition: (Long) -> Unit = {},
-  onAddCopy: (editionId: Long, CopyEditorSubmission) -> Unit = { _, _ -> },
-  onUpdateCopy: (BookCopy, setAsActiveReadingCopy: Boolean) -> Unit = { _, _ -> },
-  onDeleteCopy: (Long) -> Unit = {},
-  onStartJourney: (copyId: Long?, note: String?) -> Unit = { _, _ -> },
-  onStartReread: (copyId: Long?, note: String?) -> Unit = { _, _ -> },
-  onUpdateProgressByPage: (sessionId: Long, page: Int, note: String?) -> Unit = { _, _, _ -> },
-  onUpdateProgressByPercent: (sessionId: Long, percent: Float, note: String?) -> Unit = { _, _, _ -> },
+  onDeleteEdition: (Long, (Boolean) -> Unit) -> Unit = { _, onResult -> onResult(true) },
+  onAddCopy: (editionId: Long, CopyEditorSubmission, (Boolean) -> Unit) -> Unit = { _, _, onResult -> onResult(true) },
+  onUpdateCopy: (BookCopy, setAsActiveReadingCopy: Boolean, onResult: (Boolean) -> Unit) -> Unit = { _, _, onResult -> onResult(true) },
+  onDeleteCopy: (Long, (Boolean) -> Unit) -> Unit = { _, onResult -> onResult(true) },
+  onStartJourney: (copyId: Long?, note: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, onResult -> onResult(true) },
+  onStartReread: (copyId: Long?, note: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, onResult -> onResult(true) },
+  onUpdateProgressByPage: (sessionId: Long, page: Int, note: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, onResult -> onResult(true) },
+  onUpdateProgressByPercent: (sessionId: Long, percent: Float, note: String?, onResult: (Boolean) -> Unit) -> Unit = { _, _, _, onResult -> onResult(true) },
   onPauseJourney: (Long) -> Unit = {},
   onResumeJourney: (Long) -> Unit = {},
   onCompleteJourney: (Long) -> Unit = {},
-  onCompleteJourneyWithUndo: (sessionId: Long, note: String?) -> Unit = { id, _ ->
-    onCompleteJourney(id)
-  },
+  onCompleteJourneyWithUndo: (sessionId: Long, note: String?, onResult: (Boolean) -> Unit) -> Unit =
+    { id, _, onResult ->
+      onCompleteJourney(id)
+      onResult(true)
+    },
   onProgressUpdated: () -> Unit = {},
   onSwitchActiveCopy: (sessionId: Long, copyId: Long) -> Unit = { _, _ -> },
   onCheckMetadataUpdates: () -> Unit = {},
   onAcceptSuggestion: (Long) -> Unit = {},
   onRejectSuggestion: (Long) -> Unit = {},
-  onUpdateWorkDetails: (Work) -> Unit = {},
+  onUpdateWorkDetails: (Work, (Boolean) -> Unit) -> Unit = { _, onResult -> onResult(true) },
+  onDismissOperationError: () -> Unit = {},
   onToggleFeaturedOnHome: (Boolean) -> Unit = {},
   topInsetPadding: Dp = 0.dp,
   bottomInsetPadding: Dp = 0.dp,
@@ -166,7 +172,10 @@ internal fun BookDetailScreen(
   val resources = LocalContext.current.resources
   val sensory = rememberSensoryDispatcher()
   val horizontalPadding = DipeSpacing.horizontalMargin(widthClass)
-  val modalState = rememberBookDetailModalState()
+  val modalState =
+    remember((uiState as? BookDetailUiState.Loaded)?.detail?.work?.id) {
+      BookDetailModalState()
+    }
 
   val actions =
     BookDetailActions(
@@ -305,19 +314,19 @@ internal fun BookDetailScreen(
                         workStatus = work.status,
                         focusedEditionId = focusedEdition?.id,
                         language = language,
-                        onOpenProgress = { modalState.showQuickProgressSheet = true },
+                        onOpenProgress = { modalState.openQuickProgress() },
                         onStartReading = { mode ->
                           when (val resolution = resolveStartJourneyAction(editions)) {
                             StartJourneyResolution.NoEdition -> Unit
-                            is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null)
-                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyMode = mode
+                            is StartJourneyResolution.Direct -> actions.onStartJourney(resolution.copyId, null) {}
+                            StartJourneyResolution.ChooseEdition -> modalState.openStartJourney(mode)
                           }
                         },
                         onStartReread = {
                           when (val resolution = resolveStartJourneyAction(editions)) {
                             StartJourneyResolution.NoEdition -> Unit
-                            is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null)
-                            StartJourneyResolution.ChooseEdition -> modalState.startJourneyMode = StartJourneyMode.REREAD
+                            is StartJourneyResolution.Direct -> actions.onStartReread(resolution.copyId, null) {}
+                            StartJourneyResolution.ChooseEdition -> modalState.openStartJourney(StartJourneyMode.REREAD)
                           }
                         },
                         onPause = { activeJourney?.let { actions.onPauseJourney(it.session.id) } },
@@ -352,7 +361,7 @@ internal fun BookDetailScreen(
                       language = language,
                       horizontalPadding = horizontalPadding,
                       onNavigateBack = actions.onNavigateBack,
-                      onOpenEditActions = { modalState.showEditActionsSheet = true },
+                      onOpenEditActions = { modalState.openEditActions() },
                       onToggleFavorite = actions.onToggleFavorite,
                       topInsetPadding = topInsetPadding,
                       sharedCoverSuppressEntrance = sharedCoverSuppressEntrance,
@@ -368,7 +377,7 @@ internal fun BookDetailScreen(
                           ?.contributorId,
                       onOpenAuthor = onOpenAuthor,
                       pendingSuggestionsCount = detail.pendingSuggestions.size,
-                      onReviewSuggestions = { modalState.showSuggestionsSheet = true },
+                      onReviewSuggestions = { modalState.openSuggestions() },
                       targetHeight = heroTargetHeight,
                     )
                   }.first().measure(looseConstraints)
@@ -437,13 +446,46 @@ internal fun BookDetailScreen(
               }
             }
 
+            item(key = "detail_diary_header", contentType = "diary_header") {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = stringResource(R.string.nav_diary),
+                  style = MaterialTheme.typography.headlineSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                  onClick = actions.onOpenDiary,
+                  modifier = Modifier.testTag("book_detail_open_diary_button"),
+                ) {
+                  Text(
+                    text =
+                      stringResource(
+                        if (diaryNotes.isEmpty()) {
+                          R.string.diary_new_entry
+                        } else {
+                          R.string.book_detail_open_diary
+                        }
+                      ),
+                    style = DipeTheme.typography.uiLabel,
+                  )
+                }
+              }
+            }
             if (diaryNotes.isEmpty()) {
               item(key = "detail_no_notes", contentType = "empty_notes") {
                 Text(
                   text = stringResource(R.string.book_detail_no_notes),
                   style = DipeTheme.typography.uiBody,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
+                  modifier =
+                    Modifier.padding(horizontal = horizontalPadding)
+                      .clickable(onClick = actions.onOpenDiary)
+                      .testTag("book_detail_no_notes_open_diary"),
                 )
               }
             } else {
@@ -456,7 +498,10 @@ internal fun BookDetailScreen(
                 DiaryNotePreviewCard(
                   note = note,
                   language = language,
-                  modifier = Modifier.padding(horizontal = horizontalPadding),
+                  modifier =
+                    Modifier.padding(horizontal = horizontalPadding)
+                      .clickable(onClick = actions.onOpenDiary)
+                      .testTag("book_detail_note_preview_${note.id}"),
                 )
               }
             }
@@ -481,6 +526,9 @@ internal fun BookDetailScreen(
         isCheckingUpdates = uiState.isCheckingUpdates,
         isFeaturedOnHome = uiState.isFeaturedOnHome,
         isDeleting = uiState.isDeleting,
+        pendingOperations = uiState.pendingOperations,
+        operationError = uiState.operationError,
+        onDismissOperationError = onDismissOperationError,
       )
     }
   }

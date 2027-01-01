@@ -48,6 +48,7 @@ internal fun StartReadingJourneySheet(
   preferredEditionId: Long?,
   onDismiss: () -> Unit,
   onStart: (copyId: Long?, note: String?) -> Unit,
+  isSaving: Boolean = false,
 ) {
   val allOptions =
     remember(editions) {
@@ -71,6 +72,7 @@ internal fun StartReadingJourneySheet(
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
+    dismissEnabled = !isSaving,
     dismissOnBackPress = false,
   ) { requestDismiss ->
     Column(

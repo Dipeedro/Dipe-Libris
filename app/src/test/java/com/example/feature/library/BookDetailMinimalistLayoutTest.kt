@@ -305,7 +305,8 @@ class BookDetailMinimalistLayoutTest {
 
     // Redundant Add Copy, Edit Copy, and Open Diary actions are no longer inline in Book Detail
     composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToNode(hasTestTag("book_detail_open_diary_button"))
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_copy_100").assertDoesNotExist()
     val statusBounds =
       composeTestRule.onNodeWithTag("book_detail_status_reading").getUnclippedBoundsInRoot()

@@ -79,6 +79,7 @@ fun CopyEditorSheet(
   onDismiss: () -> Unit,
   onSave: (CopyEditorSubmission) -> Unit,
   onDeleteCopy: (() -> Unit)? = null,
+  isSaving: Boolean = false,
 ) {
   val isEditing = initialCopy != null
 
@@ -128,6 +129,7 @@ fun CopyEditorSheet(
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
+    dismissEnabled = !isSaving,
     dismissOnBackPress = false,
   ) { requestDismiss ->
     Column(

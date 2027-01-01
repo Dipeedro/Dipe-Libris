@@ -42,9 +42,11 @@ fun MetadataSuggestionsSheet(
   onAccept: (Long) -> Unit,
   onReject: (Long) -> Unit,
   onDismiss: () -> Unit,
+  isSaving: Boolean = false,
 ) {
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
+    dismissEnabled = !isSaving,
     scrollableContent = false,
   ) { _ ->
     Column(

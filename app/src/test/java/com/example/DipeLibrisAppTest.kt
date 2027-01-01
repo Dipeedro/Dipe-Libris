@@ -153,7 +153,8 @@ class DipeLibrisAppTest {
         composeTestRule.onAllNodes(hasTestTag("book_detail_lazy_column")).fetchSemanticsNodes().isNotEmpty()
     }
 
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToNode(hasTestTag("book_detail_open_diary_button"))
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
 
     // Navigate back to Library grid and confirm the book appears in the catalog

@@ -138,7 +138,7 @@ class BookDetailSimplificationTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onStartJourney = { copyId, _ ->
+            onStartJourney = { copyId, _, onResult -> onResult(true);
               startedCopyId = copyId
               startedCount++
             },
@@ -181,7 +181,7 @@ class BookDetailSimplificationTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onStartReread = { copyId, _ ->
+            onStartReread = { copyId, _, onResult -> onResult(true);
               rereadCopyId = copyId
               rereadCount++
             },
@@ -218,7 +218,7 @@ class BookDetailSimplificationTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onStartJourney = { _, _ -> startedCount++ },
+            onStartJourney = { _, _, onResult -> startedCount++; onResult(true) },
           )
         }
       }
@@ -258,8 +258,8 @@ class BookDetailSimplificationTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onStartJourney = { _, _ -> started = true },
-            onStartReread = { _, _ -> reread = true },
+            onStartJourney = { _, _, onResult -> started = true; onResult(true) },
+            onStartReread = { _, _, onResult -> reread = true; onResult(true) },
           )
         }
       }
@@ -313,7 +313,8 @@ class BookDetailSimplificationTest {
     // Removed from main Book Detail scroll body
     composeTestRule.onNodeWithTag("book_detail_add_copy_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("book_detail_edit_edition_button").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToNode(hasTestTag("book_detail_open_diary_button"))
+    composeTestRule.onNodeWithTag("book_detail_open_diary_button").assertIsDisplayed()
 
     // Historical note remains readable (status pills now live in the
     // anchored first fold, so scroll to the note itself)

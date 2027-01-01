@@ -84,6 +84,7 @@ fun EditionEditorSheet(
   initialEdition: Edition?,
   onDismiss: () -> Unit,
   onSave: (EditionEditorSubmission) -> Unit,
+  isSaving: Boolean = false,
 ) {
   val isEditing = initialEdition != null
 
@@ -144,6 +145,7 @@ fun EditionEditorSheet(
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
+    dismissEnabled = !isSaving,
     dismissOnBackPress = false,
   ) { requestDismiss ->
     Column(

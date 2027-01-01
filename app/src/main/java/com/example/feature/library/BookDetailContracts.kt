@@ -12,6 +12,7 @@ import com.example.core.designsystem.components.editionFormatLabel
 import com.example.core.localization.LocaleManager
 import com.example.core.model.AppLanguage
 import com.example.core.model.BookCopy
+import com.example.core.model.BookDetailAggregate
 import com.example.core.model.Edition
 import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
@@ -21,31 +22,31 @@ internal data class BookDetailActions(
   val onToggleFavorite: (Boolean) -> Unit,
   val onUpdateStatus: (ReadingStatus) -> Unit,
   val onOpenDiary: () -> Unit,
-  val onConfirmDelete: () -> Unit,
+  val onConfirmDelete: ((Boolean) -> Unit) -> Unit,
   val onNavigateBack: () -> Unit,
   val onSelectEdition: (Long) -> Unit,
-  val onUpdateWorkMetadata: (title: String, author: String) -> Unit,
-  val onAddEdition: (EditionEditorSubmission) -> Unit,
-  val onUpdateEdition: (edition: Edition, pickedCoverUri: Uri?, removeCover: Boolean) -> Unit,
+  val onUpdateWorkMetadata: (title: String, author: String, originalTitle: String?, onResult: (Boolean) -> Unit) -> Unit,
+  val onAddEdition: (EditionEditorSubmission, (Boolean) -> Unit) -> Unit,
+  val onUpdateEdition: (edition: Edition, pickedCoverUri: Uri?, removeCover: Boolean, onResult: (Boolean) -> Unit) -> Unit,
   val onSetPrimaryEdition: (Long) -> Unit,
-  val onDeleteEdition: (Long) -> Unit,
-  val onAddCopy: (editionId: Long, CopyEditorSubmission) -> Unit,
-  val onUpdateCopy: (BookCopy, setAsActiveReadingCopy: Boolean) -> Unit,
-  val onDeleteCopy: (Long) -> Unit,
-  val onStartJourney: (copyId: Long?, note: String?) -> Unit,
-  val onStartReread: (copyId: Long?, note: String?) -> Unit,
-  val onUpdateProgressByPage: (sessionId: Long, page: Int, note: String?) -> Unit,
-  val onUpdateProgressByPercent: (sessionId: Long, percent: Float, note: String?) -> Unit,
+  val onDeleteEdition: (Long, (Boolean) -> Unit) -> Unit,
+  val onAddCopy: (editionId: Long, CopyEditorSubmission, (Boolean) -> Unit) -> Unit,
+  val onUpdateCopy: (BookCopy, setAsActiveReadingCopy: Boolean, onResult: (Boolean) -> Unit) -> Unit,
+  val onDeleteCopy: (Long, (Boolean) -> Unit) -> Unit,
+  val onStartJourney: (copyId: Long?, note: String?, onResult: (Boolean) -> Unit) -> Unit,
+  val onStartReread: (copyId: Long?, note: String?, onResult: (Boolean) -> Unit) -> Unit,
+  val onUpdateProgressByPage: (sessionId: Long, page: Int, note: String?, onResult: (Boolean) -> Unit) -> Unit,
+  val onUpdateProgressByPercent: (sessionId: Long, percent: Float, note: String?, onResult: (Boolean) -> Unit) -> Unit,
   val onPauseJourney: (Long) -> Unit,
   val onResumeJourney: (Long) -> Unit,
   val onCompleteJourney: (Long) -> Unit,
-  val onCompleteJourneyWithUndo: (sessionId: Long, note: String?) -> Unit,
+  val onCompleteJourneyWithUndo: (sessionId: Long, note: String?, onResult: (Boolean) -> Unit) -> Unit,
   val onProgressUpdated: () -> Unit,
   val onSwitchActiveCopy: (sessionId: Long, copyId: Long) -> Unit,
   val onCheckMetadataUpdates: () -> Unit,
   val onAcceptSuggestion: (Long) -> Unit,
   val onRejectSuggestion: (Long) -> Unit,
-  val onUpdateWorkDetails: (Work) -> Unit,
+  val onUpdateWorkDetails: (Work, (Boolean) -> Unit) -> Unit,
   val onToggleFeaturedOnHome: (Boolean) -> Unit = {},
 )
 
@@ -76,6 +77,84 @@ internal class BookDetailModalState {
   var showComparisonSheet by mutableStateOf(false)
   var showEditActionsSheet by mutableStateOf(false)
   var showSuggestionsSheet by mutableStateOf(false)
+
+  fun dismissAll() {
+    editionPendingDelete = null
+    showWorkEditSheet = false
+    showAddEditionSheet = false
+    editingEdition = null
+    addingCopyForEditionId = null
+    editingCopy = null
+    showQuickProgressSheet = false
+    startJourneyMode = null
+    showComparisonSheet = false
+    showEditActionsSheet = false
+    showSuggestionsSheet = false
+  }
+
+  fun openEditActions() { dismissAll(); showEditActionsSheet = true }
+  fun openWorkEdit() { dismissAll(); showWorkEditSheet = true }
+  fun openAddEdition() { dismissAll(); showAddEditionSheet = true }
+  fun openEditionEdit(edition: Edition) { dismissAll(); editingEdition = edition }
+  fun openAddCopy(editionId: Long) { dismissAll(); addingCopyForEditionId = editionId }
+  fun openCopyEdit(copy: BookCopy) { dismissAll(); editingCopy = copy }
+  fun openQuickProgress() { dismissAll(); showQuickProgressSheet = true }
+  fun openStartJourney(mode: StartJourneyMode) { dismissAll(); startJourneyMode = mode }
+  fun openComparison() { dismissAll(); showComparisonSheet = true }
+  fun openSuggestions() { dismissAll(); showSuggestionsSheet = true }
+  fun requestDeleteEdition(edition: Edition) { dismissAll(); editionPendingDelete = edition }
+
+  /**
+   * Drops flags whose target no longer exists, so a sheet can never reopen
+   * by itself when its condition becomes true again later. A sheet whose
+   * write is in flight is left alone: its draft is still being saved.
+   */
+  fun reconcile(
+    detail: BookDetailAggregate,
+    pendingOperations: Set<BookDetailOperation> = emptySet(),
+  ) {
+    if (detail.activeJourney == null &&
+      BookDetailOperation.PROGRESS !in pendingOperations
+    ) {
+      showQuickProgressSheet = false
+    }
+    if (detail.editions.size < 2) {
+      showComparisonSheet = false
+      if (BookDetailOperation.START_JOURNEY !in pendingOperations) {
+        startJourneyMode = null
+      }
+    }
+    if (detail.pendingSuggestions.isEmpty() &&
+      BookDetailOperation.SUGGESTION !in pendingOperations
+    ) {
+      showSuggestionsSheet = false
+    }
+    if (editingEdition != null &&
+      detail.editions.none { it.edition.id == editingEdition?.id } &&
+      BookDetailOperation.EDIT_EDITION !in pendingOperations
+    ) {
+      editingEdition = null
+    }
+    if (addingCopyForEditionId != null &&
+      detail.editions.none { it.edition.id == addingCopyForEditionId } &&
+      BookDetailOperation.ADD_COPY !in pendingOperations
+    ) {
+      addingCopyForEditionId = null
+    }
+    if (editionPendingDelete != null &&
+      detail.editions.none { it.edition.id == editionPendingDelete?.id } &&
+      BookDetailOperation.DELETE_EDITION !in pendingOperations
+    ) {
+      editionPendingDelete = null
+    }
+    if (editingCopy != null &&
+      detail.editions.flatMap { it.copies }.none { it.id == editingCopy?.id } &&
+      BookDetailOperation.EDIT_COPY !in pendingOperations &&
+      BookDetailOperation.DELETE_COPY !in pendingOperations
+    ) {
+      editingCopy = null
+    }
+  }
 }
 
 @Composable

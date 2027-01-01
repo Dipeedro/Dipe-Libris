@@ -771,8 +771,8 @@ class Phase2UiFlowsTest {
                 uiState = current.copy(focusedEditionId = targetId)
               }
             },
-            onUpdateCopy = { copy, setAsActive -> updatedCopyPair = copy.id to setAsActive },
-            onUpdateWorkDetails = { updatedWorkDetails = it },
+            onUpdateCopy = { copy, setAsActive, onResult -> updatedCopyPair = copy.id to setAsActive; onResult(true) },
+            onUpdateWorkDetails = { work, onResult -> updatedWorkDetails = work; onResult(true) },
           )
         }
       }

@@ -139,6 +139,9 @@
     <string name="book_detail_notes_section">Notas do diário</string>
     <string name="book_detail_open_diary">Abrir diário do livro</string>
     <string name="book_detail_no_notes">Nenhuma nota associada a este livro.</string>
+    <string name="book_detail_operation_saving">A guardar…</string>
+    <string name="book_detail_operation_failed">Não foi possível guardar. O rascunho continua aqui. Tente novamente.</string>
+    <string name="diary_save_failed">Não foi possível guardar a nota. O texto continua aqui. Tente novamente.</string>
     <string name="book_detail_delete">Remover da biblioteca</string>
     <string name="book_detail_delete_are_you_sure">Tem certeza?</string>
     <string name="book_detail_delete_cancel_accessibility">Cancelar remoção da biblioteca</string>

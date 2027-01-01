@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,8 +41,10 @@ fun NewDiaryEntrySheet(
   bookTitle: String,
   onDismiss: () -> Unit,
   onSave: (content: String) -> Unit,
+  isSaving: Boolean = false,
+  saveFailed: Boolean = false,
 ) {
-  var content by remember { mutableStateOf("") }
+  var content by rememberSaveable(bookTitle) { mutableStateOf("") }
 
   val textFieldColors =
     OutlinedTextFieldDefaults.colors(
@@ -53,6 +56,7 @@ fun NewDiaryEntrySheet(
 
     EditorialModalBottomSheet(
       onDismissRequest = onDismiss,
+      dismissEnabled = !isSaving,
       dismissOnBackPress = false,
     ) { requestDismiss ->
     Column(
@@ -94,6 +98,15 @@ fun NewDiaryEntrySheet(
         modifier = Modifier.fillMaxWidth().testTag("diary_entry_content_input"),
       )
 
+      if (saveFailed) {
+        Text(
+          text = stringResource(R.string.diary_save_failed),
+          style = DipeTheme.typography.uiBodySmall,
+          color = MaterialTheme.colorScheme.error,
+          modifier = Modifier.testTag("diary_save_error"),
+        )
+      }
+
       Spacer(modifier = Modifier.height(DipeSpacing.xs))
 
       Row(
@@ -116,7 +129,7 @@ fun NewDiaryEntrySheet(
               onSave(content.trim())
             }
           },
-          enabled = content.isNotBlank(),
+          enabled = content.isNotBlank() && !isSaving,
           shape = CircleShape,
           colors =
             ButtonDefaults.buttonColors(

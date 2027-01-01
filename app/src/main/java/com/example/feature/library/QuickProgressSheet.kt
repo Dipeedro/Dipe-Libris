@@ -149,6 +149,7 @@ fun QuickProgressSheet(
   focusTotalPagesOnOpen: Boolean = false,
   requireTotalPagesIfMissing: Boolean = false,
   onSavePageWithTotal: ((page: Int, note: String?, totalPages: Int?) -> Unit)? = null,
+  isSaving: Boolean = false,
 ) {
   val language = LocalAppLanguage.current
   val reduceMotion = DipeTheme.motion.reduceMotion
@@ -269,7 +270,7 @@ fun QuickProgressSheet(
   }
 
   val startClosingAnimation: () -> Unit = {
-    if (!isClosing) {
+    if (!isSaving && !isClosing) {
       isClosing = true
       scope.launch {
         try {

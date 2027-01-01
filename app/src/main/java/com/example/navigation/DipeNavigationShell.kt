@@ -974,13 +974,19 @@ fun DipeNavigationShell(
               val loadedBook =
                 (diaryState as? com.example.feature.diary.DiaryUiState.Loaded)?.book
               if (showNewDiarySheet && loadedBook != null) {
+                val diaryLoaded =
+                  diaryState as? com.example.feature.diary.DiaryUiState.Loaded
                 NewDiaryEntrySheet(
                   bookTitle = loadedBook.title,
+                  isSaving = diaryLoaded?.isSaving == true,
+                  saveFailed = diaryLoaded?.saveFailed == true,
                   onDismiss = { showNewDiarySheet = false },
                   onSave = { content ->
-                    diaryViewModel.addEntry(content = content) {
-                      sensory(SensoryEvent.NoteSaved)
-                      showNewDiarySheet = false
+                    diaryViewModel.addEntry(content = content) { success ->
+                      if (success) {
+                        sensory(SensoryEvent.NoteSaved)
+                        showNewDiarySheet = false
+                      }
                     }
                   },
                 )
@@ -1210,6 +1216,11 @@ fun DipeNavigationShell(
                   ?.book
                   ?.work
                   ?.status
+              val detailEntryId = backStackEntry.id
+              val isDeletingBook =
+                (bookDetailState as? com.example.feature.library.BookDetailUiState.Loaded)
+                  ?.isDeleting == true
+              BackHandler(enabled = isDeletingBook) {}
               // System back mirrors the top-bar back: cinematic return
               // when this detail came from the grid, normal pop otherwise.
               // Sheets/modals composed later register their own handlers
@@ -1251,26 +1262,50 @@ fun DipeNavigationShell(
                   bookDetailViewModel.toggleFavorite(currentFavorite)
                 },
                 onUpdateStatus = bookDetailViewModel::updateStatus,
-                onOpenDiary = { navController.navigate(BookDiaryRoute(route.workId)) },
-                onOpenAuthor = { contributorId ->
-                  navController.navigate(AuthorDetailRoute(contributorId)) {
-                    launchSingleTop = true
+                onOpenDiary = {
+                  if (!isDeletingBook) {
+                    navController.navigate(BookDiaryRoute(route.workId)) {
+                      launchSingleTop = true
+                    }
                   }
                 },
-                onConfirmDelete = {
-                  bookDetailViewModel.deleteBook { navController.popBackStack() }
+                onOpenAuthor = { contributorId ->
+                  if (!isDeletingBook) {
+                    navController.navigate(AuthorDetailRoute(contributorId)) {
+                      launchSingleTop = true
+                    }
+                  }
+                },
+                onConfirmDelete = { onResult ->
+                  bookDetailViewModel.deleteBook { success ->
+                    onResult(success)
+                    if (success) {
+                      sharedCover.clearReturnContext()
+                      // Pop exactly this detail entry, never whatever route
+                      // happens to be on top when the async delete lands.
+                      navController.popBackStack(detailEntryId, true)
+                    }
+                  }
                 },
                 onNavigateBack = {
-                  onBookDetailBack(route.workId, currentCardEditionId, currentReadingStatus)
+                  if (!isDeletingBook) {
+                    onBookDetailBack(route.workId, currentCardEditionId, currentReadingStatus)
+                  }
                 },
+                onDismissOperationError = bookDetailViewModel::dismissOperationError,
                 onSelectEdition = bookDetailViewModel::selectEdition,
-                onUpdateWorkMetadata = { newTitle, newAuthor ->
-                  bookDetailViewModel.updateWorkMetadata(title = newTitle, author = newAuthor)
+                onUpdateWorkMetadata = { newTitle, newAuthor, originalTitle, onResult ->
+                  bookDetailViewModel.updateWorkMetadata(
+                    title = newTitle,
+                    author = newAuthor,
+                    originalTitle = originalTitle,
+                    onResult = onResult,
+                  )
                 },
-                onUpdateWorkDetails = { updatedWork ->
-                  bookDetailViewModel.updateWorkDetails(work = updatedWork)
+                onUpdateWorkDetails = { updatedWork, onResult ->
+                  bookDetailViewModel.updateWorkDetails(work = updatedWork, onResult = onResult)
                 },
-                onAddEdition = { sub ->
+                onAddEdition = { sub, onResult ->
                   bookDetailViewModel.addEdition(
                     publisherOrNote = sub.publisherOrNote,
                     publicationYear = sub.publicationYear,
@@ -1284,18 +1319,22 @@ fun DipeNavigationShell(
                     alsoCreateCopy = true,
                     copyMediaType = sub.initialCopyMediaType,
                     copyLabel = sub.initialCopyLabel,
+                    onResult = onResult,
                   )
                 },
-                onUpdateEdition = { edition, pickedCoverUri, removeCover ->
+                onUpdateEdition = { edition, pickedCoverUri, removeCover, onResult ->
                   bookDetailViewModel.updateEdition(
                     edition = edition,
                     pickedCoverUri = pickedCoverUri,
                     removeCover = removeCover,
+                    onResult = onResult,
                   )
                 },
                 onSetPrimaryEdition = bookDetailViewModel::setPrimaryEdition,
-                onDeleteEdition = { editionId -> bookDetailViewModel.deleteEdition(editionId) },
-                onAddCopy = { editionId, sub ->
+                onDeleteEdition = { editionId, onResult ->
+                  bookDetailViewModel.deleteEdition(editionId, onResult)
+                },
+                onAddCopy = { editionId, sub, onResult ->
                   bookDetailViewModel.addCopy(
                     editionId = editionId,
                     mediaType = sub.mediaType,
@@ -1304,30 +1343,37 @@ fun DipeNavigationShell(
                     locationOrPlatform = sub.locationOrPlatform,
                     personalNote = sub.personalNote,
                     setAsActiveReadingCopy = sub.setAsActiveReadingCopy,
+                    onResult = onResult,
                   )
                 },
-                onUpdateCopy = { copy, setAsActive ->
-                  bookDetailViewModel.updateCopy(copy = copy, setAsActiveReadingCopy = setAsActive)
+                onUpdateCopy = { copy, setAsActive, onResult ->
+                  bookDetailViewModel.updateCopy(
+                    copy = copy,
+                    setAsActiveReadingCopy = setAsActive,
+                    onResult = onResult,
+                  )
                 },
-                onDeleteCopy = { copyId -> bookDetailViewModel.deleteCopy(copyId) },
-                onStartJourney = { copyId, note ->
-                  bookDetailViewModel.startJourney(copyId = copyId, notes = note)
+                onDeleteCopy = { copyId, onResult -> bookDetailViewModel.deleteCopy(copyId, onResult) },
+                onStartJourney = { copyId, note, onResult ->
+                  bookDetailViewModel.startJourney(copyId = copyId, notes = note, onResult = onResult)
                 },
-                onStartReread = { copyId, note ->
-                  bookDetailViewModel.startReread(copyId = copyId, notes = note)
+                onStartReread = { copyId, note, onResult ->
+                  bookDetailViewModel.startReread(copyId = copyId, notes = note, onResult = onResult)
                 },
-                onUpdateProgressByPage = { sessionId, page, note ->
+                onUpdateProgressByPage = { sessionId, page, note, onResult ->
                   bookDetailViewModel.updateProgressByPage(
                     sessionId = sessionId,
                     page = page,
                     note = note,
+                    onResult = onResult,
                   )
                 },
-                onUpdateProgressByPercent = { sessionId, percent, note ->
+                onUpdateProgressByPercent = { sessionId, percent, note, onResult ->
                   bookDetailViewModel.updateProgressByPercent(
                     sessionId = sessionId,
                     percent = percent,
                     note = note,
+                    onResult = onResult,
                   )
                 },
                 onPauseJourney = bookDetailViewModel::pauseJourney,
@@ -1336,20 +1382,24 @@ fun DipeNavigationShell(
                   sensory(SensoryEvent.ReadingCompleted)
                   bookDetailViewModel.completeJourney(sessionId)
                 },
-                onCompleteJourneyWithUndo = { sessionId, note ->
-                  sensory(SensoryEvent.ReadingCompleted)
+                onCompleteJourneyWithUndo = { sessionId, note, onResult ->
                   val loadedTitle =
                     (bookDetailState as? com.example.feature.library.BookDetailUiState.Loaded)
                       ?.detail
                       ?.work
                       ?.title
                       .orEmpty()
-                  bookDetailViewModel.completeJourneyWithUndo(sessionId = sessionId, note = note) {
-                    snapshot ->
-                    showCompletionUndoSnackbar(loadedTitle) {
-                      bookDetailViewModel.restoreCompletion(snapshot)
-                    }
-                  }
+                  bookDetailViewModel.completeJourneyWithUndo(
+                    sessionId = sessionId,
+                    note = note,
+                    onCompleted = { snapshot ->
+                      sensory(SensoryEvent.ReadingCompleted)
+                      showCompletionUndoSnackbar(loadedTitle) {
+                        bookDetailViewModel.restoreCompletion(snapshot)
+                      }
+                    },
+                    onResult = onResult,
+                  )
                 },
                 onProgressUpdated = showProgressUpdatedSnackbar,
                 onSwitchActiveCopy = bookDetailViewModel::switchActiveCopy,
@@ -1373,19 +1423,21 @@ fun DipeNavigationShell(
                 onAcceptSuggestion = bookDetailViewModel::acceptMetadataSuggestion,
                 onRejectSuggestion = bookDetailViewModel::rejectMetadataSuggestion,
                 onToggleFeaturedOnHome = { featured ->
-                  sensory(SensoryEvent.FilterChipToggled)
-                  bookDetailViewModel.setFeaturedOnHome(featured)
-                  val message =
+                  bookDetailViewModel.setFeaturedOnHome(featured) { success ->
+                    if (!success) return@setFeaturedOnHome
+                    sensory(SensoryEvent.FilterChipToggled)
+                    val message =
                     context.getString(
                       if (featured) R.string.book_detail_featured_added_snackbar
                       else R.string.book_detail_featured_removed_snackbar,
                     )
-                  scope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(
-                      message = message,
-                      duration = SnackbarDuration.Short,
-                    )
+                    scope.launch {
+                      snackbarHostState.currentSnackbarData?.dismiss()
+                      snackbarHostState.showSnackbar(
+                        message = message,
+                        duration = SnackbarDuration.Short,
+                      )
+                    }
                   }
                 },
               )

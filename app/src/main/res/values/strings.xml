@@ -156,6 +156,9 @@
     <string name="book_detail_notes_section">Diary notes</string>
     <string name="book_detail_open_diary">Open book diary</string>
     <string name="book_detail_no_notes">No notes for this book yet.</string>
+    <string name="book_detail_operation_saving">Saving…</string>
+    <string name="book_detail_operation_failed">Could not save. Your draft is still here. Try again.</string>
+    <string name="diary_save_failed">Could not save the note. Your text is still here. Try again.</string>
     <string name="book_detail_delete">Remove from library</string>
     <string name="book_detail_delete_are_you_sure">Are you sure?</string>
     <string name="book_detail_delete_cancel_accessibility">Cancel removal from library</string>

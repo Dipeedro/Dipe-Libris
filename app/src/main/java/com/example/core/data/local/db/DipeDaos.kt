@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.example.core.model.ContributorRole
 import com.example.core.model.CopyMediaType
 import com.example.core.model.EditionFormat
 import com.example.core.model.MetadataSuggestionStatus
@@ -352,6 +353,9 @@ interface EditionDao {
 
   @Query("DELETE FROM editions WHERE id = :editionId")
   suspend fun deleteEditionById(editionId: Long)
+
+  @Query("DELETE FROM editions WHERE id = :editionId AND workId = :workId")
+  suspend fun deleteEditionByIdForWork(workId: Long, editionId: Long): Int
 }
 
 @Dao
@@ -733,6 +737,17 @@ interface ContributorDao {
   @Query("DELETE FROM contribution_links WHERE workId = :workId AND editionId IS NULL")
   suspend fun deleteWorkLevelLinks(workId: Long)
 
+  @Query(
+    "DELETE FROM contribution_links WHERE workId = :workId AND editionId IS NULL AND role IN (:roles)"
+  )
+  suspend fun deleteWorkLevelLinksByRoles(workId: Long, roles: List<ContributorRole>)
+
+  @Query("SELECT COUNT(*) FROM contribution_links WHERE contributorId = :contributorId")
+  suspend fun countContributionLinksForContributor(contributorId: Long): Int
+
+  @Query("UPDATE contributors SET name = :name, normalizedName = :normalizedName WHERE id = :id")
+  suspend fun updateContributorName(id: Long, name: String, normalizedName: String)
+
   @Query("DELETE FROM contribution_links WHERE editionId = :editionId")
   suspend fun deleteEditionLevelLinks(editionId: Long)
 }
@@ -794,7 +809,15 @@ interface MetadataSuggestionDao {
   suspend fun insertSuggestions(entries: List<MetadataSuggestionEntity>)
 
   @Query("UPDATE metadata_update_suggestions SET status = :status WHERE id = :suggestionId")
-  suspend fun updateStatus(suggestionId: Long, status: MetadataSuggestionStatus)
+  suspend fun updateStatus(suggestionId: Long, status: MetadataSuggestionStatus): Int
+
+  @Query(
+    "UPDATE metadata_update_suggestions SET status = :status WHERE id = :suggestionId AND status = 'PENDING'"
+  )
+  suspend fun updateStatusIfPending(
+    suggestionId: Long,
+    status: MetadataSuggestionStatus,
+  ): Int
 
   @Query("DELETE FROM metadata_update_suggestions WHERE workId = :workId AND status = 'PENDING'")
   suspend fun clearPendingForWork(workId: Long)
@@ -831,6 +854,11 @@ interface ReadingJourneyDao {
 
   @Query("SELECT COALESCE(MAX(rereadNumber), 0) FROM reading_sessions WHERE workId = :workId")
   suspend fun getMaxRereadNumber(workId: Long): Int
+
+  @Query(
+    "SELECT * FROM reading_sessions WHERE workId = :workId ORDER BY rereadNumber DESC, id DESC LIMIT 1"
+  )
+  suspend fun getLatestSessionForWork(workId: Long): ReadingSessionEntity?
 
   @Query("SELECT COUNT(*) FROM reading_sessions WHERE status = 'FINISHED'")
   fun observeCompletedJourneysCount(): Flow<Int>

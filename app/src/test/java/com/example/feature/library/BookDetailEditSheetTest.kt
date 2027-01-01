@@ -267,7 +267,7 @@ class BookDetailEditSheetTest {
               uiState = uiState.copy(isFeaturedOnHome = it)
             },
             onSetPrimaryEdition = { primarySetId = it },
-            onDeleteEdition = { deletedEditionId = it },
+            onDeleteEdition = { editionId, onResult -> deletedEditionId = editionId; onResult(true) },
           )
         }
       }
@@ -376,7 +376,7 @@ class BookDetailEditSheetTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onUpdateCopy = { updated, _ -> savedCopy = updated },
+            onUpdateCopy = { updated, _, onResult -> savedCopy = updated; onResult(true) },
           )
         }
       }
@@ -442,7 +442,7 @@ class BookDetailEditSheetTest {
             onOpenDiary = {},
             onConfirmDelete = {},
             onNavigateBack = {},
-            onUpdateCopy = { updated, _ -> savedCopy = updated },
+            onUpdateCopy = { updated, _, onResult -> savedCopy = updated; onResult(true) },
           )
         }
       }

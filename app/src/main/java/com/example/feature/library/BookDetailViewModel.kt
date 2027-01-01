@@ -31,7 +31,29 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.launch
+
+enum class BookDetailOperation {
+  FAVORITE,
+  FEATURED,
+  STATUS,
+  WORK_EDIT,
+  CHECK_UPDATES,
+  SUGGESTION,
+  ADD_EDITION,
+  EDIT_EDITION,
+  PRIMARY_EDITION,
+  DELETE_EDITION,
+  ADD_COPY,
+  EDIT_COPY,
+  DELETE_COPY,
+  START_JOURNEY,
+  PROGRESS,
+  JOURNEY_CONTROL,
+  DELETE_BOOK,
+}
 
 @Immutable
 sealed interface BookDetailUiState {
@@ -45,6 +67,8 @@ sealed interface BookDetailUiState {
     val isDeleting: Boolean = false,
     val isCheckingUpdates: Boolean = false,
     val isFeaturedOnHome: Boolean = false,
+    val pendingOperations: Set<BookDetailOperation> = emptySet(),
+    val operationError: BookDetailOperation? = null,
   ) : BookDetailUiState {
     constructor(
       book: CatalogBook,
@@ -113,8 +137,9 @@ class BookDetailViewModel(
   private val preferencesRepository: PreferencesRepository? = null,
 ) : ViewModel() {
 
-  private val isDeleting = MutableStateFlow(false)
-  private val isCheckingUpdates = MutableStateFlow(false)
+  private val pendingOperations = MutableStateFlow<Set<BookDetailOperation>>(emptySet())
+  private val operationError = MutableStateFlow<BookDetailOperation?>(null)
+  private val deleteCompleted = MutableStateFlow(false)
   private val focusedEditionId = MutableStateFlow<Long?>(null)
   private var missingSynopsisCheckStarted = false
 
@@ -126,8 +151,13 @@ class BookDetailViewModel(
           if (!missingSynopsisCheckStarted && detail != null && detail.work.activeSynopsis.isNullOrBlank()) {
             missingSynopsisCheckStarted = true
             val preferredLang = preferencesRepository?.preferences?.first()?.language?.tag
-            runCatching {
+            try {
               updater.checkMissingSynopsisForWork(workId = workId, preferredLanguage = preferredLang)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (_: Exception) {
+              // Background complement only; a later explicit check can retry.
+              missingSynopsisCheckStarted = false
             }
           }
         }
@@ -141,9 +171,9 @@ class BookDetailViewModel(
           libraryRepository.observeBookDetail(workId),
           diaryRepository.observeEntriesForWork(workId),
           focusedEditionId,
-          isDeleting,
-          isCheckingUpdates,
-        ) { detail, notes, requestedEditionId, deleting, checkingUpdates ->
+          pendingOperations,
+          operationError,
+        ) { detail, notes, requestedEditionId, pending, error ->
           detail?.let {
             val resolvedEditionId =
               requestedEditionId?.takeIf { id -> detail.editions.any { it.edition.id == id } }
@@ -155,14 +185,28 @@ class BookDetailViewModel(
               detail = detail,
               diaryNotes = notes,
               focusedEditionId = resolvedEditionId,
-              isDeleting = deleting,
-              isCheckingUpdates = checkingUpdates,
+              isDeleting = BookDetailOperation.DELETE_BOOK in pending,
+              isCheckingUpdates = BookDetailOperation.CHECK_UPDATES in pending,
+              pendingOperations = pending,
+              operationError = error,
             )
           }
         },
         preferencesRepository?.preferences ?: flowOf(UserPreferences()),
-      ) { baseState, prefs ->
-        baseState?.copy(isFeaturedOnHome = prefs.featuredBookId == workId)
+        deleteCompleted,
+      ) { baseState, prefs, deleted ->
+        when {
+          baseState != null ->
+            baseState.copy(isFeaturedOnHome = prefs.featuredBookId == workId)
+          deleted -> null
+          else -> BookDetailUiState.NotFound
+        }
+      }
+      .scan<BookDetailUiState?, BookDetailUiState>(BookDetailUiState.Loading) { previous, next ->
+        // After a successful delete the aggregate disappears before
+        // navigation pops this entry. Retain the last Loaded frame instead
+        // of flashing NotFound or unmounting the confirmation sheet.
+        next ?: (previous as? BookDetailUiState.Loaded)?.copy(isDeleting = true)
           ?: BookDetailUiState.NotFound
       }
       .flowOn(Dispatchers.Default)
@@ -172,62 +216,117 @@ class BookDetailViewModel(
         initialValue = BookDetailUiState.Loading,
       )
 
+  fun dismissOperationError() {
+    operationError.value = null
+  }
+
+  private fun runOperation(
+    operation: BookDetailOperation,
+    onResult: (Boolean) -> Unit = {},
+    block: suspend () -> Boolean,
+  ) {
+    if (operation in pendingOperations.value) {
+      onResult(false)
+      return
+    }
+    pendingOperations.value = pendingOperations.value + operation
+    if (operationError.value == operation) operationError.value = null
+    viewModelScope.launch {
+      var success = false
+      try {
+        success = block()
+        if (!success) operationError.value = operation
+      } catch (e: CancellationException) {
+        pendingOperations.value = pendingOperations.value - operation
+        throw e
+      } catch (_: Exception) {
+        operationError.value = operation
+        success = false
+      } finally {
+        pendingOperations.value = pendingOperations.value - operation
+      }
+      onResult(success)
+    }
+  }
+
   fun selectEdition(editionId: Long) {
     focusedEditionId.value = editionId
   }
 
   fun toggleFavorite(currentFavorite: Boolean) {
-    viewModelScope.launch { libraryRepository.toggleFavorite(workId, currentFavorite) }
+    runOperation(BookDetailOperation.FAVORITE) {
+      libraryRepository.toggleFavorite(workId, currentFavorite)
+      true
+    }
   }
 
-  fun setFeaturedOnHome(featured: Boolean) {
+  fun setFeaturedOnHome(featured: Boolean, onResult: (Boolean) -> Unit = {}) {
     val prefsRepo = preferencesRepository ?: return
-    viewModelScope.launch {
+    runOperation(BookDetailOperation.FEATURED, onResult) {
       prefsRepo.setFeaturedBookId(if (featured) workId else null)
+      true
     }
   }
 
   fun updateStatus(status: ReadingStatus) {
-    viewModelScope.launch { libraryRepository.updateReadingStatus(workId, status) }
-  }
-
-  fun updateWorkMetadata(title: String, author: String, onDone: () -> Unit = {}) {
-    viewModelScope.launch {
-      libraryRepository.updateWorkMetadata(workId = workId, title = title, author = author)
-      onDone()
+    runOperation(BookDetailOperation.STATUS) {
+      libraryRepository.updateReadingStatus(workId, status)
+      true
     }
   }
 
-  fun updateWorkDetails(work: Work, editedMaskDelta: Long = 0L, onDone: () -> Unit = {}) {
-    viewModelScope.launch {
+  fun updateWorkMetadata(
+    title: String,
+    author: String,
+    originalTitle: String? = null,
+    onResult: (Boolean) -> Unit = {},
+  ) {
+    runOperation(BookDetailOperation.WORK_EDIT, onResult) {
+      libraryRepository.updateWorkMetadataWithOriginalTitle(
+        workId = workId,
+        title = title,
+        author = author,
+        originalTitle = originalTitle,
+      )
+      true
+    }
+  }
+
+  fun updateWorkDetails(
+    work: Work,
+    editedMaskDelta: Long = 0L,
+    onResult: (Boolean) -> Unit = {},
+  ) {
+    runOperation(BookDetailOperation.WORK_EDIT, onResult) {
       libraryRepository.updateWorkDetails(work = work, editedMaskDelta = editedMaskDelta)
-      onDone()
+      true
     }
   }
 
   fun checkMetadataUpdates(onResult: (Int) -> Unit = {}) {
     val updater = metadataUpdateRepository ?: return
-    if (isCheckingUpdates.value) return
-    viewModelScope.launch {
-      isCheckingUpdates.value = true
-      try {
-        val preferredLang = preferencesRepository?.preferences?.first()?.language?.tag
-        val count = updater.checkUpdatesForWork(workId = workId, preferredLanguage = preferredLang)
-        onResult(count)
-      } finally {
-        isCheckingUpdates.value = false
-      }
+    var count = 0
+    runOperation(BookDetailOperation.CHECK_UPDATES, { success -> if (success) onResult(count) }) {
+      val preferredLang = preferencesRepository?.preferences?.first()?.language?.tag
+      count = updater.checkUpdatesForWork(workId = workId, preferredLanguage = preferredLang)
+      true
     }
   }
 
   fun acceptMetadataSuggestion(suggestionId: Long) {
     val updater = metadataUpdateRepository ?: return
-    viewModelScope.launch { updater.acceptSuggestion(suggestionId) }
+    runOperation(BookDetailOperation.SUGGESTION) {
+      updater.acceptSuggestion(suggestionId)
+      true
+    }
   }
 
   fun rejectMetadataSuggestion(suggestionId: Long) {
     val updater = metadataUpdateRepository ?: return
-    viewModelScope.launch { updater.rejectSuggestion(suggestionId) }
+    runOperation(BookDetailOperation.SUGGESTION) {
+      updater.rejectSuggestion(suggestionId)
+      true
+    }
   }
 
   fun addEdition(
@@ -243,11 +342,14 @@ class BookDetailViewModel(
     alsoCreateCopy: Boolean = true,
     copyMediaType: CopyMediaType = CopyMediaType.PHYSICAL,
     copyLabel: String? = null,
-    onDone: (Long) -> Unit = {},
+    onResult: (Boolean) -> Unit = {},
   ) {
-    viewModelScope.launch {
+    runOperation(BookDetailOperation.ADD_EDITION, onResult) {
       val importedPath =
-        pickedCoverUri?.let { uri -> coverStorageManager?.importCoverFromUri(uri) }
+        pickedCoverUri?.let { uri ->
+          coverStorageManager?.importCoverFromUri(uri)
+            ?: throw IllegalStateException("Cover import failed")
+        }
       val newEditionId =
         libraryRepository.addEdition(
           workId = workId,
@@ -265,7 +367,7 @@ class BookDetailViewModel(
           copyLabel = copyLabel,
         )
       focusedEditionId.value = newEditionId
-      onDone(newEditionId)
+      true
     }
   }
 
@@ -273,31 +375,36 @@ class BookDetailViewModel(
     edition: Edition,
     pickedCoverUri: Uri?,
     removeCover: Boolean,
-    onDone: () -> Unit = {},
+    onResult: (Boolean) -> Unit = {},
   ) {
-    viewModelScope.launch {
+    runOperation(BookDetailOperation.EDIT_EDITION, onResult) {
       val finalCoverUri =
         when {
-          pickedCoverUri != null -> coverStorageManager?.importCoverFromUri(pickedCoverUri) ?: edition.coverUri
+          pickedCoverUri != null ->
+            coverStorageManager?.importCoverFromUri(pickedCoverUri)
+              ?: throw IllegalStateException("Cover import failed")
           removeCover -> null
           else -> edition.coverUri
         }
       libraryRepository.updateEdition(edition.copy(coverUri = finalCoverUri))
-      onDone()
+      true
     }
   }
 
   fun setPrimaryEdition(editionId: Long) {
-    viewModelScope.launch { libraryRepository.setPrimaryEdition(workId, editionId) }
+    runOperation(BookDetailOperation.PRIMARY_EDITION) {
+      libraryRepository.setPrimaryEdition(workId, editionId)
+      true
+    }
   }
 
   fun deleteEdition(editionId: Long, onResult: (Boolean) -> Unit = {}) {
-    viewModelScope.launch {
+    runOperation(BookDetailOperation.DELETE_EDITION, onResult) {
       val deleted = libraryRepository.deleteEdition(workId, editionId)
       if (deleted && focusedEditionId.value == editionId) {
         focusedEditionId.value = null
       }
-      onResult(deleted)
+      deleted
     }
   }
 
@@ -309,9 +416,9 @@ class BookDetailViewModel(
     locationOrPlatform: String?,
     personalNote: String?,
     setAsActiveReadingCopy: Boolean,
-    onDone: () -> Unit = {},
+    onResult: (Boolean) -> Unit = {},
   ) {
-    viewModelScope.launch {
+    runOperation(BookDetailOperation.ADD_COPY, onResult) {
       libraryRepository.addCopy(
         editionId = editionId,
         mediaType = mediaType,
@@ -321,43 +428,68 @@ class BookDetailViewModel(
         personalNote = personalNote,
         setAsActiveReadingCopy = setAsActiveReadingCopy,
       )
-      onDone()
+      true
     }
   }
 
-  fun updateCopy(copy: BookCopy, setAsActiveReadingCopy: Boolean = false, onDone: () -> Unit = {}) {
-    viewModelScope.launch {
+  fun updateCopy(
+    copy: BookCopy,
+    setAsActiveReadingCopy: Boolean = false,
+    onResult: (Boolean) -> Unit = {},
+  ) {
+    runOperation(BookDetailOperation.EDIT_COPY, onResult) {
       libraryRepository.updateCopy(copy)
       if (setAsActiveReadingCopy) {
-        val currentSession = (uiState.value as? BookDetailUiState.Loaded)?.detail?.activeJourney?.session
+        val currentSession =
+          (uiState.value as? BookDetailUiState.Loaded)?.detail?.activeJourney?.session
         if (currentSession != null) {
-          readingJourneyRepository?.switchActiveCopy(currentSession.id, copy.id)
+          val journeyRepo = readingJourneyRepository
+            ?: throw IllegalStateException("Journey repository unavailable")
+          journeyRepo.switchActiveCopy(currentSession.id, copy.id)
         }
       }
-      onDone()
+      true
     }
   }
 
-  fun deleteCopy(copyId: Long, onDone: () -> Unit = {}) {
-    viewModelScope.launch {
+  fun deleteCopy(copyId: Long, onResult: (Boolean) -> Unit = {}) {
+    runOperation(BookDetailOperation.DELETE_COPY, onResult) {
       libraryRepository.deleteCopy(copyId)
-      onDone()
+      true
     }
   }
 
-  fun startJourney(copyId: Long?, notes: String? = null, onDone: () -> Unit = {}) {
-    val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch {
+  fun startJourney(
+    copyId: Long?,
+    notes: String? = null,
+    onResult: (Boolean) -> Unit = {},
+  ) {
+    val journeyRepo = readingJourneyRepository
+    if (journeyRepo == null) {
+      operationError.value = BookDetailOperation.START_JOURNEY
+      onResult(false)
+      return
+    }
+    runOperation(BookDetailOperation.START_JOURNEY, onResult) {
       journeyRepo.startJourney(workId = workId, copyId = copyId, notes = notes)
-      onDone()
+      true
     }
   }
 
-  fun startReread(copyId: Long?, notes: String? = null, onDone: () -> Unit = {}) {
-    val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch {
+  fun startReread(
+    copyId: Long?,
+    notes: String? = null,
+    onResult: (Boolean) -> Unit = {},
+  ) {
+    val journeyRepo = readingJourneyRepository
+    if (journeyRepo == null) {
+      operationError.value = BookDetailOperation.START_JOURNEY
+      onResult(false)
+      return
+    }
+    runOperation(BookDetailOperation.START_JOURNEY, onResult) {
       journeyRepo.startReread(workId = workId, copyId = copyId, notes = notes)
-      onDone()
+      true
     }
   }
 
@@ -366,15 +498,22 @@ class BookDetailViewModel(
     page: Int,
     note: String? = null,
     markFinishedIfComplete: Boolean = true,
+    onResult: (Boolean) -> Unit = {},
   ) {
-    val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch {
+    val journeyRepo = readingJourneyRepository
+    if (journeyRepo == null) {
+      operationError.value = BookDetailOperation.PROGRESS
+      onResult(false)
+      return
+    }
+    runOperation(BookDetailOperation.PROGRESS, onResult) {
       journeyRepo.updateProgressByPage(
         sessionId = sessionId,
         page = page,
         note = note,
         markFinishedIfComplete = markFinishedIfComplete,
       )
+      true
     }
   }
 
@@ -383,77 +522,113 @@ class BookDetailViewModel(
     percent: Float,
     note: String? = null,
     markFinishedIfComplete: Boolean = true,
+    onResult: (Boolean) -> Unit = {},
   ) {
-    val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch {
+    val journeyRepo = readingJourneyRepository
+    if (journeyRepo == null) {
+      operationError.value = BookDetailOperation.PROGRESS
+      onResult(false)
+      return
+    }
+    runOperation(BookDetailOperation.PROGRESS, onResult) {
       journeyRepo.updateProgressByPercent(
         sessionId = sessionId,
         percent = percent,
         note = note,
         markFinishedIfComplete = markFinishedIfComplete,
       )
+      true
     }
   }
 
   fun pauseJourney(sessionId: Long) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.pauseJourney(sessionId) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.pauseJourney(sessionId)
+      true
+    }
   }
 
   fun resumeJourney(sessionId: Long) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.resumeJourney(sessionId) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.resumeJourney(sessionId)
+      true
+    }
   }
 
   fun completeJourney(sessionId: Long) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.completeJourney(sessionId) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.completeJourney(sessionId)
+      true
+    }
   }
 
   fun completeJourneyWithUndo(
     sessionId: Long,
     note: String? = null,
     onCompleted: (JourneyCompletionSnapshot) -> Unit,
+    onResult: (Boolean) -> Unit = {},
   ) {
-    val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch {
-      val snapshot =
+    val journeyRepo = readingJourneyRepository
+    if (journeyRepo == null) {
+      operationError.value = BookDetailOperation.PROGRESS
+      onResult(false)
+      return
+    }
+    var snapshot: JourneyCompletionSnapshot? = null
+    runOperation(
+      BookDetailOperation.PROGRESS,
+      { success ->
+        if (success) snapshot?.let(onCompleted)
+        onResult(success)
+      },
+    ) {
+      snapshot =
         journeyRepo.completeJourneyWithUndoSnapshot(sessionId = sessionId, note = note)
-      if (snapshot != null) {
-        onCompleted(snapshot)
-      }
+      snapshot != null
     }
   }
 
   fun restoreCompletion(snapshot: JourneyCompletionSnapshot) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.restoreJourneyCompletion(snapshot) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.restoreJourneyCompletion(snapshot)
+      true
+    }
   }
 
   fun abandonJourney(sessionId: Long) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.abandonJourney(sessionId) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.abandonJourney(sessionId)
+      true
+    }
   }
 
   fun switchActiveCopy(sessionId: Long, copyId: Long) {
     val journeyRepo = readingJourneyRepository ?: return
-    viewModelScope.launch { journeyRepo.switchActiveCopy(sessionId, copyId) }
+    runOperation(BookDetailOperation.JOURNEY_CONTROL) {
+      journeyRepo.switchActiveCopy(sessionId, copyId)
+      true
+    }
   }
 
-  fun deleteBook(onDeleted: () -> Unit) {
-    if (isDeleting.value) return
-    isDeleting.value = true
-    viewModelScope.launch {
-      try {
-        val prefsRepo = preferencesRepository
-        if (prefsRepo != null && prefsRepo.preferences.first().featuredBookId == workId) {
-          prefsRepo.setFeaturedBookId(null)
-        }
-        libraryRepository.deleteBook(workId)
-        onDeleted()
-      } finally {
-        isDeleting.value = false
+  fun deleteBook(onResult: (Boolean) -> Unit = {}) {
+    runOperation(
+      BookDetailOperation.DELETE_BOOK,
+      { success ->
+        if (success) deleteCompleted.value = true
+        onResult(success)
+      },
+    ) {
+      val prefsRepo = preferencesRepository
+      if (prefsRepo != null && prefsRepo.preferences.first().featuredBookId == workId) {
+        prefsRepo.setFeaturedBookId(null)
       }
+      libraryRepository.deleteBook(workId)
+      true
     }
   }
 }

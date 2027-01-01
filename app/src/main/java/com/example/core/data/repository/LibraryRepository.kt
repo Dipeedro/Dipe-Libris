@@ -123,6 +123,15 @@ interface LibraryRepository {
 
   suspend fun updateWorkMetadata(workId: Long, title: String, author: String)
 
+  suspend fun updateWorkMetadataWithOriginalTitle(
+    workId: Long,
+    title: String,
+    author: String,
+    originalTitle: String?,
+  ) {
+    updateWorkMetadata(workId, title, author)
+  }
+
   suspend fun updateWorkDetails(
     work: Work,
     contributors: List<WorkContributor> = emptyList(),
@@ -840,22 +849,58 @@ class RoomLibraryRepository(
   }
 
   override suspend fun updateWorkMetadata(workId: Long, title: String, author: String) {
+    updateWorkMetadataInternal(workId, title, author, originalTitle = null, updateOriginalTitle = false)
+  }
+
+  override suspend fun updateWorkMetadataWithOriginalTitle(
+    workId: Long,
+    title: String,
+    author: String,
+    originalTitle: String?,
+  ) {
+    updateWorkMetadataInternal(
+      workId,
+      title,
+      author,
+      originalTitle = originalTitle,
+      updateOriginalTitle = true,
+    )
+  }
+
+  private suspend fun updateWorkMetadataInternal(
+    workId: Long,
+    title: String,
+    author: String,
+    originalTitle: String?,
+    updateOriginalTitle: Boolean,
+  ) {
+    require(title.isNotBlank() && author.isNotBlank()) { "Title and author are required" }
     runInTransaction {
       val existing = bookDao.getWorkById(workId)
       if (existing != null) {
         val now = System.currentTimeMillis()
+        val nextOriginalTitle =
+          if (updateOriginalTitle) originalTitle?.trim()?.takeIf { it.isNotEmpty() }
+          else existing.originalTitle
+        var mask = existing.userEditedMask or WorkEditMask.TITLE or WorkEditMask.AUTHOR
+        if (updateOriginalTitle && nextOriginalTitle != existing.originalTitle) {
+          mask = mask or WorkEditMask.ORIGINAL_TITLE
+        }
         bookDao.updateWork(
           existing.copy(
             title = title.trim(),
             author = author.trim(),
-            userEditedMask = existing.userEditedMask or WorkEditMask.TITLE or WorkEditMask.AUTHOR,
+            originalTitle = nextOriginalTitle,
+            userEditedMask = mask,
             updatedAtEpochMillis = now,
           )
         )
         val authors =
-          author.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { idx, n ->
-            CandidateContributor(n, if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR)
-          }
+          author.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { BibliographicMath.normalizeText(it) }
+            .mapIndexed { idx, n ->
+              CandidateContributor(n, if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR)
+            }
         persistWorkContributorsOnly(workId, authors)
       } else {
         bookDao.updateWorkMetadata(
@@ -874,6 +919,9 @@ class RoomLibraryRepository(
     contributors: List<WorkContributor>,
     editedMaskDelta: Long,
   ) {
+    require(work.title.isNotBlank() && work.author.isNotBlank()) {
+      "Title and author are required"
+    }
     runInTransaction {
       val existing = bookDao.getWorkById(work.id) ?: return@runInTransaction
       val now = System.currentTimeMillis()
@@ -902,14 +950,50 @@ class RoomLibraryRepository(
           updatedAtEpochMillis = now,
         )
       )
-      if (contributors.isNotEmpty() && contributorDao != null) {
-        persistWorkContributorsOnly(
-          workId = work.id,
-          contributors =
-            contributors
-              .filter { it.editionId == null }
-              .map { CandidateContributor(it.name, it.role) },
-        )
+      if (contributorDao != null) {
+        val suppliedWorkLevel =
+          contributors
+            .filter { it.editionId == null }
+            .map { CandidateContributor(it.name, it.role) }
+        when {
+          suppliedWorkLevel.isNotEmpty() ->
+            persistWorkContributorsOnly(workId = work.id, contributors = suppliedWorkLevel)
+          contributors.isEmpty() -> {
+            // No contributor list supplied: derive authors from the author
+            // string so the links cannot stay stale behind a rename.
+            val derived =
+              work.author.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }
+                .distinctBy { BibliographicMath.normalizeText(it) }
+                .mapIndexed { idx, name ->
+                  CandidateContributor(
+                    name,
+                    if (idx == 0) ContributorRole.AUTHOR else ContributorRole.CO_AUTHOR,
+                  )
+                }
+            if (derived.isNotEmpty()) {
+              persistWorkContributorsOnly(workId = work.id, contributors = derived)
+            }
+          }
+          // Only edition-level contributors supplied: work-level links stay
+          // exactly as they are instead of being rebuilt from the string.
+          else -> Unit
+        }
+        // Edition-level contributors replace that edition's links, but only
+        // for editions that belong to this work.
+        contributors
+          .filter { it.editionId != null }
+          .groupBy { it.editionId!! }
+          .forEach { (editionId, editionContributors) ->
+            val edition = editionDao?.getEditionById(editionId)
+            if (edition != null && edition.workId == work.id) {
+              persistEditionContributors(
+                workId = work.id,
+                editionId = editionId,
+                contributors =
+                  editionContributors.map { CandidateContributor(it.name, it.role) },
+              )
+            }
+          }
       }
       syncWorkFtsIndexInternal(work.id)
     }
@@ -922,8 +1006,19 @@ class RoomLibraryRepository(
     val edDao = editionDao
 
     runInTransaction {
+      val currentWork = bookDao.getWorkById(workId) ?: return@runInTransaction
       if (jDao != null && cDao != null && edDao != null) {
         val activeSession = jDao.getActiveSessionForWork(workId)
+        val alreadyThere =
+          currentWork.status == status &&
+            when (status) {
+              ReadingStatus.READING -> activeSession?.status == ReadingStatus.READING
+              ReadingStatus.PAUSED -> activeSession?.status == ReadingStatus.PAUSED
+              ReadingStatus.FINISHED,
+              ReadingStatus.ABANDONED,
+              ReadingStatus.UNREAD -> activeSession == null
+            }
+        if (alreadyThere) return@runInTransaction
         when (status) {
           ReadingStatus.READING -> {
             if (activeSession == null) {
@@ -1011,10 +1106,14 @@ class RoomLibraryRepository(
                   accumulatedPausedMillis = activeSession.accumulatedPausedMillis + pauseDelta,
                 )
               )
-              if (copy != null && totalPages != null) {
+              if (copy != null && totalPages != null && edition?.workId == workId) {
                 cDao.updateCopyCurrentPage(copy.id, totalPages)
               }
-            } else {
+            } else if (jDao.getLatestSessionForWork(workId)?.status != ReadingStatus.FINISHED) {
+              // No active journey and the latest journey is not already a
+              // finished one: synthesize the finished journey once. The
+              // finish -> unread -> finish cycle relabels the work instead
+              // of duplicating the same finished reading.
               val defaultCopy = cDao.getDefaultCopyForWork(workId)
               val edition = defaultCopy?.let { edDao.getEditionById(it.editionId) }
               val maxReread = jDao.getMaxRereadNumber(workId)
@@ -1127,7 +1226,11 @@ class RoomLibraryRepository(
 
   override suspend fun updateEdition(edition: Edition) {
     val edDao = editionDao ?: error("EditionDao required")
-    val previousCover = edDao.getEditionById(edition.id)?.coverUri
+    val existingEdition = edDao.getEditionById(edition.id)
+    require(existingEdition != null && existingEdition.workId == edition.workId) {
+      "Edition does not belong to this work"
+    }
+    val previousCover = existingEdition.coverUri
     val parsedIsbn = BibliographicMath.parseIsbn(edition.isbn13 ?: edition.isbn10 ?: edition.isbn)
     val categoriesJson =
       edition.categories.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
@@ -1155,12 +1258,20 @@ class RoomLibraryRepository(
           synopsisSource = edition.synopsisSource,
           categoriesJson = categoriesJson,
           externalIdsJson = edition.externalIdsJson,
+          // Exactly one primary while editions exist: unmarking the only
+          // edition keeps it primary; unmarking one of several promotes
+          // another below instead of leaving the work without a primary.
           isPrimary = edition.isPrimary,
-          createdAtEpochMillis = edition.createdAtEpochMillis,
+          createdAtEpochMillis = existingEdition.createdAtEpochMillis,
         )
       )
-      if (edition.isPrimary) {
-        edDao.setPrimaryEdition(edition.workId, edition.id)
+      val editionsAfter = edDao.getEditionsForWork(edition.workId)
+      when {
+        edition.isPrimary -> edDao.setPrimaryEdition(edition.workId, edition.id)
+        editionsAfter.none { it.isPrimary } ->
+          editionsAfter.firstOrNull { it.id != edition.id }
+            ?.let { edDao.setPrimaryEdition(edition.workId, it.id) }
+            ?: edDao.setPrimaryEdition(edition.workId, edition.id)
       }
       syncWorkFtsIndexInternal(edition.workId)
     }
@@ -1171,22 +1282,32 @@ class RoomLibraryRepository(
 
   override suspend fun setPrimaryEdition(workId: Long, editionId: Long) {
     val edDao = editionDao ?: error("EditionDao required")
+    val edition = edDao.getEditionById(editionId)
+    require(edition != null && edition.workId == workId) {
+      "Edition does not belong to this work"
+    }
     edDao.setPrimaryEdition(workId, editionId)
   }
 
   override suspend fun deleteEdition(workId: Long, editionId: Long): Boolean {
     val edDao = editionDao ?: error("EditionDao required")
     val existing = edDao.getEditionById(editionId) ?: return false
+    if (existing.workId != workId) return false
     var deleted = false
     runInTransaction {
-      val count = edDao.countEditionsForWork(workId)
-      if (count <= 1) {
+      val editions = edDao.getEditionsForWork(workId)
+      if (editions.size <= 1) {
         deleted = false
         return@runInTransaction
       }
-      edDao.deleteEditionById(editionId)
-      deleted = true
-      syncWorkFtsIndexInternal(workId)
+      deleted = edDao.deleteEditionByIdForWork(workId, editionId) == 1
+      if (deleted) {
+        val remaining = edDao.getEditionsForWork(workId)
+        if (remaining.isNotEmpty() && remaining.none { it.isPrimary }) {
+          edDao.setPrimaryEdition(workId, remaining.first().id)
+        }
+        syncWorkFtsIndexInternal(workId)
+      }
     }
     if (deleted) {
       coverStorageManager?.deleteCoverIfManaged(existing.coverUri)
@@ -1389,10 +1510,63 @@ class RoomLibraryRepository(
     contributors: List<CandidateContributor>,
   ) {
     val cDao = contributorDao ?: return
-    val continuityIds = linkedContributorIds(cDao, workId, workLevelOnly = true)
-    cDao.deleteWorkLevelLinks(workId)
+    if (contributors.isEmpty()) return
+    val existingLinks =
+      cDao.getContributorsForWork(workId).filter { it.editionId == null }
+    val continuityIds = existingLinks.map { it.contributorId }.toSet()
+    val rolesToReplace = contributors.map { it.role }.distinct()
+    // Capture sole-work author rows before deleting their links: correcting
+    // the spelling of the same author in the same position keeps the same
+    // contributor row (identity, photo, biography) instead of minting a new
+    // unresolved person and orphaning the confirmed one.
+    val existingAuthors =
+      existingLinks
+        .filter { it.role == ContributorRole.AUTHOR || it.role == ContributorRole.CO_AUTHOR }
+        .sortedBy { it.displayOrder }
+    val incomingAuthors =
+      contributors.filter {
+        it.role == ContributorRole.AUTHOR || it.role == ContributorRole.CO_AUTHOR
+      }
+    val positionalReuse = mutableMapOf<Int, Long>()
+    if (existingAuthors.size == incomingAuthors.size) {
+      existingAuthors.forEachIndexed { index, link ->
+        val row = cDao.getContributorById(link.contributorId) ?: return@forEachIndexed
+        val soleWorkRow =
+          cDao.countContributionLinksForContributor(link.contributorId) ==
+            existingLinks.count { it.contributorId == link.contributorId }
+        val noAliases = cDao.getContributorAliases(link.contributorId).isEmpty()
+        if (
+          soleWorkRow &&
+            noAliases &&
+            row.canonicalContributorId == null &&
+            incomingAuthors[index].resolvedExternalIds.isEmpty()
+        ) {
+          positionalReuse[index] = link.contributorId
+        }
+      }
+    }
+    // Only the roles being supplied are replaced. An organizer, translator
+    // or other work-level contributor the editor never showed survives an
+    // author/title edit untouched.
+    cDao.deleteWorkLevelLinksByRoles(workId, rolesToReplace)
+    var authorIndex = -1
     contributors.forEachIndexed { index, cand ->
-      val cid = resolveContributorId(cDao, cand, continuityIds) ?: return@forEachIndexed
+      val isAuthorRole =
+        cand.role == ContributorRole.AUTHOR || cand.role == ContributorRole.CO_AUTHOR
+      if (isAuthorRole) authorIndex++
+      val reusedId = if (isAuthorRole) positionalReuse[authorIndex] else null
+      val cid =
+        if (reusedId != null) {
+          val trimmed = cand.name.trim()
+          cDao.updateContributorName(
+            reusedId,
+            trimmed,
+            BibliographicMath.normalizeText(trimmed),
+          )
+          reusedId
+        } else {
+          resolveContributorId(cDao, cand, continuityIds) ?: return@forEachIndexed
+        }
       cDao.insertContributionLink(
         ContributionLinkEntity(
           workId = workId,
@@ -1411,6 +1585,9 @@ class RoomLibraryRepository(
     contributors: List<CandidateContributor>,
   ) {
     val cDao = contributorDao ?: return
+    // Replace, never accumulate: re-persisting the same edition must not
+    // duplicate its contributor links.
+    cDao.deleteEditionLevelLinks(editionId)
     // A translator/illustrator already linked to this work (another edition) is the
     // same row by continuity of the work itself, not by a global name match.
     val continuityIds = linkedContributorIds(cDao, workId)

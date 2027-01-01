@@ -41,6 +41,7 @@ fun WorkEditSheet(
   onSave: (title: String, author: String) -> Unit,
   initialOriginalTitle: String? = null,
   onSaveWithOriginalTitle: ((title: String, author: String, originalTitle: String?) -> Unit)? = null,
+  isSaving: Boolean = false,
 ) {
   var title by remember(initialTitle) { mutableStateOf(initialTitle) }
   var author by remember(initialAuthor) { mutableStateOf(initialAuthor) }
@@ -57,6 +58,7 @@ fun WorkEditSheet(
 
   EditorialModalBottomSheet(
     onDismissRequest = onDismiss,
+    dismissEnabled = !isSaving,
     dismissOnBackPress = false,
   ) { requestDismiss ->
     Column(

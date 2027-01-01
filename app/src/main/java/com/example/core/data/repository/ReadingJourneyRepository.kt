@@ -24,6 +24,9 @@ data class JourneyCompletionSnapshot(
   val previousPausedAtEpochMillis: Long?,
   val previousAccumulatedPausedMillis: Long,
   val createdLogId: Long?,
+  val completedEndEpochMillis: Long? = null,
+  val completedPage: Int? = null,
+  val completedPercent: Float? = null,
 )
 
 interface ReadingJourneyRepository {
@@ -111,16 +114,10 @@ class RoomReadingJourneyRepository(
       val now = System.currentTimeMillis()
       val existingActive = journeyDao.getActiveSessionForWork(workId)
       if (existingActive != null) {
-        val pauseDelta =
-          existingActive.pausedAtEpochMillis?.let { (now - it).coerceAtLeast(0L) } ?: 0L
-        journeyDao.updateSession(
-          existingActive.copy(
-            status = ReadingStatus.ABANDONED,
-            endEpochMillis = now,
-            pausedAtEpochMillis = null,
-            accumulatedPausedMillis = existingActive.accumulatedPausedMillis + pauseDelta,
-          )
-        )
+        // A reread starts from a closed journey. If one is already active,
+        // this is a duplicate request (or the reread itself): keep it intact
+        // instead of abandoning the reading the user just started.
+        return@runInTransaction existingActive.id
       }
       createNewSessionInternal(
         workId = workId,
@@ -140,6 +137,7 @@ class RoomReadingJourneyRepository(
     runInTransaction {
       val now = System.currentTimeMillis()
       val session = journeyDao.getSessionById(sessionId) ?: return@runInTransaction
+      if (!session.status.isActiveJourney()) return@runInTransaction
       val copy = session.copyId?.let { copyDao.getCopyById(it) }
       val edition =
         copy?.let { editionDao.getEditionById(it.editionId) }
@@ -212,6 +210,7 @@ class RoomReadingJourneyRepository(
     runInTransaction {
       val now = System.currentTimeMillis()
       val session = journeyDao.getSessionById(sessionId) ?: return@runInTransaction
+      if (!session.status.isActiveJourney()) return@runInTransaction
       val copy = session.copyId?.let { copyDao.getCopyById(it) }
       val edition = copy?.let { editionDao.getEditionById(it.editionId) }
       val totalPages =
@@ -312,6 +311,7 @@ class RoomReadingJourneyRepository(
     runInTransaction {
       val now = System.currentTimeMillis()
       val session = journeyDao.getSessionById(sessionId) ?: return@runInTransaction null
+      if (!session.status.isActiveJourney()) return@runInTransaction null
       val work = bookDao.getWorkById(session.workId)
       val copy = session.copyId?.let { copyDao.getCopyById(it) }
       val edition = copy?.let { editionDao.getEditionById(it.editionId) }
@@ -362,6 +362,9 @@ class RoomReadingJourneyRepository(
         previousPausedAtEpochMillis = session.pausedAtEpochMillis,
         previousAccumulatedPausedMillis = session.accumulatedPausedMillis,
         createdLogId = logId,
+        completedEndEpochMillis = now,
+        completedPage = finalPage,
+        completedPercent = 100f,
       )
     }
 
@@ -369,6 +372,27 @@ class RoomReadingJourneyRepository(
     runInTransaction {
       val now = System.currentTimeMillis()
       val currentSession = journeyDao.getSessionById(snapshot.sessionId) ?: return@runInTransaction
+      val stillThatCompletion =
+        currentSession.workId == snapshot.workId &&
+          currentSession.status == ReadingStatus.FINISHED &&
+          (snapshot.completedEndEpochMillis == null ||
+            currentSession.endEpochMillis == snapshot.completedEndEpochMillis) &&
+          (snapshot.completedPage == null || currentSession.currentPage == snapshot.completedPage) &&
+          (snapshot.completedPercent == null ||
+            currentSession.progressPercent == snapshot.completedPercent)
+      if (!stillThatCompletion) return@runInTransaction
+      // The completion itself may be untouched while the book moved on:
+      // a reread started, the rail relabeled the work, or a newer journey
+      // finished. Restoring then would resurrect a second active session
+      // and clobber current progress, so undo only applies while this
+      // completion is still the latest state of the work.
+      val work = bookDao.getWorkById(snapshot.workId) ?: return@runInTransaction
+      if (work.status != ReadingStatus.FINISHED) return@runInTransaction
+      if (journeyDao.getActiveSessionForWork(snapshot.workId) != null) return@runInTransaction
+      if (currentSession.rereadNumber != journeyDao.getMaxRereadNumber(snapshot.workId)) {
+        return@runInTransaction
+      }
+      if (currentSession.copyId != snapshot.copyId) return@runInTransaction
       journeyDao.updateSession(
         currentSession.copy(
           status = snapshot.previousSessionStatus,
@@ -394,6 +418,7 @@ class RoomReadingJourneyRepository(
     runInTransaction {
       val now = System.currentTimeMillis()
       val session = journeyDao.getSessionById(sessionId) ?: return@runInTransaction
+      if (!session.status.isActiveJourney()) return@runInTransaction
       val pauseDelta =
         session.pausedAtEpochMillis?.let { (now - it).coerceAtLeast(0L) } ?: 0L
       journeyDao.updateSession(
@@ -420,6 +445,7 @@ class RoomReadingJourneyRepository(
     newCopyId: Long,
     now: Long,
   ) {
+    if (!session.status.isActiveJourney()) return
     val newCopy = copyDao.getCopyById(newCopyId) ?: return
     val newEdition = editionDao.getEditionById(newCopy.editionId) ?: return
     if (newEdition.workId != session.workId) return
@@ -458,7 +484,14 @@ class RoomReadingJourneyRepository(
     notes: String?,
     now: Long,
   ): Long {
-    val resolvedCopy = copyId?.let { copyDao.getCopyById(it) } ?: copyDao.getDefaultCopyForWork(workId)
+    val requestedCopy = copyId?.let { copyDao.getCopyById(it) }
+    val requestedEdition = requestedCopy?.let { editionDao.getEditionById(it.editionId) }
+    val resolvedCopy =
+      if (requestedCopy != null && requestedEdition?.workId == workId) {
+        requestedCopy
+      } else {
+        copyDao.getDefaultCopyForWork(workId)
+      }
     val edition = resolvedCopy?.let { editionDao.getEditionById(it.editionId) }
     val maxReread = journeyDao.getMaxRereadNumber(workId)
     val sessionId =
@@ -482,3 +515,6 @@ class RoomReadingJourneyRepository(
     return sessionId
   }
 }
+
+private fun ReadingStatus.isActiveJourney(): Boolean =
+  this == ReadingStatus.READING || this == ReadingStatus.PAUSED
