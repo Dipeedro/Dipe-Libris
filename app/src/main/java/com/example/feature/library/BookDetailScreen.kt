@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -84,6 +85,24 @@ internal fun synopsisTopCompensation(
   } else {
     DipeSpacing.md
   }
+
+/**
+ * Keeps only the first-fold LazyColumn item composed and placed while it
+ * is beyond the viewport. This is the narrow equivalent of retaining one
+ * page for the hero: returning from the bottom does not pay the cold
+ * composition, measure and first Stage draw again, while every section
+ * below the fold remains lazy and disposable. The pin is released when
+ * this detail composition leaves, so it does not retain the whole page or
+ * leak into another book.
+ */
+@Composable
+private fun PinBookDetailFirstFold() {
+  val pinnableContainer = LocalPinnableContainer.current
+  DisposableEffect(pinnableContainer) {
+    val pinnedHandle = pinnableContainer?.pin()
+    onDispose { pinnedHandle?.release() }
+  }
+}
 
 internal sealed interface StartJourneyResolution {
   data object NoEdition : StartJourneyResolution
@@ -242,9 +261,9 @@ internal fun BookDetailScreen(
           editions.indexOfFirst { it.edition.id == uiState.focusedEditionId }.takeIf { it >= 0 } ?: 0
         }
       val focusedEdition = editions.getOrNull(focusedIndex)?.edition
-      // Retained above the LazyColumn first-fold item: scrolling far
-      // enough disposes that item, and re-entry must neither replay the
-      // hero entrance nor reset the book pose. Edition switches still
+      // Retained above the LazyColumn first-fold item as a second guard:
+      // the item itself is pinned below, and re-entry must neither replay
+      // the hero entrance nor reset the book pose. Edition switches still
       // animate because only the latest presented edition is remembered.
       var presentedHeroEditionKey by remember(work.id) { mutableStateOf<String?>(null) }
       val retainedStageCameras =
@@ -286,6 +305,7 @@ internal fun BookDetailScreen(
             verticalArrangement = Arrangement.spacedBy(DipeSpacing.lg),
           ) {
             item(key = "detail_first_fold", contentType = "first_fold") {
+              PinBookDetailFirstFold()
               // First fold ends at the reading card/button, anchored to
               // the base of the usable viewport; the five status pills are
               // a separate item below the fold. The card is measured once,

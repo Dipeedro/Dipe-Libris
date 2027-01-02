@@ -3,42 +3,36 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.10.1",
-      "titulo": "Scroll do detalhe sem recompor o livro",
+      "numero": "2.10.2",
+      "titulo": "Primeira dobra pronta ao voltar de baixo",
       "periodo": "2027-01-01 a 2027-01-01",
       "versao_tecnica_original": [
-        "2.10.1 (versionCode de CI)"
+        "2.10.2 (versionCode de CI)"
       ],
-      "resumo": "O scroll da página do livro parou de recompor o herói a cada poucos pixels. A posição do gradiente e os limites do palco agora vivem fora do estado de composição, então rolar com o livro na tela não atravessa mais o modelo 3D nem redesenha o Canvas sem necessidade.",
+      "resumo": "A primeira dobra da página do livro agora fica retida enquanto o restante da página rola. Ao subir a partir do fim, o herói e o palco 3D já estão compostos e posicionados, sem o lag de recriar esse item gigante antes de ele entrar na tela.",
       "destaques": [
-        "Posição do herói fora do estado: estado só muda quando a polaridade dos ícones da status bar realmente vira.",
-        "Callbacks do palco estáveis e fronteira pulável, sem invalidar o livro durante o scroll.",
-        "Pincel do gradiente reaproveitado em vez de recriado a cada recomposição.",
-        "Limites exatos do retorno sem alocar objeto por frame, mantendo o gate de 70%."
+        "Somente a primeira dobra é fixada além da viewport; as seções abaixo continuam preguiçosas e descartáveis.",
+        "Voltar do fim da página não recompõe nem redesenha o livro do zero.",
+        "Scroll, transição compartilhada e gate de 70% do retorno foram preservados.",
+        "A retenção é liberada ao sair do detalhe, sem manter a página inteira na memória."
       ],
       "itens": [
         {
           "tipo": "correcao",
-          "texto": "Scroll não recompõe mais o herói pela posição do gradiente.",
-          "detalhe": "Antes, os limites do herói eram escritos em estado de composição a cada poucos dp de scroll para decidir a cor dos ícones da status bar, recompondo a página dezenas de vezes por gesto. Agora os limites ficam num holder comum e o estado só é escrito quando a polaridade dos ícones realmente muda; a animação de cor do fundo é observada fora da composição pelo mesmo caminho.",
+          "texto": "Primeira dobra retida durante o scroll longo.",
+          "detalhe": "Antes, descer até o fim descartava o item inteiro da primeira dobra, com herói, palco 3D, título, metadados e card de leitura. Ao subir, esse item precisava ser composto, medido e desenhado de uma vez antes de aparecer, causando o lag percebido antes da página começar a subir. Agora só esse item é fixado além da viewport pelo contêiner fixável da lista, equivalente estreito a reter uma página para o herói.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Palco isolado das recomposições do herói.",
-          "detalhe": "Os callbacks de prontidão e análise de capa viraram lambdas estáveis e o livro ganhou uma fronteira de composição pulável com parâmetros imutáveis. Recomposições do herói não atravessam mais a composição do palco nem invalidam seu Canvas enquanto a pose está parada. Geometria, materiais e inércia não mudaram.",
+          "texto": "Memória contida: o resto da página não fica retido.",
+          "detalhe": "Status, sinopse, autores, diário e histórico continuam itens preguiçosos normais e são descartados fora da tela. A fixação vale apenas para a primeira dobra e é liberada quando a composição do detalhe sai, evitando manter a página completa ou vazar a retenção para outro livro.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Gradiente sem recriar pincel a cada recomposição.",
-          "detalhe": "O Brush vertical de 65 pontos agora é lembrado a partir dos pontos já calculados, em vez de montar um novo array e pincel em toda recomposição do herói. As cores, a geometria da dissolução e a mistura em OKLab são exatamente as mesmas.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "melhoria",
-          "texto": "Retorno cinematográfico sem alocação por frame.",
-          "detalhe": "Os limites exatos do livro passaram a ser atualizados em campos comuns, sem criar um objeto de snapshot a cada frame de scroll. O snapshot só é materializado quando identidade, prontidão ou o gate de 70% de visibilidade mudam, ou quando o retorno realmente começa, preservando o pouso exato e o fallback abaixo de 70%.",
+          "texto": "Retorno e scroll sem mudança de comportamento.",
+          "detalhe": "Como o item fixado continua posicionado fora da tela, os limites reais do palco seguem atualizando durante o scroll. O retorno cinematográfico continua exigindo pelo menos 70% do livro visível e usa o fallback normal abaixo disso; geometria, materiais, inércia e visual do livro não mudaram.",
           "commits_origem": []
         }
       ]

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -602,6 +604,39 @@ class BookDetailFirstFoldAndStabilityTest {
   }
 
 
+
+  @Test
+  fun firstFoldStaysComposedAtBottomWithoutRetainingWholePage() {
+    val longSynopsis =
+      List(80) { "Uma sinopse longa o bastante para afastar a primeira dobra da tela." }
+        .joinToString("\n\n")
+    setBookDetailContent(
+      heightDp = 600,
+      uiState = {
+        loadedState(
+          status = ReadingStatus.FINISHED,
+          withActiveJourney = false,
+          hasPastJourneys = true,
+          synopsis = longSynopsis,
+        )
+      },
+    )
+
+    composeTestRule.onNodeWithTag("book_detail_first_fold").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(5)
+    composeTestRule.waitForIdle()
+
+    // The pinned first fold is still composed/placed beyond the viewport,
+    // so scrolling back up does not recreate the hero and Stage. Only this
+    // item is pinned in code; sections below remain lazy and disposable.
+    composeTestRule.onNodeWithTag("book_detail_first_fold").assertIsNotDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_stage").assertIsNotDisplayed()
+
+    composeTestRule.onNodeWithTag("book_detail_lazy_column").performScrollToIndex(0)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("book_detail_first_fold").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("book_detail_stage").assertIsDisplayed()
+  }
 
   @Test
   fun heroSpacersFixStageTitleAndSplitMetadataSpaceEqually() {
