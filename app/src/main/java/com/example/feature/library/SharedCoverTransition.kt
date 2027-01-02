@@ -351,6 +351,77 @@ internal data class SharedCoverHeroSnapshot(
   val visibleFraction: Float = 1f,
 )
 
+/**
+ * Exact latest hero presentation in plain mutable fields. Scroll layout
+ * callbacks update this holder every frame; allocating a snapshot data
+ * object per frame was hot-path churn. A [SharedCoverHeroSnapshot] is
+ * materialized only when publishing an identity/readiness/gate change to
+ * composition or when a return actually begins.
+ */
+internal class SharedCoverHeroExactHolder {
+  var hasValue: Boolean = false
+    private set
+  var workId: Long = 0L
+    private set
+  var editionId: Long? = null
+    private set
+  var params: BookDetailStageParams? = null
+    private set
+  var boundsInWindow: Rect = Rect.Zero
+    private set
+  var coverWidthDp: Dp = 0.dp
+    private set
+  var stageHeightDp: Dp = 0.dp
+    private set
+  var settled: Boolean = false
+    private set
+  var visibleFraction: Float = 1f
+    private set
+
+  fun update(
+    workId: Long,
+    editionId: Long?,
+    params: BookDetailStageParams,
+    boundsInWindow: Rect,
+    coverWidthDp: Dp,
+    stageHeightDp: Dp,
+    settled: Boolean,
+    visibleFraction: Float,
+  ) {
+    hasValue = true
+    this.workId = workId
+    this.editionId = editionId
+    this.params = params
+    this.boundsInWindow = boundsInWindow
+    this.coverWidthDp = coverWidthDp
+    this.stageHeightDp = stageHeightDp
+    this.settled = settled
+    this.visibleFraction = visibleFraction.coerceIn(0f, 1f)
+  }
+
+  fun clear() {
+    hasValue = false
+    params = null
+    settled = false
+    visibleFraction = 1f
+  }
+
+  fun snapshot(): SharedCoverHeroSnapshot? {
+    val currentParams = params ?: return null
+    if (!hasValue) return null
+    return SharedCoverHeroSnapshot(
+      workId = workId,
+      editionId = editionId,
+      params = currentParams,
+      boundsInWindow = boundsInWindow,
+      coverWidthDp = coverWidthDp,
+      stageHeightDp = stageHeightDp,
+      settled = settled,
+      visibleFraction = visibleFraction,
+    )
+  }
+}
+
 /** What a back press means while a shared-cover transition may own it. */
 internal enum class SharedCoverBackAction {
   /** A return/cancel is already in flight: consume, never pop twice. */
@@ -431,11 +502,11 @@ internal class SharedCoverTransitionController {
    * Readiness/identity signal for composition (canReturn). Bounds in this
    * snapshot may lag scroll by design: writing state on every scroll frame
    * would recompose the detail route. The exact latest presentation lives
-   * in [heroSnapshotExact] and is what beginReturn actually uses.
+   * in the exact holder and is what beginReturn actually uses.
    */
   var heroSnapshot by mutableStateOf<SharedCoverHeroSnapshot?>(null)
     private set
-  private var heroSnapshotExact: SharedCoverHeroSnapshot? = null
+  private val heroSnapshotExact = SharedCoverHeroExactHolder()
   /**
    * Generation whose grid scroll restore has actually been applied. Card
    * bounds reported before this are measured at the pre-restore scroll and
@@ -601,7 +672,7 @@ internal class SharedCoverTransitionController {
         origin = origin,
       )
     heroSnapshot = null
-    heroSnapshotExact = null
+    heroSnapshotExact.clear()
     returnRestoreAppliedGeneration = null
     request =
       SharedCoverRequest(
@@ -713,7 +784,7 @@ internal class SharedCoverTransitionController {
       // detail closing): its last bounds/pose are no longer presented, so
       // a return must not fly in from a ghost position.
       heroSnapshot = null
-      heroSnapshotExact = null
+      heroSnapshotExact.clear()
     }
   }
 
@@ -736,36 +807,33 @@ internal class SharedCoverTransitionController {
     // return must start from the book exactly as presented (edition,
     // materials, bounds), even after the entry request has cleared.
     if (returnOrigin?.workId == workId && params != null) {
-      val snapshot =
-        SharedCoverHeroSnapshot(
-          workId = workId,
-          editionId = editionId,
-          params = params,
-          boundsInWindow = boundsInWindow,
-          coverWidthDp = coverWidthDp,
-          stageHeightDp = stageHeightDp,
-          settled = heroSettled,
-          visibleFraction = visibleFraction.coerceIn(0f, 1f),
-        )
-      heroSnapshotExact = snapshot
-      // Only publish to composition when identity/readiness/visibility
-      // actually changes; pure scroll movement stays in the exact holder.
+      // Exact fields update in place; no snapshot allocation per scroll
+      // frame. Only publish to composition when identity, readiness or
+      // the 70% gate actually changes.
+      heroSnapshotExact.update(
+        workId = workId,
+        editionId = editionId,
+        params = params,
+        boundsInWindow = boundsInWindow,
+        coverWidthDp = coverWidthDp,
+        stageHeightDp = stageHeightDp,
+        settled = heroSettled,
+        visibleFraction = visibleFraction,
+      )
       val previous = heroSnapshot
       if (
         previous == null ||
-          previous.workId != snapshot.workId ||
-          previous.editionId != snapshot.editionId ||
-          previous.params != snapshot.params ||
-          previous.coverWidthDp != snapshot.coverWidthDp ||
-          previous.stageHeightDp != snapshot.stageHeightDp ||
-          previous.settled != snapshot.settled ||
-          (previous.boundsInWindow.bottom <= 0f) != (snapshot.boundsInWindow.bottom <= 0f) ||
-          // Publish when scroll crosses the 70% return gate so the back
-          // decision recomposes; exact fraction stays in the holder.
+          previous.workId != workId ||
+          previous.editionId != editionId ||
+          previous.params != params ||
+          previous.coverWidthDp != coverWidthDp ||
+          previous.stageHeightDp != stageHeightDp ||
+          previous.settled != heroSettled ||
+          (previous.boundsInWindow.bottom <= 0f) != (boundsInWindow.bottom <= 0f) ||
           sharedCoverReturnVisibilityAllowed(previous.visibleFraction) !=
-            sharedCoverReturnVisibilityAllowed(snapshot.visibleFraction)
+            sharedCoverReturnVisibilityAllowed(heroSnapshotExact.visibleFraction)
       ) {
-        heroSnapshot = snapshot
+        heroSnapshot = heroSnapshotExact.snapshot()
       }
     }
     val current = request ?: return
@@ -837,7 +905,8 @@ internal class SharedCoverTransitionController {
     // Subscribe composition to readiness/identity changes; exact bounds
     // come from the non-state holder.
     heroSnapshot ?: return false
-    val hero = heroSnapshotExact ?: return false
+    val hero = heroSnapshotExact
+    if (!hero.hasValue) return false
     if (heroPoseProvider == null) return false
     if (
       currentCardEditionId != null &&
@@ -893,7 +962,7 @@ internal class SharedCoverTransitionController {
         retainedOrigin
       }
     returnOrigin = origin
-    val hero = heroSnapshotExact ?: return false
+    val hero = heroSnapshotExact.snapshot() ?: return false
     requestGeneration += 1L
     request =
       SharedCoverRequest(
@@ -1038,7 +1107,7 @@ internal class SharedCoverTransitionController {
     entryOrigin = null
     returnOrigin = null
     heroSnapshot = null
-    heroSnapshotExact = null
+    heroSnapshotExact.clear()
     returnRestoreAppliedGeneration = null
     heroPoseProvider = null
   }
@@ -1079,7 +1148,7 @@ internal class SharedCoverTransitionController {
       entryOrigin = null
       returnOrigin = null
       heroSnapshot = null
-      heroSnapshotExact = null
+      heroSnapshotExact.clear()
       returnRestoreAppliedGeneration = null
       heroPoseProvider = null
     }

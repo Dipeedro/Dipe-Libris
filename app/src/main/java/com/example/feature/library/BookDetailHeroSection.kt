@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -296,6 +297,33 @@ internal suspend fun awaitAndBeginBookDetailAutoReturn(
 }
 
 /**
+ * Status-bar polarity for the gradient color currently behind the bar.
+ * Returns null when [current] already has the right polarity, so scroll
+ * layout callbacks can keep bounds in a plain holder and write snapshot
+ * state only on an actual polarity flip.
+ */
+internal fun bookDetailHeroStatusPolarityUpdate(
+  current: Boolean?,
+  coverColor: Color,
+  background: Color,
+  bounds: Rect?,
+): Boolean? {
+  val topColor =
+    if (bounds == null || bounds.height <= 0f) {
+      coverColor
+    } else {
+      val fraction = (-bounds.top / bounds.height).coerceIn(0f, 1f)
+      bookDetailHeroGradientColorAt(coverColor, background, fraction)
+    }
+  val resolved =
+    BackdropColorResolver.resolveUseDarkStatusIcons(
+      topColor = topColor,
+      previousUseDarkStatusIcons = current,
+    )
+  return resolved.takeIf { it != current }
+}
+
+/**
  * Hero spacers for the first-fold budget. Stage→title is fixed at 68dp, so
  * the title top never moves with title length or viewport budget; a longer
  * title grows downward. The metadata strip is equidistant: the space
@@ -417,12 +445,13 @@ internal fun BookDetailHeroSection(
     backdropResolution?.useDarkStatusIcons?.let { useDarkStatusIcons = it }
   }
   val motion = DipeTheme.motion
-  val animatedCoverColor by
+  val animatedCoverColorState =
     animateColorAsState(
       targetValue = backdropResolution?.color ?: heroBackground,
       animationSpec = motion.standardTween(durationMillis = 420),
       label = "bookDetailHeroCoverColor",
     )
+  val animatedCoverColor by animatedCoverColorState
   val gradientStops =
     remember(animatedCoverColor, heroBackground, isDarkTheme) {
       bookDetailHeroGradientStops(
@@ -431,30 +460,51 @@ internal fun BookDetailHeroSection(
         isDarkTheme = isDarkTheme,
       )
     }
+  val gradientBrush =
+    remember(gradientStops) {
+      Brush.verticalGradient(colorStops = gradientStops.toTypedArray())
+    }
 
   // The gradient passes behind the status bar, so icon polarity follows the
   // actual animated top color while the hero top is under the bar. Bounds
   // are tracked below; once scrolled past the dissolve, the theme polarity
   // returns. Hysteresis in the resolver prevents flicker mid-crossfade.
-  var heroBoundsInWindow by remember(work.id) { mutableStateOf<Rect?>(null) }
-  val view = LocalView.current
-  val statusTopColor =
-    remember(animatedCoverColor, heroBackground, heroBoundsInWindow, topInsetPadding) {
-      val bounds = heroBoundsInWindow
-      if (bounds == null || bounds.height <= 0f) {
-        animatedCoverColor
-      } else {
-        val fraction = (-bounds.top / bounds.height).coerceIn(0f, 1f)
-        bookDetailHeroGradientColorAt(animatedCoverColor, heroBackground, fraction)
+  // Bounds live in a plain holder, never snapshot state: writing them on
+  // scroll frames recomposed the whole hero (and traversed the Stage)
+  // dozens of times per fling. Only an actual status-icon polarity flip
+  // writes state; layout and color-animation callbacks share this update.
+  val heroBoundsHolder =
+    remember(work.id) {
+      object {
+        var bounds: Rect? = null
       }
     }
-  val resolvedUseDarkStatusIcons =
-    remember(statusTopColor, useDarkStatusIcons) {
-      BackdropColorResolver.resolveUseDarkStatusIcons(
-        topColor = statusTopColor,
-        previousUseDarkStatusIcons = useDarkStatusIcons,
+  val resolvedUseDarkStatusIconsState =
+    remember(work.id, backdropTheme) {
+      mutableStateOf(
+        BackdropColorResolver.resolveUseDarkStatusIcons(
+          topColor = backdropResolution?.color ?: heroBackground,
+          previousUseDarkStatusIcons = useDarkStatusIcons,
+        )
       )
     }
+  val resolvedUseDarkStatusIcons by resolvedUseDarkStatusIconsState
+  val latestHeroBackground by rememberUpdatedState(heroBackground)
+  fun updateStatusPolarity() {
+    bookDetailHeroStatusPolarityUpdate(
+      current = resolvedUseDarkStatusIconsState.value,
+      coverColor = animatedCoverColorState.value,
+      background = latestHeroBackground,
+      bounds = heroBoundsHolder.bounds,
+    )?.let { resolvedUseDarkStatusIconsState.value = it }
+  }
+  // The 420 ms backdrop crossfade can flip polarity without any scroll;
+  // observe the animation state outside composition so those frames do
+  // not recompose the hero just to recolor status icons.
+  LaunchedEffect(animatedCoverColorState, heroBackground) {
+    snapshotFlow { animatedCoverColorState.value }.collect { updateStatusPolarity() }
+  }
+  val view = LocalView.current
   if (!view.isInEditMode) {
     SideEffect {
       val window = (view.context as? Activity)?.window
@@ -713,6 +763,23 @@ internal fun BookDetailHeroSection(
     stageBoundsHolder.bounds?.let { bounds -> reportStageBounds(bounds) }
   }
 
+  // Stable Stage callbacks + skippable host below: inline lambdas were
+  // recreated by every hero recomposition and made the expensive Stage
+  // composition re-execute with it during scroll.
+  val latestEditionKey by rememberUpdatedState(editionKey)
+  val onStageFirstFrameReadyChanged =
+    remember {
+      { ready: Boolean ->
+        readyEditionKey = if (ready) latestEditionKey else null
+      }
+    }
+  val onStageCoverVisualAnalysisChanged =
+    remember {
+      { analysis: BookCoverVisualAnalysis? ->
+        if (analysis != null) coverAnalysis = analysis
+      }
+    }
+
   val density = LocalDensity.current
   // This Compose version has no WindowInfo.containerSize; configuration
   // screen size shares the boundsInWindow coordinate space closely
@@ -731,17 +798,10 @@ internal fun BookDetailHeroSection(
       modifier
         .fillMaxWidth()
         .onGloballyPositioned {
-          val bounds = it.boundsInWindow()
-          val previous = heroBoundsInWindow
-          if (
-            previous == null ||
-              kotlin.math.abs(previous.top - bounds.top) > bounds.height * 0.02f ||
-              kotlin.math.abs(previous.height - bounds.height) > 1f
-          ) {
-            heroBoundsInWindow = bounds
-          }
+          heroBoundsHolder.bounds = it.boundsInWindow()
+          updateStatusPolarity()
         }
-        .background(Brush.verticalGradient(colorStops = gradientStops.toTypedArray()))
+        .background(gradientBrush)
         .testTag("book_detail_hero_gradient"),
     content = {
       Row(
@@ -857,23 +917,13 @@ internal fun BookDetailHeroSection(
                 scaleY = if (sharedCoverRevealed) 1f else stageScale.value
               }
       ) {
-          CinematicBook3dStage(
-            title = stageParams.title,
-            author = stageParams.author,
-            coverUri = stageParams.coverUri,
-            publisherText = stageParams.publisherText,
-            publicationYear = stageParams.publicationYear,
-            totalPages = stageParams.totalPages,
+          BookDetailStageHost(
+            params = stageParams,
             poseProvider = stagePoseProvider,
             coverWidthDp = stageCoverWidth,
-            backArtworkKey = stageParams.backArtworkKey,
-            onFirstFrameReadyChanged = { ready ->
-              readyEditionKey = if (ready) editionKey else null
-            },
-            onCoverVisualAnalysisChanged = { analysis ->
-              if (analysis != null) coverAnalysis = analysis
-            },
-            modifier = Modifier.fillMaxWidth().height(stageHeight).testTag("book_detail_stage"),
+            stageHeightDp = stageHeight,
+            onFirstFrameReadyChanged = onStageFirstFrameReadyChanged,
+            onCoverVisualAnalysisChanged = onStageCoverVisualAnalysisChanged,
           )
         }
       }
@@ -1209,3 +1259,34 @@ private fun Modifier.bookDetailStageRotationGesture(
       }
     }
   }
+
+/**
+ * Skippable Stage boundary. Every parameter is stable while the hero
+ * scrolls (immutable params, remembered pose provider and callbacks), so
+ * hero recompositions no longer traverse the Stage composition or
+ * invalidate its Canvas. Geometry, materials and inertia are untouched.
+ */
+@Composable
+private fun BookDetailStageHost(
+  params: BookDetailStageParams,
+  poseProvider: () -> com.example.core.designsystem.components.BookStage3dPose,
+  coverWidthDp: Dp,
+  stageHeightDp: Dp,
+  onFirstFrameReadyChanged: (Boolean) -> Unit,
+  onCoverVisualAnalysisChanged: (BookCoverVisualAnalysis?) -> Unit,
+) {
+  CinematicBook3dStage(
+    title = params.title,
+    author = params.author,
+    coverUri = params.coverUri,
+    publisherText = params.publisherText,
+    publicationYear = params.publicationYear,
+    totalPages = params.totalPages,
+    poseProvider = poseProvider,
+    coverWidthDp = coverWidthDp,
+    backArtworkKey = params.backArtworkKey,
+    onFirstFrameReadyChanged = onFirstFrameReadyChanged,
+    onCoverVisualAnalysisChanged = onCoverVisualAnalysisChanged,
+    modifier = Modifier.fillMaxWidth().height(stageHeightDp).testTag("book_detail_stage"),
+  )
+}

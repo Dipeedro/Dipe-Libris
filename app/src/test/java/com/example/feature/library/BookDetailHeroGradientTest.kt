@@ -1,8 +1,10 @@
 package com.example.feature.library
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,6 +105,42 @@ class BookDetailHeroGradientTest {
         approachingMidpoint.chroma >= topOklab.chroma * 0.45f,
       )
     }
+  }
+
+  @Test
+  fun statusPolarityOnlyUpdatesOnActualFlip() {
+    val darkTop = Color(0xFF123B4F)
+    val atTop = Rect(left = 0f, top = 0f, right = 100f, bottom = 1000f)
+    // Dark gradient behind the bar: light icons, so no dark-icon update
+    // when that is already the current polarity (scroll writes nothing).
+    assertNull(
+      bookDetailHeroStatusPolarityUpdate(
+        current = false,
+        coverColor = darkTop,
+        background = paperBg,
+        bounds = atTop,
+      )
+    )
+    // Scrolled past the dissolve, the light Paper background is behind
+    // the bar: polarity flips to dark icons exactly once.
+    val pastDissolve = Rect(left = 0f, top = -1000f, right = 100f, bottom = 0f)
+    assertEquals(
+      true,
+      bookDetailHeroStatusPolarityUpdate(
+        current = false,
+        coverColor = darkTop,
+        background = paperBg,
+        bounds = pastDissolve,
+      ),
+    )
+    assertNull(
+      bookDetailHeroStatusPolarityUpdate(
+        current = true,
+        coverColor = darkTop,
+        background = paperBg,
+        bounds = pastDissolve,
+      )
+    )
   }
 
   @Test

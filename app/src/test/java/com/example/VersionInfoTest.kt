@@ -22,7 +22,7 @@ class VersionInfoTest {
 
   @Test
   fun versionInfoShowsOnlyInstalledVersion() {
-    assertEquals("2.10.0", BuildConfig.VERSION_NAME)
+    assertEquals("2.10.1", BuildConfig.VERSION_NAME)
 
     composeTestRule.setContent {
       DipeLibrisTheme {
@@ -34,7 +34,7 @@ class VersionInfoTest {
     }
 
     composeTestRule.onNodeWithTag("version_info_current_version").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Version 2.10.0").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("version_info_2.10.0").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Version 2.10.1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("version_info_2.10.1").assertDoesNotExist()
   }
 }

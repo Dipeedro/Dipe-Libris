@@ -3,42 +3,42 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.10.0",
-      "titulo": "Sem histórico embutido, notas só da atualização atual",
+      "numero": "2.10.1",
+      "titulo": "Scroll do detalhe sem recompor o livro",
       "periodo": "2027-01-01 a 2027-01-01",
       "versao_tecnica_original": [
-        "2.10.0 (versionCode de CI)"
+        "2.10.1 (versionCode de CI)"
       ],
-      "resumo": "O Libris deixou de carregar dentro do APK o Dev Mode, os commits, os diffs e o histórico completo de versões. O CI também parou de repetir todas as atualizações antigas: cada build publica somente as notas explicadas da versão que está sendo entregue.",
+      "resumo": "O scroll da página do livro parou de recompor o herói a cada poucos pixels. A posição do gradiente e os limites do palco agora vivem fora do estado de composição, então rolar com o livro na tela não atravessa mais o modelo 3D nem redesenha o Canvas sem necessidade.",
       "destaques": [
-        "APK sem o pacote histórico embutido que crescia a cada entrega.",
-        "Dev Mode, commits, diffs e diagnóstico temporário de autores removidos do app.",
-        "Notas do CI somente com a atualização atual, sem histórico repetido.",
-        "Configurações mantêm uma tela leve mostrando apenas a versão instalada."
+        "Posição do herói fora do estado: estado só muda quando a polaridade dos ícones da status bar realmente vira.",
+        "Callbacks do palco estáveis e fronteira pulável, sem invalidar o livro durante o scroll.",
+        "Pincel do gradiente reaproveitado em vez de recriado a cada recomposição.",
+        "Limites exatos do retorno sem alocar objeto por frame, mantendo o gate de 70%."
       ],
       "itens": [
         {
-          "tipo": "remocao",
-          "texto": "Histórico completo saiu de dentro do aplicativo.",
-          "detalhe": "Foram removidos os assets com changelog, índice e detalhe de commits, builds conhecidos e o arquivo compactado de diffs. Esse pacote tinha 8.644.153 bytes e crescia de forma recursiva porque cada nova entrega regenerava diffs que incluíam os próprios arquivos do histórico. Sem ele, microajustes deixam de carregar esse custo fixo dentro do APK.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "remocao",
-          "texto": "Dev Mode e diagnóstico temporário foram removidos.",
-          "detalhe": "Saíram o gesto de sete toques, as rotas e telas do Dev Mode, a leitura de commits e diffs e o exportador diagnóstico temporário de autores, que só era alcançável por esse caminho. A identidade de build continua registrada pelo CI nas notas e no BuildConfig, sem uma área oculta dentro do app.",
+          "tipo": "correcao",
+          "texto": "Scroll não recompõe mais o herói pela posição do gradiente.",
+          "detalhe": "Antes, os limites do herói eram escritos em estado de composição a cada poucos dp de scroll para decidir a cor dos ícones da status bar, recompondo a página dezenas de vezes por gesto. Agora os limites ficam num holder comum e o estado só é escrito quando a polaridade dos ícones realmente muda; a animação de cor do fundo é observada fora da composição pelo mesmo caminho.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "CI publica somente a atualização atual.",
-          "detalhe": "O arquivo de notas passou a guardar uma única entrada, correspondente à versão de version.properties. O validador reprova o build se houver versões antigas acumuladas, e o step summary e o arquivo ao lado do APK mostram apenas resumo, destaques e itens explicados da entrega atual.",
+          "texto": "Palco isolado das recomposições do herói.",
+          "detalhe": "Os callbacks de prontidão e análise de capa viraram lambdas estáveis e o livro ganhou uma fronteira de composição pulável com parâmetros imutáveis. Recomposições do herói não atravessam mais a composição do palco nem invalidam seu Canvas enquanto a pose está parada. Geometria, materiais e inércia não mudaram.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Tela de versão ficou leve e direta.",
-          "detalhe": "Em Configurações, a antiga entrada de histórico virou Versão e abre uma tela simples com o número instalado, lido do BuildConfig. Não há lista de versões, carregamento de assets nem gesto oculto, então a navegação continua funcionando sem o pacote pesado.",
+          "texto": "Gradiente sem recriar pincel a cada recomposição.",
+          "detalhe": "O Brush vertical de 65 pontos agora é lembrado a partir dos pontos já calculados, em vez de montar um novo array e pincel em toda recomposição do herói. As cores, a geometria da dissolução e a mistura em OKLab são exatamente as mesmas.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Retorno cinematográfico sem alocação por frame.",
+          "detalhe": "Os limites exatos do livro passaram a ser atualizados em campos comuns, sem criar um objeto de snapshot a cada frame de scroll. O snapshot só é materializado quando identidade, prontidão ou o gate de 70% de visibilidade mudam, ou quando o retorno realmente começa, preservando o pouso exato e o fallback abaixo de 70%.",
           "commits_origem": []
         }
       ]

@@ -10,7 +10,9 @@ import com.example.core.model.ReadingStatus
 import com.example.core.model.Work
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -327,6 +329,54 @@ class SharedCoverTransitionTest {
     assertTrue(controller.request?.cardBoundsMeasured ?: false)
     assertEquals(card, controller.request?.originBoundsInWindow)
     assertEquals(11L, controller.request?.editionId)
+  }
+
+  @Test
+  fun pureScrollBoundsDoNotRepublishHeroSnapshotButGateCrossingDoes() {
+    val controller = controllerReadyToReturn()
+    val published = controller.heroSnapshot
+    val params = bookDetailStageParams(book().work, book().primaryEdition)
+    // Pure scroll movement: exact holder updates, composition signal is
+    // the very same object, so the detail does not recompose per frame.
+    val shifted = Rect(left = 0f, top = 80f, right = 1080f, bottom = 1160f)
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = 11L,
+      boundsInWindow = shifted,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = params,
+      heroSettled = true,
+      visibleFraction = 0.9f,
+    )
+    assertSame(published, controller.heroSnapshot)
+    assertTrue(controller.canReturn(7L))
+    // Crossing below the 70% gate republishes so back recomposes.
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = 11L,
+      boundsInWindow = shifted,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = params,
+      heroSettled = true,
+      visibleFraction = 0.69f,
+    )
+    assertNotSame(published, controller.heroSnapshot)
+    assertFalse(controller.canReturn(7L))
+    // Back above the gate, beginReturn uses the exact latest bounds.
+    controller.onDestinationBounds(
+      workId = 7L,
+      editionId = 11L,
+      boundsInWindow = shifted,
+      coverWidthDp = 200.dp,
+      stageHeightDp = 360.dp,
+      params = params,
+      heroSettled = true,
+      visibleFraction = 0.9f,
+    )
+    assertTrue(controller.beginReturn(7L))
+    assertEquals(shifted, controller.destinationBoundsInWindow)
   }
 
   @Test
