@@ -78,7 +78,7 @@ fun SettingsScreen(
   onToggleSoundEffects: (Boolean) -> Unit = {},
   onToggleHapticFeedback: (Boolean) -> Unit = {},
   onOpen3dLab: (() -> Unit)? = null,
-  onOpenVersionHistory: (() -> Unit)? = null,
+  onOpenVersionInfo: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val sensory = rememberSensoryDispatcher()
@@ -392,14 +392,14 @@ fun SettingsScreen(
                 style = DipeTheme.typography.uiBodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
-              if (onOpenVersionHistory != null) {
+              if (onOpenVersionInfo != null) {
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
                       .defaultMinSize(minHeight = 52.dp)
-                      .clickable { onOpenVersionHistory() }
+                      .clickable { onOpenVersionInfo() }
                       .padding(vertical = DipeSpacing.xs)
-                      .testTag("settings_open_version_history"),
+                      .testTag("settings_open_version_info"),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -408,13 +408,13 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(DipeSpacing.xxs),
                   ) {
                     Text(
-                      text = stringResource(R.string.settings_about_history),
+                      text = stringResource(R.string.settings_about_version_title),
                       style =
                         DipeTheme.typography.uiTitle.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
                       color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                      text = stringResource(R.string.settings_about_history_desc),
+                      text = stringResource(R.string.settings_about_version_desc),
                       style = DipeTheme.typography.uiBodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

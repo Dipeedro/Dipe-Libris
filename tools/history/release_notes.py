@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Valida e gera notas de lançamento detalhadas do Dipe Libris.
+"""Valida e gera as notas detalhadas da atualização atual do Dipe Libris.
 
-Fonte única: version.properties + tools/history/releases.json. Cada versão
-posterior à curadoria aprovada precisa de resumo, destaques e detalhe
-explicado em cada item. O CI usa este script para reprovar notas ausentes,
-publicar o step summary e anexar o arquivo de notas ao lado do APK.
+Fonte única: version.properties + tools/history/releases.json. O arquivo de
+notas guarda somente a versão atual: cada CI publica apenas essa atualização,
+sem repetir o histórico antigo no step summary ou no artifact de notas.
 """
 import argparse
 import json
@@ -38,33 +37,36 @@ def read_version(path: Path) -> str:
 def load_and_validate(releases_path: Path, current_version: str) -> list[dict]:
     payload = json.loads(releases_path.read_text(encoding="utf-8"))
     versions = payload.get("versoes", [])
-    if not versions:
-        raise SystemExit("releases.json sem versões")
-    if versions[-1].get("numero") != current_version:
+    if len(versions) != 1:
+        raise SystemExit(
+            "releases.json deve conter somente a atualização atual; "
+            f"encontradas {len(versions)} versões"
+        )
+    version = versions[0]
+    if version.get("numero") != current_version:
         raise SystemExit(
             "notas divergiram da versão atual: "
-            f"version.properties={current_version}, releases.json={versions[-1].get('numero')}"
+            f"version.properties={current_version}, releases.json={version.get('numero')}"
         )
     errors: list[str] = []
-    for version in versions:
-        number = version.get("numero", "?")
-        if len(str(version.get("resumo", "")).strip()) < 60:
-            errors.append(f"{number}: resumo detalhado ausente ou curto demais")
-        highlights = version.get("destaques", [])
-        if not isinstance(highlights, list) or len(highlights) < 2:
-            errors.append(f"{number}: pelo menos dois destaques são obrigatórios")
-        elif any(len(str(item).strip()) < 25 for item in highlights):
-            errors.append(f"{number}: destaque curto demais para explicar a mudança")
-        items = version.get("itens", [])
-        if not items:
-            errors.append(f"{number}: sem itens de changelog")
-        for index, item in enumerate(items, start=1):
-            if len(str(item.get("texto", "")).strip()) < 20:
-                errors.append(f"{number} item {index}: texto ausente ou curto demais")
-            if len(str(item.get("detalhe", "")).strip()) < 60:
-                errors.append(
-                    f"{number} item {index}: detalhe explicado ausente ou curto demais"
-                )
+    number = version.get("numero", "?")
+    if len(str(version.get("resumo", "")).strip()) < 60:
+        errors.append(f"{number}: resumo detalhado ausente ou curto demais")
+    highlights = version.get("destaques", [])
+    if not isinstance(highlights, list) or len(highlights) < 2:
+        errors.append(f"{number}: pelo menos dois destaques são obrigatórios")
+    elif any(len(str(item).strip()) < 25 for item in highlights):
+        errors.append(f"{number}: destaque curto demais para explicar a mudança")
+    items = version.get("itens", [])
+    if not items:
+        errors.append(f"{number}: sem itens de changelog")
+    for index, item in enumerate(items, start=1):
+        if len(str(item.get("texto", "")).strip()) < 20:
+            errors.append(f"{number} item {index}: texto ausente ou curto demais")
+        if len(str(item.get("detalhe", "")).strip()) < 60:
+            errors.append(
+                f"{number} item {index}: detalhe explicado ausente ou curto demais"
+            )
     if errors:
         raise SystemExit("notas de lançamento incompletas:\n- " + "\n- ".join(errors))
     return versions
@@ -160,20 +162,6 @@ def render_notes(
         ]
     )
     lines.extend(render_version(current, heading_level=2))
-    lines.extend(
-        [
-            "---",
-            "",
-            "# Histórico detalhado das versões recentes",
-            "",
-            "As notas abaixo enriquecem retroativamente as versões 2.1.0 a "
-            f"{versions[-2]['numero'] if len(versions) > 1 else current_version}. "
-            "O histórico aprovado de 1.0.0 a 2.0.0 não foi alterado.",
-            "",
-        ]
-    )
-    for version in reversed(versions[:-1]):
-        lines.extend(render_version(version, heading_level=2))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -193,8 +181,8 @@ def main() -> int:
     current_version = read_version(Path(args.version_properties))
     versions = load_and_validate(Path(args.releases), current_version)
     print(
-        f"notas detalhadas válidas: {len(versions)} versões, "
-        f"atual {current_version}, {sum(len(v['itens']) for v in versions)} itens explicados"
+        f"notas detalhadas válidas: somente a atualização atual {current_version}, "
+        f"{sum(len(v['itens']) for v in versions)} itens explicados"
     )
     if args.validate_only:
         return 0

@@ -19,10 +19,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          # Full history: the embedded historical package is regenerated
-          # from the exact commit being built (official builds only).
-          fetch-depth: 0
 
       - name: Resolve and validate public version
         run: |
@@ -36,10 +32,11 @@ jobs:
           import json, sys
           expected = sys.argv[1]
           releases = json.load(open("tools/history/releases.json"))["versoes"]
-          latest = releases[-1]["numero"] if releases else ""
+          assert len(releases) == 1, "releases.json must contain only the current update"
+          latest = releases[0]["numero"]
           assert latest == expected, (
               f"Version divergence: version.properties={expected}, "
-              f"latest tools/history/releases.json={latest}"
+              f"current tools/history/releases.json={latest}"
           )
           print(f"Public version source of truth: {expected}")
           PYEOF
@@ -109,29 +106,11 @@ jobs:
           echo "CI_VERSION_CODE=$CI_VERSION_CODE" >> "$GITHUB_ENV"
           echo "Using monotonic CI versionCode: $CI_VERSION_CODE (run_number=${{ github.run_number }})"
 
-      - name: Regenerate embedded history package for this commit
+      - name: Record build time
         run: |
           set -euo pipefail
           BUILD_TIME_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "BUILD_TIME_UTC=$BUILD_TIME_UTC" >> "$GITHUB_ENV"
-          # Curated origin data (11 versions / 113 items / 145 analyzed
-          # commits) is preserved and merged with releases.json. The
-          # generator fails if its newest version diverges from
-          # version.properties. No local-build records are fabricated.
-          python3 tools/history/generate.py --ref HEAD --generated-at "$BUILD_TIME_UTC"
-          python3 - <<'PYEOF'
-          import json, os
-          meta = json.load(open("app/src/main/assets/history/meta.json"))
-          assert meta["commit_fonte"] == os.environ["GITHUB_SHA"], meta
-          assert meta["total_commits_curados"] == 145 and meta["total_commits"] >= 145
-          assert meta["versao_atual"] == os.environ["VERSION_NAME"], meta
-          changelog = json.load(open("app/src/main/assets/history/changelog.json"))
-          assert changelog["versao_atual"] == os.environ["VERSION_NAME"]
-          assert changelog["versoes"][-1]["numero"] == os.environ["VERSION_NAME"]
-          assert meta["total_versoes_publicas"] == len(changelog["versoes"])
-          assert meta["total_itens_publicos"] == sum(len(v["itens"]) for v in changelog["versoes"])
-          print("History package source:", meta["commit_fonte"], meta["total_commits"], "commits", "version", meta["versao_atual"])
-          PYEOF
 
       - name: Build Debug APK
         env:
@@ -238,14 +217,13 @@ jobs:
             fi
           done
           python3 - <<'PYEOF'
-          import json, os, zipfile
+          import zipfile
           apk = "app/build/outputs/apk/debug/app-debug.apk"
           with zipfile.ZipFile(apk) as z:
-              meta = json.loads(z.read("assets/history/meta.json"))
-          assert meta["commit_fonte"] == os.environ["GITHUB_SHA"], meta
-          print("APK history package verified:", meta["total_commits"], "commits")
+              history_assets = [name for name in z.namelist() if name.startswith("assets/history/")]
+          assert not history_assets, f"embedded history assets must not ship: {history_assets}"
+          print("APK verified without embedded history assets")
           PYEOF
-
           FINAL_APK_PATH="app/build/outputs/apk/debug/${APK_FILE_NAME}"
           mv "$APK_PATH" "$FINAL_APK_PATH"
           if [ ! -f "$FINAL_APK_PATH" ]; then
@@ -256,7 +234,7 @@ jobs:
           echo "Standardized APK artifact path: $FINAL_APK_PATH"
           echo "APK artifact file name: $APK_FILE_NAME"
 
-      - name: Generate detailed release notes
+      - name: Generate current release notes
         run: |
           set -euo pipefail
           mkdir -p build/release-notes
@@ -274,7 +252,7 @@ jobs:
           archive: false
           if-no-files-found: error
 
-      - name: Upload detailed release notes
+      - name: Upload current release notes
         uses: actions/upload-artifact@v7
         with:
           path: ${{ env.RELEASE_NOTES_PATH }}

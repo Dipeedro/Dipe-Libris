@@ -22,7 +22,6 @@ import com.example.core.data.local.preferences.DataStorePreferencesRepository
 import com.example.core.data.local.preferences.PreferencesRepository
 import com.example.core.bibliographic.network.HttpAuthorIdentityCandidateSource
 import com.example.core.bibliographic.network.HttpContributorEnrichmentSource
-import com.example.core.data.repository.AuthorDiagnosticExporter
 import com.example.core.data.repository.ContributorEnrichmentRepository
 import com.example.core.data.repository.ContributorIdentityRepository
 import com.example.core.data.repository.ContributorProfileRepository
@@ -57,8 +56,6 @@ interface AppContainer {
   val contributorProfileRepository: ContributorProfileRepository? get() = null
   val contributorIdentityRepository: ContributorIdentityRepository? get() = null
   val contributorPhotoStorage: ContributorPhotoStorage? get() = null
-  /** Temporary Dev Mode diagnostic; remove after the author investigation. */
-  val authorDiagnosticExporter: AuthorDiagnosticExporter? get() = null
   val searchActivityCoordinator: SearchActivityCoordinator? get() = null
   val coverUpgradeCoordinator: CoverUpgradeCoordinator? get() = null
   val coverIntelligenceEngine: CoverIntelligenceEngine? get() = null
@@ -130,13 +127,6 @@ class DefaultAppContainer(context: Context) : AppContainer {
       contributorDao = database.contributorDao(),
       database = database,
       candidateSource = HttpAuthorIdentityCandidateSource(),
-    )
-  }
-
-  override val authorDiagnosticExporter: AuthorDiagnosticExporter by lazy {
-    AuthorDiagnosticExporter(
-      contributorDao = database.contributorDao(),
-      photoStorage = contributorPhotoStorage,
     )
   }
 

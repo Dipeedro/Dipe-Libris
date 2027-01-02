@@ -34,17 +34,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object VersionInfoRoute
 
-@Serializable data object DevModeRoute
-
-@Serializable data object DevCommitListRoute
-
-@Serializable data class DevCommitDetailRoute(val seq: Int)
-
-@Serializable data object DevBuildsRoute
-
-/** Temporary read-only author diagnostic; remove after the investigation. */
-@Serializable data object DevAuthorDiagnosticRoute
-
 @Serializable
 data class BookReviewRoute(
   val mode: String = "manual",

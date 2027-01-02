@@ -105,18 +105,11 @@ import com.example.core.designsystem.TopSquircleShape
 import com.example.core.designsystem.WindowWidthClass
 import com.example.core.dev.DevToolsBridge
 import com.example.core.di.AppContainer
-import com.example.core.history.HistoryRepository
 import com.example.core.model.LibraryViewMode
 import com.example.core.model.ReadingStatus
 import com.example.core.sensory.SensoryEvent
 import com.example.core.sensory.rememberSensoryDispatcher
 import com.example.core.ui.dipeFactory
-import com.example.feature.devmode.DevAuthorDiagnosticScreen
-import com.example.feature.devmode.DevBuildsScreen
-import com.example.feature.devmode.DevCommitDetailScreen
-import com.example.feature.devmode.DevCommitListScreen
-import com.example.feature.devmode.DevModeHubScreen
-import com.example.feature.devmode.DevModeLockedScreen
 import com.example.feature.author.AuthorDetailScreen
 import com.example.feature.author.AuthorDetailViewModel
 import com.example.feature.diary.DiaryScreen
@@ -263,23 +256,6 @@ fun DipeNavigationShell(
     )
 
   var showEditProfileSheet by remember { mutableStateOf(false) }
-
-  // Dev Mode access is temporary and in-memory only: leaving the dev
-  // routes (or process death) locks it again, so re-entry always needs
-  // the seven taps. Never persisted, no menu entry.
-  var devModeUnlocked by remember { mutableStateOf(false) }
-  val historyRepository = remember(context) { HistoryRepository(context.applicationContext) }
-  LaunchedEffect(currentDestination) {
-    val dest = currentDestination
-    val inDevMode =
-      dest != null &&
-        (dest.hasRoute(DevModeRoute::class) ||
-          dest.hasRoute(DevCommitListRoute::class) ||
-          dest.hasRoute(DevCommitDetailRoute::class) ||
-          dest.hasRoute(DevBuildsRoute::class) ||
-          dest.hasRoute(DevAuthorDiagnosticRoute::class))
-    if (!inDevMode) devModeUnlocked = false
-  }
 
   val isTopLevel =
     currentDestination?.let { dest ->
@@ -1061,7 +1037,7 @@ fun DipeNavigationShell(
                     } else {
                       null
                     },
-                  onOpenVersionHistory = { navController.navigate(VersionInfoRoute) },
+                  onOpenVersionInfo = { navController.navigate(VersionInfoRoute) },
                   onNavigateBack = { navController.popBackStack() },
                 )
               }
@@ -1072,91 +1048,7 @@ fun DipeNavigationShell(
                 VersionInfoScreen(
                   widthClass = widthClass,
                   onNavigateBack = { navController.popBackStack() },
-                  onUnlockDevMode = {
-                    devModeUnlocked = true
-                    navController.navigate(DevModeRoute)
-                  },
-                  repository = historyRepository,
                 )
-              }
-            }
-
-            composable<DevModeRoute> {
-              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
-                if (devModeUnlocked) {
-                  DevModeHubScreen(
-                    widthClass = widthClass,
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenCommits = { navController.navigate(DevCommitListRoute) },
-                    onOpenBuilds = { navController.navigate(DevBuildsRoute) },
-                    onOpenCommit = { seq -> navController.navigate(DevCommitDetailRoute(seq)) },
-                    onOpenAuthorDiagnostic = {
-                      navController.navigate(DevAuthorDiagnosticRoute)
-                    },
-                    repository = historyRepository,
-                  )
-                } else {
-                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
-                }
-              }
-            }
-
-            composable<DevCommitListRoute> {
-              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
-                if (devModeUnlocked) {
-                  DevCommitListScreen(
-                    widthClass = widthClass,
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenCommit = { seq -> navController.navigate(DevCommitDetailRoute(seq)) },
-                    repository = historyRepository,
-                  )
-                } else {
-                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
-                }
-              }
-            }
-
-            composable<DevCommitDetailRoute> { backStackEntry ->
-              val route = backStackEntry.toRoute<DevCommitDetailRoute>()
-              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
-                if (devModeUnlocked) {
-                  DevCommitDetailScreen(
-                    seq = route.seq,
-                    widthClass = widthClass,
-                    onNavigateBack = { navController.popBackStack() },
-                    repository = historyRepository,
-                  )
-                } else {
-                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
-                }
-              }
-            }
-
-            composable<DevBuildsRoute> {
-              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
-                if (devModeUnlocked) {
-                  DevBuildsScreen(
-                    widthClass = widthClass,
-                    onNavigateBack = { navController.popBackStack() },
-                    repository = historyRepository,
-                  )
-                } else {
-                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
-                }
-              }
-            }
-
-            composable<DevAuthorDiagnosticRoute> {
-              Box(modifier = Modifier.fillMaxSize().padding(top = topSafePadding)) {
-                if (devModeUnlocked) {
-                  DevAuthorDiagnosticScreen(
-                    widthClass = widthClass,
-                    onNavigateBack = { navController.popBackStack() },
-                    exporter = container.authorDiagnosticExporter,
-                  )
-                } else {
-                  DevModeLockedScreen(widthClass) { navController.popBackStack() }
-                }
               }
             }
 
