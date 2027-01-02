@@ -3,74 +3,42 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.11.1",
-      "titulo": "Integridade: caminhos laterais e guardas",
+      "numero": "2.11.2",
+      "titulo": "CI roda todos os testes unitários",
       "periodo": "2027-01-02 a 2027-01-02",
       "versao_tecnica_original": [
-        "2.11.1 (versionCode de CI)"
+        "2.11.2 (versionCode de CI)"
       ],
-      "resumo": "Auditoria 2 sobre a 2.11.0: os caminhos laterais que ainda escapavam da correspondência forte foram fechados, as guardas de nome e de evidência ficaram estritas, identidade partida entre OLID e QID ganhou resolução explícita e identificador malformado antigo não é mais lavado para confirmado.",
+      "resumo": "Experimento de CI: além de compilar o APK, o GitHub Actions passa a rodar todos os testes unitários do app em um job separado e paralelo, sem filtrar nenhum teste. O objetivo é medir quanto tempo a suíte completa demora e qual é o estado real dela, em vez de depender só dos recortes de teste rodados antes de cada entrega.",
       "destaques": [
-        "Upgrade automático de capa só troca e apaga a capa antiga com correspondência forte; outra edição não alimenta mais a sua capa em silêncio.",
-        "Sinopse automática ao abrir o detalhe segue o mesmo filtro forte das sugestões.",
-        "Sugestão pendente antiga, sem prova de correspondência forte, é revalidada antes do aceite; sem prova, nada é gravado e ela continua pendente para você rejeitar.",
-        "Nome parecido não carrega identidade: só o mesmo nome, mudando caixa, acento ou pontuação, mantém a linha confirmada.",
-        "Auto-identificação exige obra específica de título exato estruturado ou datas completas iguais; um ano solto ou título genérico como Contos não confirma ninguém.",
-        "Autor partido entre OLID e QID pode ser unido pela sua declaração explícita, e confirmar não esconde mais duplicidade pré-existente."
+        "O CI roda a suíte unitária completa em todo push, sem filtro de testes.",
+        "Os testes rodam em paralelo com o build: o APK continua sendo gerado e publicado como artifact.",
+        "Se algum teste falhar, a run fica vermelha honestamente, sem esconder a falha.",
+        "O tempo dos testes é registrado no log e no resumo da run, com os relatórios publicados como artifact."
       ],
       "itens": [
         {
-          "tipo": "correcao",
-          "texto": "Upgrade de capa exige correspondência forte.",
-          "detalhe": "O upgrade em segundo plano buscava capas por texto mesmo com ISBN e podia trocar a capa de uma edição pela de outra parecida, apagando o arquivo original sem sugestão nem confirmação. Agora candidatos buscados só alimentam o upgrade com ISBN exato ou, sem ISBN local, título exato com autor correspondente em idioma compatível. URLs derivadas da própria capa guardada ou do volume já registrado da edição continuam valendo, e se a capa mudar durante o download o upgrade desiste sem apagar nada.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Sinopse automática segue o filtro forte.",
-          "detalhe": "Ao abrir um livro sem sinopse, a busca complementar aceitava sinopse de qualquer candidato, inclusive de outra obra ou edição. Agora ela usa o mesmo critério das sugestões: ISBN exato de uma edição da obra ou título exato com autor correspondente.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Aceite revalida sugestões pendentes antigas.",
-          "detalhe": "Sugestões criadas antes da exigência de correspondência forte não guardam prova da origem. Ao aceitar uma delas, o app busca de novo e só grava se um candidato forte fornecer exatamente o valor sugerido. Sem essa prova, inclusive offline, o aceite é recusado sem gravar nada e a sugestão continua pendente para você rejeitar manualmente. Sugestões novas já nascem com a prova de correspondência forte registrada.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Nome parecido não transfere identidade.",
-          "detalhe": "A reutilização da linha do autor ao editar aceitava semelhança forte de nome, então corrigir Paulo Coelho para Paula Coelho, Ana Costa para Ana Costa Lima ou J. Silva para João Silva mantinha OLID, QID, foto e biografia da pessoa anterior. Agora linha com identidade ou dados editoriais só é reutilizada com o mesmo nome após normalizar caixa, acentos e pontuação. Nome diferente cria contribuidor novo e não resolvido, preservando a linha confirmada intacta.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Evidência de auto-identificação ficou estrita.",
-          "detalhe": "Um único ano igual, ou um título genérico como Contos casando por trecho dentro da descrição livre do candidato, contava como evidência independente e podia confirmar um homônimo automaticamente. Agora a evidência precisa ser obra específica com correspondência exata de título estruturado, ou datas completas de nascimento e morte iguais às do registro local. Sem isso, os candidatos continuam sendo oferecidos para escolha manual, sem confirmar nada.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Identidade partida OLID e QID tem resolução explícita.",
-          "detalhe": "A mesma pessoa vinda de fontes complementares, OLID de um lado e QID do outro, ficava duplicada sem caminho de união. O perfil de um autor confirmado só com OLID ou só com QID voltou a oferecer identificar, e a associação explícita entre os dois grupos é aceita quando os identificadores são complementares: o grupo aberto passa a ser o canônico dono da união, o outro vira apelido e nenhum vínculo se perde. Identificador diferente para a mesma fonte continua recusado, e nada é unido só pelo nome. Nome em ordem invertida também passou a ser oferecido como candidato de associação.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Confirmar não esconde duplicidade pré-existente.",
-          "detalhe": "Confirmar uma identidade com um QID livre limpava o estado de conflito mesmo quando um OLID já guardado continuava pertencendo a outro grupo também. Agora todos os identificadores já guardados são revalidados junto dos novos: duplicidade continua visível, bloqueia a escrita e nada é gravado parcialmente.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "correcao",
-          "texto": "Identificador malformado antigo não vira confirmado.",
-          "detalhe": "Um OLID ou QID malformado gravado antes da validação podia ser lavado para confirmado por associação ou confirmação, e um autor marcado confirmado só com identificador malformado nem tinha botão de identificar. Agora ele é tratado como não resolvido, a identificação volta a ser oferecida, e confirmar ou associar com identificador válido limpa a entrada malformada em vez de promovê-la.",
+          "tipo": "melhoria",
+          "texto": "Job de testes completo no CI.",
+          "detalhe": "Um novo job, Run all unit tests, executa a tarefa de testes unitários da variante debug sem nenhum filtro, no mesmo ambiente do build do APK: JDK 21, Android SDK e Gradle 9.3.1. Antes, o CI só compilava o APK e os testes rodavam apenas em recortes escolhidos antes de cada entrega, então uma regressão fora do recorte podia passar sem ninguém ver.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Cores das pílulas registradas como decisão de design.",
-          "detalhe": "Um comentário no código registra que as cores das pílulas são propositais, para auditorias futuras não tratarem a paleta como defeito de contraste a corrigir sem autorização.",
+          "texto": "Testes em paralelo, sem bloquear o APK.",
+          "detalhe": "O job de testes não depende do job do APK nem é dependência dele: os dois rodam ao mesmo tempo e o APK continua saindo como artifact mesmo se algum teste falhar. Em compensação, a falha não é escondida: sem continuar em caso de erro, teste vermelho deixa a run vermelha para todo mundo ver.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Tempo e relatórios da suíte registrados.",
+          "detalhe": "O início, o fim e a duração do comando de testes são escritos no log e no resumo da run, mesmo quando os testes falham, e os relatórios HTML e XML são publicados como artifact para inspeção. É assim que dá para decidir, com número na mão, se manter a suíte completa no CI vale o tempo que ela leva.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Falhas conhecidas aparecem em vez de ficar escondidas.",
+          "detalhe": "Já se sabe de duas falhas pré-existentes nos testes do pipeline de capas, repetidas no commit anterior a esta mudança. Se elas aparecerem na run, é o comportamento esperado deste experimento: mostrar o estado real da suíte completa, não maquiar o resultado.",
           "commits_origem": []
         }
       ]
