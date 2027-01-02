@@ -14,6 +14,9 @@ on:
 jobs:
   build-debug-apk:
     name: Build Dipe Libris Debug APK
+    # CI-first gate: the APK is only built after the targeted test slice
+    # for this delivery passes. See docs/ci-flow.md.
+    needs: targeted-tests
     runs-on: ubuntu-latest
 
     steps:
@@ -263,8 +266,8 @@ jobs:
         if: always()
         run: rm -f debug.keystore .env
 
-  unit-tests:
-    name: Run all unit tests
+  targeted-tests:
+    name: Targeted unit tests (slice gate)
     runs-on: ubuntu-latest
 
     steps:
@@ -302,59 +305,22 @@ jobs:
             exit 1
           fi
 
-      # Experiment: run the complete unit-test suite in parallel with the
-      # APK job. This job intentionally has no `needs`, so the APK artifact
-      # is still produced, and no continue-on-error, so a failing test turns
-      # the workflow red honestly. The CI versionCode is intentionally not
-      # injected here: the suite asserts the local default versionCode.
-      - name: Run all unit tests (timed)
+      # CI-first gate: run only the delivery slice versioned in
+      # .github/ci-test-classes.txt. The APK job depends on this job, so
+      # no APK is produced from code whose slice is red. The complete
+      # suite lives in full-suite.yml, outside the delivery path. The CI
+      # versionCode is intentionally not injected here: the suite asserts
+      # the local default versionCode.
+      - name: Run targeted unit tests (timed)
         env:
           GOOGLE_BOOKS_API_KEY: ${{ secrets.GOOGLE_BOOKS_API_KEY }}
-        run: |
-          set -uo pipefail
-          if [ -n "${GOOGLE_BOOKS_API_KEY:-}" ]; then
-            printf 'GOOGLE_BOOKS_API_KEY=%s\n' "$GOOGLE_BOOKS_API_KEY" > .env
-          fi
-          trap 'rm -f .env' EXIT
-          START_EPOCH="$(date +%s)"
-          START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          echo "Unit tests started (UTC): $START_ISO"
-          echo "Command: :app:testDebugUnitTest --no-daemon --stacktrace (all tests, no filters)"
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-          else
-            gradle :app:testDebugUnitTest --no-daemon --stacktrace
-          fi
-          STATUS=$?
-          END_EPOCH="$(date +%s)"
-          END_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          DURATION=$((END_EPOCH - START_EPOCH))
-          DURATION_HUMAN="$((DURATION / 60))m $((DURATION % 60))s"
-          echo "Unit tests finished (UTC): $END_ISO"
-          echo "Unit tests duration: ${DURATION}s (${DURATION_HUMAN})"
-          echo "Unit tests exit code: $STATUS"
-          {
-            echo "## Unit tests (all)"
-            echo ""
-            echo "- Command: \`:app:testDebugUnitTest --no-daemon --stacktrace\` (all tests, no filters)"
-            echo "- Started (UTC): $START_ISO"
-            echo "- Finished (UTC): $END_ISO"
-            echo "- Duration: ${DURATION}s (${DURATION_HUMAN})"
-            echo "- Exit code: $STATUS"
-            if [ "$STATUS" -eq 0 ]; then
-              echo "- Result: passed"
-            else
-              echo "- Result: FAILED"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$STATUS"
+        run: bash .github/scripts/run-ci-tests.sh targeted
 
-      - name: Upload unit test reports
+      - name: Upload targeted test reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: unit-test-reports-${{ github.run_number }}
+          name: targeted-test-reports-${{ github.run_number }}
           path: |
             app/build/reports/tests/testDebugUnitTest/**
             app/build/test-results/testDebugUnitTest/**

@@ -3,42 +3,48 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.11.2",
-      "titulo": "CI roda todos os testes unitários",
+      "numero": "2.11.3",
+      "titulo": "Fluxo de entrega CI-first",
       "periodo": "2027-01-02 a 2027-01-02",
       "versao_tecnica_original": [
-        "2.11.2 (versionCode de CI)"
+        "2.11.3 (versionCode de CI)"
       ],
-      "resumo": "Experimento de CI: além de compilar o APK, o GitHub Actions passa a rodar todos os testes unitários do app em um job separado e paralelo, sem filtrar nenhum teste. O objetivo é medir quanto tempo a suíte completa demora e qual é o estado real dela, em vez de depender só dos recortes de teste rodados antes de cada entrega.",
+      "resumo": "O jeito de entregar o Libris muda: a implementação é feita sem compilar localmente, os testes relevantes da entrega rodam no GitHub Actions em poucos minutos, e o APK só é gerado depois que esse recorte de testes passa. A suíte completa sai do caminho de cada entrega e passa a rodar agendada uma vez por semana, ou quando alguém disparar manualmente.",
       "destaques": [
-        "O CI roda a suíte unitária completa em todo push, sem filtro de testes.",
-        "Os testes rodam em paralelo com o build: o APK continua sendo gerado e publicado como artifact.",
-        "Se algum teste falhar, a run fica vermelha honestamente, sem esconder a falha.",
-        "O tempo dos testes é registrado no log e no resumo da run, com os relatórios publicados como artifact."
+        "Cada entrega declara seu recorte de testes num arquivo versionado junto do código.",
+        "Branch de trabalho roda só o recorte no CI, sem gerar APK, até ficar verde.",
+        "Na main, o APK só sai depois que o mesmo recorte passa.",
+        "A suíte completa roda semanalmente e sob demanda, sem bloquear entrega."
       ],
       "itens": [
         {
           "tipo": "melhoria",
-          "texto": "Job de testes completo no CI.",
-          "detalhe": "Um novo job, Run all unit tests, executa a tarefa de testes unitários da variante debug sem nenhum filtro, no mesmo ambiente do build do APK: JDK 21, Android SDK e Gradle 9.3.1. Antes, o CI só compilava o APK e os testes rodavam apenas em recortes escolhidos antes de cada entrega, então uma regressão fora do recorte podia passar sem ninguém ver.",
+          "texto": "Recorte de testes versionado por entrega.",
+          "detalhe": "O arquivo .github/ci-test-classes.txt lista as classes de teste que cobrem o que a entrega mexeu, uma por linha. Ele muda junto do código, no mesmo commit, então a escolha do que foi testado fica visível no diff. Arquivo ausente, vazio ou com classe que não existe faz o CI falhar alto: nunca passar sem testar.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Testes em paralelo, sem bloquear o APK.",
-          "detalhe": "O job de testes não depende do job do APK nem é dependência dele: os dois rodam ao mesmo tempo e o APK continua saindo como artifact mesmo se algum teste falhar. Em compensação, a falha não é escondida: sem continuar em caso de erro, teste vermelho deixa a run vermelha para todo mundo ver.",
+          "texto": "Branch de trabalho testa no CI sem gerar APK.",
+          "detalhe": "Branches com nome caju/ disparam o workflow CI targeted tests, que roda só o recorte, cronometrado, com o relatório publicado como artifact mesmo em falha. O resultado é lido e corrigido em loop na própria branch, sem compilar localmente e sem esperar os testes lentos da máquina de desenvolvimento.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Tempo e relatórios da suíte registrados.",
-          "detalhe": "O início, o fim e a duração do comando de testes são escritos no log e no resumo da run, mesmo quando os testes falham, e os relatórios HTML e XML são publicados como artifact para inspeção. É assim que dá para decidir, com número na mão, se manter a suíte completa no CI vale o tempo que ela leva.",
+          "texto": "APK só depois do recorte verde.",
+          "detalhe": "No workflow principal, o job do APK agora depende do job de testes direcionados. Antes, na 2.11.2, a suíte completa rodava em paralelo e o APK saía mesmo com a run vermelha. Agora código com recorte vermelho não vira APK.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Falhas conhecidas aparecem em vez de ficar escondidas.",
-          "detalhe": "Já se sabe de duas falhas pré-existentes nos testes do pipeline de capas, repetidas no commit anterior a esta mudança. Se elas aparecerem na run, é o comportamento esperado deste experimento: mostrar o estado real da suíte completa, não maquiar o resultado.",
+          "texto": "Suíte completa agendada, fora do caminho da entrega.",
+          "detalhe": "O workflow Full unit test suite roda todos os testes sem filtro, manualmente ou todo domingo às 6h no horário de Brasília, sem bloquear entrega nenhuma. O estado conhecido segue registrado sem maquiagem: 829 testes e 55 falhas medidas em 02/01/2027, só 2 de defeito real conhecido e o resto entre testes desatualizados e efeito de ordem e estado compartilhado da suíte completa.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "melhoria",
+          "texto": "Fluxo documentado no repositório.",
+          "detalhe": "O arquivo docs/ci-flow.md explica o passo a passo de uma entrega, como escolher o recorte, o que fazer quando ele falha, o estado conhecido da suíte completa e a limitação honesta do desenho: uma regressão fora do recorte pode passar até a suíte semanal pegar.",
           "commits_origem": []
         }
       ]

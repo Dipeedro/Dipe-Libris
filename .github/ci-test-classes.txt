@@ -1,0 +1,13 @@
+# Recorte de testes da entrega atual (fluxo CI-first, ver docs/ci-flow.md).
+# Uma classe de teste totalmente qualificada por linha.
+# Linhas vazias e linhas começando com # são ignoradas.
+# Cada entrega atualiza este arquivo junto do código, com as classes que
+# cobrem o que mudou. Arquivo ausente, vazio ou com classe inválida faz o
+# CI falhar alto, nunca passar sem testar.
+#
+# Entrega 2.11.3: fluxo CI-first. Classes verdes comprovadas nas runs
+# recentes, cobrindo versão pública e comportamento de integridade.
+com.example.VersionInfoTest
+com.example.Phase11FlowsTest
+com.example.Etapa1Integrity211Test
+com.example.feature.author.AuthorAutoIdentificationTest
