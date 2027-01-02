@@ -3,7 +3,9 @@ package com.example.core.bibliographic.domain
 import com.example.core.data.local.db.MetadataSuggestionEntity
 import com.example.core.model.BibliographicMath
 import com.example.core.model.BookDetailAggregate
+import com.example.core.model.ContributorRole
 import com.example.core.model.Edition
+import com.example.core.model.Work
 import com.example.core.model.MetadataSuggestionScope
 import com.example.core.model.MetadataSuggestionStatus
 import com.example.core.model.SearchEditionCandidate
@@ -80,7 +82,8 @@ object MetadataDiffAnalyzer {
     // Match best candidate per existing edition (by ISBN first, else top candidate for work)
     for (edWithCopies in book.editions) {
       val edition = edWithCopies.edition
-      val matchingCandidate = findBestCandidateForEdition(edition, candidates) ?: continue
+      val matchingCandidate =
+        findBestCandidateForEdition(book.work, edition, candidates) ?: continue
       val sourceLabel = matchingCandidate.sources.joinToString(" + ") { it.displayName }
 
       if (edition.isbn13.isNullOrBlank() && !matchingCandidate.isbn13.isNullOrBlank()) {
@@ -181,11 +184,21 @@ object MetadataDiffAnalyzer {
       }
     }
 
-    // Work-level suggestions using top candidate overall
+    // Work-level suggestions only from a candidate that strongly
+    // matches this work (exact ISBN of an edition, or exact base title
+    // plus matching author). Reliability alone never qualifies a
+    // candidate: a similar title from another work or edition must not
+    // feed subtitle or synopsis suggestions.
+    val strongCandidates =
+      candidates.filter { candidate ->
+        book.editions.any { edWithCopies ->
+          isbnMatches(edWithCopies.edition, candidate)
+        } || strongWorkMatch(work, candidate)
+      }
     val topCandidate =
-      candidates.firstOrNull { cand ->
+      strongCandidates.firstOrNull { cand ->
         primaryEdition?.isbn13 != null && cand.isbn13 == primaryEdition.isbn13
-      } ?: candidates.maxByOrNull { it.reliabilityScore }
+      } ?: strongCandidates.maxByOrNull { it.reliabilityScore }
 
     if (topCandidate != null) {
       val sourceLabel = topCandidate.sources.joinToString(" + ") { it.displayName }
@@ -209,7 +222,7 @@ object MetadataDiffAnalyzer {
       if (!work.isSynopsisCustomized && !WorkEditMask.isLocked(work.userEditedMask, WorkEditMask.SYNOPSIS)) {
         val rankedSynopses =
           SynopsisSelector.rankAndDeduplicate(
-            candidates = candidates.flatMap { it.synopsisCandidates },
+            candidates = strongCandidates.flatMap { it.synopsisCandidates },
             preferredLanguage = preferredLanguage,
             editionLanguage = primaryEdition?.language,
           )
@@ -236,24 +249,91 @@ object MetadataDiffAnalyzer {
     return suggestions
   }
 
+  private fun isbnMatches(edition: Edition, candidate: SearchEditionCandidate): Boolean {
+    val ed13 = edition.isbn13 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn13
+    val ed10 = edition.isbn10 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn10
+    return (ed13 != null && candidate.isbn13 == ed13) ||
+      (ed10 != null && candidate.isbn10 == ed10)
+  }
+
+  /**
+   * Edition fields (publisher, year, pages, cover, translator, series)
+   * describe one physical edition. They may only come from the exact
+   * ISBN match, or, when the local edition has no ISBN, from a
+   * candidate with exact base title and matching author in a
+   * compatible language. If the edition has an ISBN and no candidate
+   * carries it, there is no suggestion: another edition's data is not
+   * a suggestion, it is an error waiting for one tap.
+   */
   private fun findBestCandidateForEdition(
+    work: Work,
     edition: Edition,
     candidates: List<SearchEditionCandidate>,
   ): SearchEditionCandidate? {
-    val ed13 = edition.isbn13 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn13
-    val ed10 = edition.isbn10 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn10
-    if (ed13 != null) {
-      candidates.firstOrNull { it.isbn13 == ed13 }?.let { return it }
-    }
-    if (ed10 != null) {
-      candidates.firstOrNull { it.isbn10 == ed10 }?.let { return it }
-    }
+    candidates.firstOrNull { isbnMatches(edition, it) }?.let { return it }
+    val hasIsbn =
+      edition.isbn13 != null ||
+        edition.isbn10 != null ||
+        BibliographicMath.parseIsbn(edition.isbn) != null
+    if (hasIsbn) return null
     return candidates
       .filter { cand ->
         val edLang = BibliographicMath.normalizeLanguageCode(edition.language)
-        edLang == null || cand.language == null || cand.language == edLang
+        (edLang == null || cand.language == null || cand.language == edLang) &&
+          strongWorkMatch(work, cand)
       }
       .maxByOrNull { it.reliabilityScore }
+  }
+
+  /**
+   * Exact normalized base title (work title or original title against
+   * the candidate's work/edition/original title) plus a matching
+   * author or co-author. Both halves are required.
+   */
+  internal fun strongWorkMatch(work: Work, candidate: SearchEditionCandidate): Boolean {
+    val localTitles =
+      listOfNotNull(work.title, work.originalTitle)
+        .map { BibliographicMath.normalizeBaseTitle(it) }
+        .filter { it.length >= 4 }
+        .toSet()
+    if (localTitles.isEmpty()) return false
+    val candidateTitles =
+      listOfNotNull(candidate.workTitle, candidate.editionTitle, candidate.originalTitle)
+        .map { BibliographicMath.normalizeBaseTitle(it) }
+        .toSet()
+    if (localTitles.intersect(candidateTitles).isEmpty()) return false
+    val localAuthors =
+      work.author.split(",", ";").map { BibliographicMath.normalizeText(it) }
+        .filter { it.isNotBlank() }
+    if (localAuthors.isEmpty()) return false
+    val candidateAuthors =
+      candidate.contributors
+        .filter {
+          it.role == ContributorRole.AUTHOR || it.role == ContributorRole.CO_AUTHOR
+        }
+        .map { BibliographicMath.normalizeText(it.name) }
+        .filter { it.isNotBlank() }
+    if (candidateAuthors.isEmpty()) return false
+    return localAuthors.any { local ->
+      candidateAuthors.any { candidateAuthor ->
+        local == candidateAuthor || authorSurnameInitialMatch(local, candidateAuthor)
+      }
+    }
+  }
+
+  private fun authorSurnameInitialMatch(first: String, second: String): Boolean {
+    val tokensA = first.split(' ').filter { it.isNotBlank() }
+    val tokensB = second.split(' ').filter { it.isNotBlank() }
+    if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+    if (tokensA.last() != tokensB.last()) return false
+    // "Rowling, J. K." normalizes surname-first; accept when the token
+    // sets match after expanding single-letter initials.
+    val setA = tokensA.toSet()
+    val setB = tokensB.toSet()
+    if (setA == setB) return true
+    return tokensA.dropLast(1).zip(tokensB.dropLast(1)).all { (x, y) ->
+      x == y || x.length == 1 && y.startsWith(x) || y.length == 1 && x.startsWith(y)
+    } && tokensA.size == tokensB.size
   }
 
   const val FIELD_SUBTITLE = "subtitle"

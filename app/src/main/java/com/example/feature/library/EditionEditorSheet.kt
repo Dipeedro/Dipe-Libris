@@ -91,7 +91,12 @@ fun EditionEditorSheet(
   var publisherText by remember(initialEdition) { mutableStateOf(initialEdition?.publisherOrNote.orEmpty()) }
   var yearText by remember(initialEdition) { mutableStateOf(initialEdition?.publicationYear?.toString().orEmpty()) }
   var pagesText by remember(initialEdition) { mutableStateOf(initialEdition?.totalPages?.toString().orEmpty()) }
-  var isbnText by remember(initialEdition) { mutableStateOf(initialEdition?.isbn.orEmpty()) }
+  var isbnText by
+    remember(initialEdition) {
+      mutableStateOf(
+        initialEdition?.isbn ?: initialEdition?.isbn13 ?: initialEdition?.isbn10 ?: ""
+      )
+    }
   var languageText by remember(initialEdition) { mutableStateOf(initialEdition?.language.orEmpty()) }
   var selectedFormat by remember(initialEdition) { mutableStateOf(initialEdition?.format) }
   var translatorText by remember(initialEdition) { mutableStateOf(initialEdition?.translator.orEmpty()) }

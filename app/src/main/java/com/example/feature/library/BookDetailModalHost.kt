@@ -154,7 +154,11 @@ internal fun BookDetailModalHost(
             publisherOrNote = submission.publisherOrNote,
             publicationYear = submission.publicationYear,
             totalPages = submission.totalPages,
+            // The submitted ISBN replaces the split fields instead of
+            // coexisting with them, so editing or clearing it sticks.
             isbn = submission.isbn,
+            isbn10 = null,
+            isbn13 = null,
             language = submission.language,
             format = submission.format,
             translator = submission.translator,

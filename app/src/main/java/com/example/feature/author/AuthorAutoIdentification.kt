@@ -31,6 +31,17 @@ internal data class AuthorAutoIdentificationScore(
   val score: Int,
   val corroborations: Int,
   val exactName: Boolean,
+  /**
+   * Evidence tying the local record to this person beyond the name and
+   * beyond the external records agreeing with each other: a matching
+   * work or compatible dates. A declared Open Library/Wikidata
+   * cross-reference only proves the two external records are the same
+   * person; it never proves the local record is that person, and a
+   * generic occupation such as "writer" proves almost nothing.
+   */
+  val hasIndependentEvidence: Boolean,
+  /** Conflicted candidates compete for the margin but are never chosen. */
+  val selectable: Boolean = true,
 )
 
 /**
@@ -54,7 +65,13 @@ internal object AuthorAutoIdentification {
     val scored = scoreAll(context, localCandidates, externalCandidates)
     val best = scored.firstOrNull() ?: return null
     val runnerUp = scored.getOrNull(1)
-    if (!best.exactName || best.corroborations < 2 || best.score < MINIMUM_SCORE) {
+    if (
+      !best.selectable ||
+        !best.exactName ||
+        !best.hasIndependentEvidence ||
+        best.corroborations < 2 ||
+        best.score < MINIMUM_SCORE
+    ) {
       return null
     }
     if (runnerUp != null && best.score - runnerUp.score < MINIMUM_MARGIN) return null
@@ -66,9 +83,12 @@ internal object AuthorAutoIdentification {
     localCandidates: List<LocalAuthorCandidate>,
     externalCandidates: List<ExternalAuthorCandidate>,
   ): List<AuthorAutoIdentificationScore> {
+    // Conflicted candidates stay in the ranking so a homonym whose
+    // identifier ownership is disputed still blocks the margin instead
+    // of being silently excluded from the competition.
     val external =
       externalCandidates
-        .filter { it.hasIdentifier && !it.existingOwnerConflict }
+        .filter { it.hasIdentifier }
         .map { scoreExternal(context, it) }
     val representedOwners =
       externalCandidates.mapNotNull { it.existingOwnerId }.toSet()
@@ -98,7 +118,8 @@ internal object AuthorAutoIdentification {
     if (candidate.openLibraryOlid != null && candidate.wikidataQid != null) {
       score += 6
     }
-    if (workMatches(context.workTitles, listOfNotNull(candidate.evidence))) {
+    val workMatch = workMatches(context.workTitles, listOfNotNull(candidate.evidence))
+    if (workMatch) {
       score += 30
       corroborations++
     }
@@ -131,6 +152,8 @@ internal object AuthorAutoIdentification {
       score = score,
       corroborations = corroborations,
       exactName = nameScore >= 42,
+      hasIndependentEvidence = workMatch || dateScore > 0,
+      selectable = !candidate.existingOwnerConflict,
     )
   }
 
@@ -148,7 +171,8 @@ internal object AuthorAutoIdentification {
       score += 18
       corroborations++
     }
-    if (workMatches(context.workTitles, candidate.workTitles)) {
+    val workMatch = workMatches(context.workTitles, candidate.workTitles)
+    if (workMatch) {
       score += 30
       corroborations++
     }
@@ -172,6 +196,7 @@ internal object AuthorAutoIdentification {
       score = score,
       corroborations = corroborations,
       exactName = nameScore >= 42,
+      hasIndependentEvidence = workMatch || dateScore > 0,
     )
   }
 

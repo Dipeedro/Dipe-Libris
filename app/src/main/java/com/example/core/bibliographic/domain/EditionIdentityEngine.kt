@@ -795,7 +795,20 @@ object EditionIdentityEngine {
           val exAuthors = parseNormalizedAuthors(listOf(existing))
           exAuthors.isNotEmpty() && candAuthors.isNotEmpty() && singleAuthorSimilarity(exAuthors.first(), candAuthors.first()) >= 0.88f
         }
-      if (existingIdx >= 0) {
+      val existingForIds = if (existingIdx >= 0) result[existingIdx] else null
+      // Two same-name contributors carrying disjoint identifier sets
+      // (for example an OLID on one side and a QID on the other, with
+      // no shared exact pair) may be homonyms. Unioning their ids by
+      // name would mint a Franken-identity mixing two people, so both
+      // entries are kept separate for later explicit resolution.
+      val disjointIdentifierSets =
+        existingForIds != null &&
+          existingForIds.resolvedExternalIds.isNotEmpty() &&
+          cand.resolvedExternalIds.isNotEmpty() &&
+          existingForIds.resolvedExternalIds.none { (source, id) ->
+            cand.resolvedExternalIds[source] == id
+          }
+      if (existingIdx >= 0 && !disjointIdentifierSets) {
         val existing = result[existingIdx]
         // Prefer longer/fuller display name (e.g. "J. K. Rowling" or "Joanne K. Rowling" over "Rowling, J.")
         val candCleaner = ',' !in cand.name && (',' in existing.name || cand.name.length > existing.name.length + 2)

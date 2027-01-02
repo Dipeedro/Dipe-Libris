@@ -1231,7 +1231,13 @@ class RoomLibraryRepository(
       "Edition does not belong to this work"
     }
     val previousCover = existingEdition.coverUri
-    val parsedIsbn = BibliographicMath.parseIsbn(edition.isbn13 ?: edition.isbn10 ?: edition.isbn)
+    // The submitted isbn field is authoritative: editing or clearing it
+    // must not resurrect the previous isbn10/isbn13. The split fields
+    // are only a fallback for programmatic callers that never set isbn.
+    val parsedIsbn =
+      BibliographicMath.parseIsbn(
+        edition.isbn?.takeIf { it.isNotBlank() } ?: edition.isbn13 ?: edition.isbn10
+      )
     val categoriesJson =
       edition.categories.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) }
     runInTransaction {
@@ -1242,9 +1248,12 @@ class RoomLibraryRepository(
           publisherOrNote = edition.publisherOrNote?.trim()?.takeIf { it.isNotEmpty() },
           publicationYear = edition.publicationYear,
           totalPages = edition.totalPages,
-          isbn = ReadingProgressMath.normalizeIsbn(edition.isbn ?: edition.isbn13 ?: edition.isbn10),
-          isbn10 = parsedIsbn?.isbn10 ?: edition.isbn10,
-          isbn13 = parsedIsbn?.isbn13 ?: edition.isbn13,
+          isbn =
+            ReadingProgressMath.normalizeIsbn(
+              edition.isbn?.takeIf { it.isNotBlank() } ?: edition.isbn13 ?: edition.isbn10
+            ),
+          isbn10 = parsedIsbn?.isbn10,
+          isbn13 = parsedIsbn?.isbn13,
           coverUri = edition.coverUri?.takeIf { it.isNotBlank() },
           coverSource = edition.coverSource,
           isCoverCustomized = edition.isCoverCustomized,
@@ -1514,7 +1523,22 @@ class RoomLibraryRepository(
     val existingLinks =
       cDao.getContributorsForWork(workId).filter { it.editionId == null }
     val continuityIds = existingLinks.map { it.contributorId }.toSet()
-    val rolesToReplace = contributors.map { it.role }.distinct()
+    // AUTHOR and CO_AUTHOR are one managed family: supplying the author
+    // list replaces both roles, so removing the last co-author actually
+    // deletes the stale CO_AUTHOR link instead of leaving it behind.
+    // Roles the editor never showed (organizer, translator, ...) are not
+    // in the supplied list and survive untouched.
+    val suppliedRoles = contributors.map { it.role }.distinct()
+    val rolesToReplace =
+      if (
+        suppliedRoles.any {
+          it == ContributorRole.AUTHOR || it == ContributorRole.CO_AUTHOR
+        }
+      ) {
+        (suppliedRoles + ContributorRole.AUTHOR + ContributorRole.CO_AUTHOR).distinct()
+      } else {
+        suppliedRoles
+      }
     // Capture sole-work author rows before deleting their links: correcting
     // the spelling of the same author in the same position keeps the same
     // contributor row (identity, photo, biography) instead of minting a new
@@ -1535,11 +1559,21 @@ class RoomLibraryRepository(
           cDao.countContributionLinksForContributor(link.contributorId) ==
             existingLinks.count { it.contributorId == link.contributorId }
         val noAliases = cDao.getContributorAliases(link.contributorId).isEmpty()
+        // Positional reuse is a spelling correction, never an identity
+        // transfer: a row carrying external identity, biography, photo or
+        // other editorial data is only reused when the new name is
+        // strongly similar to the old one. Renaming a confirmed author
+        // to a different person mints a new unresolved contributor and
+        // leaves the confirmed row (and its identity) untouched.
+        val identitySafe =
+          !row.hasIdentityAssets() ||
+            authorNamesStronglySimilar(row.name, incomingAuthors[index].name)
         if (
           soleWorkRow &&
             noAliases &&
             row.canonicalContributorId == null &&
-            incomingAuthors[index].resolvedExternalIds.isEmpty()
+            incomingAuthors[index].resolvedExternalIds.isEmpty() &&
+            identitySafe
         ) {
           positionalReuse[index] = link.contributorId
         }
@@ -1723,12 +1757,30 @@ class RoomLibraryRepository(
     )
   }
 
+  /**
+   * Only well-formed identifiers may confirm an identity. A malformed
+   * OLID/QID is dropped here instead of being persisted as
+   * CONFIRMED_EXTERNAL and then rejected forever by enrichment, which
+   * left the author with no correction path. Unknown sources are also
+   * dropped: the only identifier sources the app understands are Open
+   * Library and Wikidata.
+   */
   private fun cleanExternalIds(incoming: Map<String, String>): Map<String, String> =
-    incoming
-      .mapKeys { it.key.trim() }
-      .mapValues { it.value.trim() }
-      .filterKeys { it.isNotEmpty() }
-      .filterValues { it.isNotEmpty() }
+    buildMap {
+      incoming.forEach { (source, rawId) ->
+        val cleanSource = source.trim()
+        val cleanId = rawId.trim().removePrefix("/authors/")
+        val valid =
+          when (cleanSource) {
+            CandidateContributor.KEY_OPENLIBRARY_AUTHOR ->
+              cleanId.matches(Regex("OL[0-9]+A"))
+            CandidateContributor.KEY_WIKIDATA_AUTHOR ->
+              cleanId.matches(Regex("Q[0-9]+"))
+            else -> false
+          }
+        if (valid) put(cleanSource, cleanId)
+      }
+    }
 
   private fun parseExternalIds(raw: String?): Map<String, String>? {
     val clean = raw?.trim().orEmpty()
@@ -2064,4 +2116,73 @@ class RoomLibraryRepository(
       deltaPages = deltaPages,
       note = note,
     )
+}
+
+/** True when the row carries identity/editorial data worth protecting. */
+private fun ContributorEntity.hasIdentityAssets(): Boolean =
+  identityResolutionState != ContributorEntity.IDENTITY_UNRESOLVED ||
+    !externalIdsJson.isNullOrBlank() && externalIdsJson.trim() != "{}" ||
+    !biography.isNullOrBlank() ||
+    !photoReference.isNullOrBlank() ||
+    !photoLocalPath.isNullOrBlank() ||
+    !photoReferencesJson.isNullOrBlank() && photoReferencesJson.trim() != "[]" ||
+    !occupationsJson.isNullOrBlank() && occupationsJson.trim() != "[]" ||
+    !birthDateText.isNullOrBlank() ||
+    !deathDateText.isNullOrBlank() ||
+    !nationality.isNullOrBlank()
+
+/**
+ * Strong name similarity for spelling corrections of the same person:
+ * exact normalized match, token containment ("Machado de Assis" inside
+ * "Joaquim Maria Machado de Assis"), surname plus compatible given names
+ * or initials, or a small edit distance relative to length. A different
+ * person sharing only a surname or a given name is not similar.
+ */
+internal fun authorNamesStronglySimilar(first: String, second: String): Boolean {
+  val a = BibliographicMath.normalizeText(first)
+  val b = BibliographicMath.normalizeText(second)
+  if (a.isBlank() || b.isBlank()) return false
+  if (a == b) return true
+  val tokensA = a.split(' ').filter { it.isNotBlank() }
+  val tokensB = b.split(' ').filter { it.isNotBlank() }
+  if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+  val setA = tokensA.toSet()
+  val setB = tokensB.toSet()
+  if ((setA.containsAll(setB) || setB.containsAll(setA)) && minOf(setA.size, setB.size) >= 2) {
+    return true
+  }
+  val surnameMatches = tokensA.last() == tokensB.last()
+  val givenCompatible =
+    tokensA.dropLast(1).zip(tokensB.dropLast(1)).all { (x, y) ->
+      x == y || x.length == 1 && y.startsWith(x) || y.length == 1 && x.startsWith(y)
+    }
+  if (surnameMatches && givenCompatible && tokensA.size == tokensB.size) return true
+  val maxLength = maxOf(a.length, b.length)
+  if (maxLength == 0) return false
+  val distance = levenshtein(a, b)
+  return distance <= 2 && distance.toDouble() / maxLength <= 0.2
+}
+
+private fun levenshtein(first: String, second: String): Int {
+  if (first == second) return 0
+  if (first.isEmpty()) return second.length
+  if (second.isEmpty()) return first.length
+  var previous = IntArray(second.length + 1) { it }
+  var current = IntArray(second.length + 1)
+  for (i in 1..first.length) {
+    current[0] = i
+    for (j in 1..second.length) {
+      val cost = if (first[i - 1] == second[j - 1]) 0 else 1
+      current[j] =
+        minOf(
+          previous[j] + 1,
+          current[j - 1] + 1,
+          previous[j - 1] + cost,
+        )
+    }
+    val swap = previous
+    previous = current
+    current = swap
+  }
+  return previous[second.length]
 }

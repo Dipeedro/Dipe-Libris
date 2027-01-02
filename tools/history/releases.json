@@ -3,36 +3,68 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.10.2",
-      "titulo": "Primeira dobra pronta ao voltar de baixo",
-      "periodo": "2027-01-01 a 2027-01-01",
+      "numero": "2.11.0",
+      "titulo": "Integridade de identidade e sugestões",
+      "periodo": "2027-01-02 a 2027-01-02",
       "versao_tecnica_original": [
-        "2.10.2 (versionCode de CI)"
+        "2.11.0 (versionCode de CI)"
       ],
-      "resumo": "A primeira dobra da página do livro agora fica retida enquanto o restante da página rola. Ao subir a partir do fim, o herói e o palco 3D já estão compostos e posicionados, sem o lag de recriar esse item gigante antes de ele entrar na tela.",
+      "resumo": "Etapa 1 da auditoria geral: identidade de autor não é mais transferida por posição ou por nome, a auto-identificação exige evidência independente, sugestões de metadados só vêm de correspondência forte, editar ou limpar o ISBN finalmente fica salvo, identificadores malformados não confirmam ninguém e autor em conflito ganhou caminho de resolução.",
       "destaques": [
-        "Somente a primeira dobra é fixada além da viewport; as seções abaixo continuam preguiçosas e descartáveis.",
-        "Voltar do fim da página não recompõe nem redesenha o livro do zero.",
-        "Scroll, transição compartilhada e gate de 70% do retorno foram preservados.",
-        "A retenção é liberada ao sair do detalhe, sem manter a página inteira na memória."
+        "Renomear um autor confirmado para outra pessoa cria um contribuidor novo e não resolvido; a identidade, foto e biografia ficam com a pessoa original. Correção de grafia do mesmo nome continua mantendo a linha.",
+        "Remover o último coautor apaga o vínculo de verdade, sem tocar em organizador ou tradutor que o editor não mostrou.",
+        "Auto-identificação no toque só confirma com obra correspondente ou datas compatíveis; nome exato, fontes cruzadas e profissão genérica não bastam mais.",
+        "Sugestões de editora, ano, páginas, capa, tradutor e série só vêm do ISBN exato ou de título e autor exatos; outra edição não alimenta mais a sua.",
+        "Editar ou limpar o ISBN de uma edição persiste, sem o valor antigo ressuscitar pelos campos separados.",
+        "Autor em conflito pode ser resolvido pela escolha explícita de candidato no perfil, sem beco sem saída."
       ],
       "itens": [
         {
           "tipo": "correcao",
-          "texto": "Primeira dobra retida durante o scroll longo.",
-          "detalhe": "Antes, descer até o fim descartava o item inteiro da primeira dobra, com herói, palco 3D, título, metadados e card de leitura. Ao subir, esse item precisava ser composto, medido e desenhado de uma vez antes de aparecer, causando o lag percebido antes da página começar a subir. Agora só esse item é fixado além da viewport pelo contêiner fixável da lista, equivalente estreito a reter uma página para o herói.",
+          "texto": "Identidade de autor não transfere ao renomear.",
+          "detalhe": "Antes, editar o nome do único autor de um livro reutilizava a mesma linha posicionalmente, então a pessoa nova herdava OLID, QID, biografia, foto e profissões da anterior. Agora uma linha com identidade ou dados editoriais só é reutilizada quando o nome novo é fortemente semelhante ao antigo, como numa correção de grafia. Nome de outra pessoa cria contribuidor novo e não resolvido, e a linha confirmada fica intacta.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Remover coautor apaga o vínculo; papéis não exibidos sobrevivem.",
+          "detalhe": "Autor e coautor passaram a ser tratados como uma família gerenciada: salvar a lista de autores substitui os dois papéis, então remover o último coautor deleta o vínculo que antes ficava vivo no banco. Organizador, tradutor e outros contribuintes que o editor nunca mostrou continuam preservados.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Auto-identificação exige obra ou datas.",
+          "detalhe": "Nome exato, referência cruzada entre Open Library e Wikidata e profissão genérica como escritor somavam pontos suficientes para confirmar automaticamente, mas a referência cruzada só prova que os dois registros externos são a mesma pessoa, não que o registro local é ela. Agora a confirmação automática exige evidência independente ligando o registro local ao candidato: obra correspondente ou datas compatíveis. Candidato com dono em conflito também passou a contar na margem em vez de ser excluído da concorrência.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Contribuintes homônimos não fundem identificadores por nome.",
+          "detalhe": "Ao consolidar candidatos da mesma edição, dois contribuintes de mesmo nome com conjuntos de identificadores disjuntos, por exemplo um OLID de um lado e um QID do outro sem par exato compartilhado, eram unidos numa identidade Frankenstein. Agora os dois permanecem separados para resolução explícita posterior.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Sugestões só de correspondência forte.",
+          "detalhe": "Sem correspondência de ISBN, o sistema escolhia o candidato mais confiável filtrando só o idioma, e editora, ano, páginas, tradutor, capa e série podiam vir de outra edição. Agora campos de edição só vêm do ISBN exato ou, quando a edição local não tem ISBN, de título base exato com autor correspondente. Se a edição tem ISBN e nenhum candidato o carrega, não há sugestão. Subtítulo e sinopse também só vêm de candidatos com correspondência forte.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Editar ou limpar o ISBN persiste.",
+          "detalhe": "A folha de edição atualizava o campo isbn mas mantinha isbn10 e isbn13 antigos, e o repositório priorizava os campos antigos, então trocar ou apagar o ISBN era ignorado. Agora o ISBN enviado substitui os campos separados, a folha mostra o ISBN existente mesmo quando ele só estava no campo isbn13, e limpar apaga os três campos.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Identificador malformado não confirma autor.",
+          "detalhe": "OLID ou QID fora do formato era persistido como identidade confirmada e depois rejeitado para sempre pelo enriquecimento, sem caminho de correção. Agora só identificadores bem formados das fontes conhecidas confirmam; o restante é descartado e o autor permanece não resolvido, identificável pelo toque.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Memória contida: o resto da página não fica retido.",
-          "detalhe": "Status, sinopse, autores, diário e histórico continuam itens preguiçosos normais e são descartados fora da tela. A fixação vale apenas para a primeira dobra e é liberada quando a composição do detalhe sai, evitando manter a página completa ou vazar a retenção para outro livro.",
-          "commits_origem": []
-        },
-        {
-          "tipo": "melhoria",
-          "texto": "Retorno e scroll sem mudança de comportamento.",
-          "detalhe": "Como o item fixado continua posicionado fora da tela, os limites reais do palco seguem atualizando durante o scroll. O retorno cinematográfico continua exigindo pelo menos 70% do livro visível e usa o fallback normal abaixo disso; geometria, materiais, inércia e visual do livro não mudaram.",
+          "texto": "Conflito de identidade tem saída explícita.",
+          "detalhe": "Autor em estado de conflito não tinha nenhuma ação disponível no perfil. Agora o perfil oferece identificar também nesse estado, e a escolha explícita de um candidato compatível confirma a identidade ou associa ao grupo confirmado, limpando o conflito. As validações continuam recusando identificador diferente para a mesma fonte, dono duplicado e identificador de outro grupo, e a seleção automática nunca roda para linha em conflito.",
           "commits_origem": []
         }
       ]

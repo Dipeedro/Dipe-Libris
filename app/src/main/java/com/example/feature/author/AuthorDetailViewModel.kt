@@ -171,10 +171,19 @@ data class AuthorDetailUiState(
   val isRefreshVisible: Boolean
     get() = presentation?.isConfirmed == true
 
-  /** Assisted identification is offered while the canonical row is unresolved. */
+  /**
+   * Assisted identification is offered while the canonical row is
+   * unresolved, and also in CONFLICT, where explicit candidate choice
+   * is the resolution path instead of a dead end. Automatic selection
+   * never runs for a conflicted row.
+   */
   val canIdentify: Boolean
     get() =
-      presentation?.identityState == ContributorEntity.IDENTITY_UNRESOLVED
+      presentation?.identityState == ContributorEntity.IDENTITY_UNRESOLVED ||
+        presentation?.identityState == ContributorEntity.IDENTITY_CONFLICT
+
+  val isUnresolved: Boolean
+    get() = presentation?.identityState == ContributorEntity.IDENTITY_UNRESOLVED
 
   val isAlias: Boolean
     get() = openedContributorId != 0L && openedContributorId != canonicalContributorId
@@ -278,7 +287,7 @@ class AuthorDetailViewModel(
     if (autoIdentify) {
       viewModelScope.launch {
         val loaded = uiState.first { !it.isLoading }
-        if (loaded.canIdentify) openIdentify(autoSelect = true)
+        if (loaded.isUnresolved) openIdentify(autoSelect = true)
       }
     }
   }
@@ -331,7 +340,7 @@ class AuthorDetailViewModel(
         if (!state.isOpen || generation != identifyGeneration) {
           state
         } else {
-          if (autoSelect && !searchFailed) {
+          if (autoSelect && uiState.value.isUnresolved && !searchFailed) {
             val presentation = uiState.value.presentation
             autoChoice =
               AuthorAutoIdentification.choose(

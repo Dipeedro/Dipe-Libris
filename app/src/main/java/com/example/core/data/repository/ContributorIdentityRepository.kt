@@ -212,15 +212,11 @@ class ContributorIdentityRepository(
         canonicalId = sourceCanonical.id,
       )
     }
-    if (
-      sourceCanonical.identityResolutionState == ContributorEntity.IDENTITY_CONFLICT ||
-        targetCanonical.identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
-    ) {
-      return@inTransaction IdentityAssociationResult(
-        IdentityAssociationOutcome.CONFLICT_STATE,
-        canonicalId = sourceCanonical.id,
-      )
-    }
+    // A CONFLICT state alone no longer dead-ends association: the
+    // identifier checks below still block duplicate ownership,
+    // unparseable ids and two identifier-owning groups. An explicit
+    // user declaration that passes those checks is the resolution
+    // path out of conflict.
     val sourceGroup = contributorDao.getContributorGroup(sourceCanonical.id)
     val targetGroup = contributorDao.getContributorGroup(targetCanonical.id)
     val sourceIds = groupExternalIds(sourceGroup, sourceCanonical.id)
@@ -285,6 +281,16 @@ class ContributorIdentityRepository(
       .forEach { row ->
         contributorDao.updateCanonicalContributorId(row.id, finalCanonical.id)
       }
+    if (finalCanonical.identityResolutionState == ContributorEntity.IDENTITY_CONFLICT) {
+      contributorDao.updateContributorIdentityState(
+        finalCanonical.id,
+        if ((sourceIds + targetIds).isNotEmpty()) {
+          ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+        } else {
+          ContributorEntity.IDENTITY_UNRESOLVED
+        },
+      )
+    }
     IdentityAssociationResult(
       IdentityAssociationOutcome.ASSOCIATED,
       canonicalId = finalCanonical.id,
@@ -361,12 +367,10 @@ class ContributorIdentityRepository(
   ): IdentityAssociationResult = inTransaction {
     val canonical = canonicalOf(contributorId)
       ?: return@inTransaction IdentityAssociationResult(IdentityAssociationOutcome.NOT_FOUND)
-    if (canonical.identityResolutionState == ContributorEntity.IDENTITY_CONFLICT) {
-      return@inTransaction IdentityAssociationResult(
-        IdentityAssociationOutcome.CONFLICT_STATE,
-        canonicalId = canonical.id,
-      )
-    }
+    // Explicit confirmation is also the exit from CONFLICT: the checks
+    // below still refuse a different identifier for the same source,
+    // duplicate ownership and identifiers owned by another group. Only
+    // a compatible, unequivocal candidate clears the conflict state.
     val incoming = buildMap {
       openLibraryOlid?.trim()?.removePrefix("/authors/")
         ?.takeIf { HttpContributorEnrichmentSource.OLID_REGEX.matches(it) }

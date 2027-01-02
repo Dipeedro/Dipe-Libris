@@ -159,6 +159,42 @@ class AuthorAutoIdentificationTest {
   }
 
   @Test
+  fun genericEvidenceWithoutWorkOrDatesNeverAutoSelects() {
+    // Exact name + declared cross-reference + generic "escritor" used
+    // to reach 81 points. The cross-reference only proves the two
+    // external records agree with each other, not that the local
+    // record is that person.
+    val choice =
+      AuthorAutoIdentification.choose(
+        context.copy(
+          workTitles = listOf("Obra Desconhecida"),
+          birthDateText = null,
+          deathDateText = null,
+        ),
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(candidate(evidence = null, birth = null, death = null, ownerId = 99L)),
+        searchFailed = false,
+      )
+    assertNull(choice)
+  }
+
+  @Test
+  fun conflictedHomonymBlocksMargin() {
+    val strong = candidate()
+    val conflicted =
+      candidate(olid = "OL456A", qid = "Q456", ownerConflict = true)
+    assertNull(
+      AuthorAutoIdentification.choose(
+        context,
+        localCandidates = emptyList(),
+        externalCandidates = listOf(strong, conflicted),
+        searchFailed = false,
+      )
+    )
+  }
+
+  @Test
   fun confirmedLocalWithSameWorkCanAutoAssociate() {
     val local =
       LocalAuthorCandidate(
