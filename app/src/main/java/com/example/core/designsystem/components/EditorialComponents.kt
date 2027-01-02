@@ -737,10 +737,14 @@ fun metadataSourceLabel(source: com.example.core.model.MetadataSource): String =
 
 @Composable
 fun suggestionReasonLabel(reasonKey: String): String =
-  when (reasonKey) {
-    "reason_synopsis_richer" -> stringResource(R.string.suggestion_reason_synopsis)
-    "reason_cover_found" -> stringResource(R.string.suggestion_reason_cover)
-    "reason_series_found" -> stringResource(R.string.suggestion_reason_series)
+  // The strong-match provenance marker is internal bookkeeping, not
+  // part of the displayed reason.
+  when (reasonKey.removeSuffix("|strong_match")) {
+    "reason_synopsis_richer", "richer_synopsis" ->
+      stringResource(R.string.suggestion_reason_synopsis)
+    "reason_cover_found", "cover_found" -> stringResource(R.string.suggestion_reason_cover)
+    "reason_series_found", "series_identified" ->
+      stringResource(R.string.suggestion_reason_series)
     else -> stringResource(R.string.suggestion_reason_missing)
   }
 

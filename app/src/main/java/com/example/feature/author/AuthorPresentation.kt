@@ -6,6 +6,8 @@ import com.example.core.data.local.media.ContributorPhotoReference
 import com.example.core.data.local.media.ContributorPhotoReferences
 import com.example.core.data.repository.ContributorEnrichmentRepository
 import com.example.core.data.repository.ContributorProfileRepository
+import com.example.core.data.repository.parseContributorExternalIds
+import com.example.core.data.repository.validContributorExternalIds
 import com.example.core.model.ContributorGrammaticalGender
 import com.example.core.model.ContributorRole
 import com.example.core.model.WorkContributor
@@ -68,6 +70,8 @@ data class AuthorPresentation(
    */
   val localNameVariants: List<String> = emptyList(),
   val identityState: String,
+  /** True only when valid OLID and QID are both already stored. */
+  val hasCompleteExternalIdentity: Boolean = false,
   val biography: String? = null,
   val biographySource: String? = null,
   /**
@@ -144,8 +148,27 @@ data class AuthorPresentation(
 }
 
 fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
-  val confirmed = identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
-  val conflict = identityResolutionState == ContributorEntity.IDENTITY_CONFLICT
+  // A row marked confirmed whose stored identifiers are all
+  // malformed (written before validation existed) is not confirmed:
+  // present it as unresolved so identification is offered and the
+  // explicit confirmation/association cleans the malformed entry
+  // instead of laundering it.
+  val validExternalIds =
+    parseContributorExternalIds(externalIdsJson)
+      ?.let { validContributorExternalIds(it) }
+      .orEmpty()
+  val hasValidExternalIds = validExternalIds.isNotEmpty()
+  val effectiveIdentityState =
+    if (
+      identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL &&
+        !hasValidExternalIds
+    ) {
+      ContributorEntity.IDENTITY_UNRESOLVED
+    } else {
+      identityResolutionState
+    }
+  val confirmed = effectiveIdentityState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+  val conflict = effectiveIdentityState == ContributorEntity.IDENTITY_CONFLICT
   val showEditorial = confirmed || (!conflict && isEditorialDataCustomized)
   val photos =
     if (showEditorial) {
@@ -164,7 +187,14 @@ fun ContributorEntity.toAuthorPresentation(): AuthorPresentation {
   return AuthorPresentation(
     contributorId = id,
     name = name,
-    identityState = identityResolutionState,
+    identityState = effectiveIdentityState,
+    hasCompleteExternalIdentity =
+      validExternalIds.containsKey(
+        com.example.core.model.CandidateContributor.KEY_OPENLIBRARY_AUTHOR
+      ) &&
+        validExternalIds.containsKey(
+          com.example.core.model.CandidateContributor.KEY_WIKIDATA_AUTHOR
+        ),
     biography = biography?.takeIf { showEditorial && it.isNotBlank() },
     biographySource = biographySource?.takeIf { showEditorial && it.isNotBlank() },
     biographyLanguage = biographyLanguage?.takeIf { showEditorial && it.isNotBlank() },

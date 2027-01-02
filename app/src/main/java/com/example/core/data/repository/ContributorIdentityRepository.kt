@@ -104,13 +104,30 @@ class ContributorIdentityRepository(
     contributorDao.getContributorAliases(canonicalId)
 
   /**
-   * Other local groups with the exact same normalized name, offered only as
-   * candidates for explicit confirmation. Same name is never proof.
+   * Other local groups with the same normalized name (or the same name
+   * tokens in another order), offered only as candidates for explicit
+   * confirmation. Same name is never proof.
    */
   suspend fun localCandidatesFor(contributorId: Long): List<LocalAuthorCandidate> {
     val row = contributorDao.getContributorById(contributorId) ?: return emptyList()
     val ownCanonicalId = canonicalOf(contributorId)?.id ?: return emptyList()
-    val sameName = contributorDao.findAllByNormalizedName(row.normalizedName)
+    // Exact normalized name, plus the same token multiset in another
+    // order ("Rowling, J. K." vs "J. K. Rowling"): offering a
+    // candidate is not proof, association stays an explicit act, but
+    // a split OLID/QID identity must have a reachable resolution.
+    val longestToken =
+      row.normalizedName.split(' ').filter { it.isNotBlank() }
+        .maxByOrNull { it.length }
+    val sameName =
+      if (longestToken == null) {
+        contributorDao.findAllByNormalizedName(row.normalizedName)
+      } else {
+        contributorDao.findByNormalizedNameContaining(longestToken).filter { candidate ->
+          candidate.normalizedName == row.normalizedName ||
+            candidate.normalizedName.split(' ').filter { it.isNotBlank() }.sorted() ==
+              row.normalizedName.split(' ').filter { it.isNotBlank() }.sorted()
+        }
+      }
     val otherCanonicalIds =
       sameName.mapNotNull { canonicalOf(it.id)?.id }.distinct()
         .filter { it != ownCanonicalId }
@@ -192,11 +209,12 @@ class ContributorIdentityRepository(
   }
 
   /**
-   * Explicitly declares two local groups are the same person. The group
-   * carrying external identifiers keeps its canonical row; with no
-   * identifiers on either side the source (opened) canonical wins. Groups
-   * that both carry identifiers, or conflicting customized editorial data,
-   * are blocked without any write. Identifiers are never copied.
+   * Explicitly declares two local groups are the same person. Groups
+   * carrying complementary identifiers (OLID on one side, QID on the
+   * other) unite under the source canonical, which then owns the
+   * union; a different identifier for the same source, duplicate
+   * ownership, or conflicting customized editorial data is blocked
+   * without any write. Nothing here ever unites by name alone.
    */
   suspend fun associateLocal(
     sourceId: Long,
@@ -246,10 +264,17 @@ class ContributorIdentityRepository(
         existingOwnerIds = duplicatedOwnerIds,
       )
     }
-    if (sourceIds.isNotEmpty() && targetIds.isNotEmpty()) {
-      // Two identifier-owning groups are never silently united: identical
-      // identifiers would mean two owners, different ones need explicit
-      // external resolution first.
+    // Complementary identifiers (for example OLID on one side, QID
+    // on the other) are exactly the split identity this explicit
+    // declaration resolves: the user, not the name, says these are
+    // one person. A different identifier for the same source is a
+    // real conflict and is still refused without any write.
+    val sameSourceConflict =
+      sourceIds.any { (source, id) ->
+        val other = targetIds[source]
+        other != null && other != id
+      }
+    if (sameSourceConflict) {
       return@inTransaction IdentityAssociationResult(
         IdentityAssociationOutcome.CONFLICT_EXTERNAL_IDS,
         canonicalId = sourceCanonical.id,
@@ -259,7 +284,7 @@ class ContributorIdentityRepository(
     }
     val finalCanonical =
       when {
-        targetIds.isNotEmpty() -> targetCanonical
+        targetIds.isNotEmpty() && sourceIds.isEmpty() -> targetCanonical
         else -> sourceCanonical
       }
     val losingGroup = if (finalCanonical.id == sourceCanonical.id) targetGroup else sourceGroup
@@ -281,15 +306,34 @@ class ContributorIdentityRepository(
       .forEach { row ->
         contributorDao.updateCanonicalContributorId(row.id, finalCanonical.id)
       }
-    if (finalCanonical.identityResolutionState == ContributorEntity.IDENTITY_CONFLICT) {
-      contributorDao.updateContributorIdentityState(
-        finalCanonical.id,
-        if ((sourceIds + targetIds).isNotEmpty()) {
-          ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
-        } else {
-          ContributorEntity.IDENTITY_UNRESOLVED
-        },
-      )
+    // The final canonical owns the union of the valid identifiers;
+    // the losing canonical's identifiers move with the explicit
+    // declaration and its stored JSON is cleared, so no alias ever
+    // carries identifiers. Malformed entries stored before
+    // validation existed are cleaned from every row of both groups:
+    // they are not an identity and must not survive as one.
+    val mergedIds = sourceIds + targetIds
+    (sourceGroup + targetGroup).distinctBy { it.id }.forEach { row ->
+      val stored = parseContributorExternalIds(row.externalIdsJson)
+      val desired =
+        when {
+          row.id == finalCanonical.id ->
+            mergedIds.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) }
+          stored.isNullOrEmpty() -> row.externalIdsJson
+          else -> null
+        }
+      if (desired != row.externalIdsJson) {
+        contributorDao.updateContributorExternalIds(row.id, desired)
+      }
+    }
+    val desiredState =
+      if (mergedIds.isNotEmpty()) {
+        ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+      } else {
+        ContributorEntity.IDENTITY_UNRESOLVED
+      }
+    if (finalCanonical.identityResolutionState != desiredState) {
+      contributorDao.updateContributorIdentityState(finalCanonical.id, desiredState)
     }
     IdentityAssociationResult(
       IdentityAssociationOutcome.ASSOCIATED,
@@ -312,14 +356,18 @@ class ContributorIdentityRepository(
       )
     val canonical = canonicalOf(aliasId)
       ?: return@inTransaction IdentityAssociationResult(IdentityAssociationOutcome.INVALID)
-    val aliasIds = parseContributorExternalIds(row.externalIdsJson)
-    val canonicalIds = parseContributorExternalIds(canonical.externalIdsJson)
-    if (aliasIds == null || canonicalIds == null) {
+    val aliasIdsRaw = parseContributorExternalIds(row.externalIdsJson)
+    val canonicalIdsRaw = parseContributorExternalIds(canonical.externalIdsJson)
+    if (aliasIdsRaw == null || canonicalIdsRaw == null) {
       return@inTransaction IdentityAssociationResult(
         IdentityAssociationOutcome.CONFLICT_EXTERNAL_IDS,
         canonicalId = canonical.id,
       )
     }
+    // Only valid identifiers are an identity. A malformed entry
+    // stored before validation existed is cleaned on unassociation
+    // and never promotes the row to confirmed.
+    val aliasIds = validContributorExternalIds(aliasIdsRaw)
     val ownership = externalIdOwnership()
     val duplicatedOwnerIds =
       aliasIds.flatMap { (source, id) ->
@@ -338,6 +386,12 @@ class ContributorIdentityRepository(
       )
     }
     contributorDao.updateCanonicalContributorId(row.id, null)
+    if (aliasIdsRaw != aliasIds) {
+      contributorDao.updateContributorExternalIds(
+        row.id,
+        aliasIds.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
+      )
+    }
     if (
       aliasIds.isNotEmpty() &&
         row.identityResolutionState == ContributorEntity.IDENTITY_UNRESOLVED
@@ -345,6 +399,14 @@ class ContributorIdentityRepository(
       contributorDao.updateContributorIdentityState(
         row.id,
         ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
+      )
+    } else if (
+      aliasIds.isEmpty() &&
+        row.identityResolutionState == ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
+    ) {
+      contributorDao.updateContributorIdentityState(
+        row.id,
+        ContributorEntity.IDENTITY_UNRESOLVED,
       )
     }
     IdentityAssociationResult(
@@ -419,6 +481,13 @@ class ContributorIdentityRepository(
           canonicalId = canonical.id,
         )
       }
+    }
+    // Every identifier already stored on this group is revalidated,
+    // not only the incoming ones: confirming with a free QID must
+    // not clear CONFLICT while a pre-existing OLID is still owned
+    // by another group too. Duplicate ownership stays visible and
+    // blocks the write entirely.
+    for ((source, id) in existing + incoming) {
       val occurrences = ownership.occurrences[source to id].orEmpty()
       val ownerGroups = occurrences.map { it.canonical }.distinctBy { it.id }
       if (occurrences.size > 1 || ownerGroups.size > 1) {
@@ -440,11 +509,21 @@ class ContributorIdentityRepository(
       }
     }
     val merged = existing + incoming
-    if (merged != existing) {
+    // Writing the valid-only merged map also cleans any malformed
+    // entry stored before validation existed; malformed entries on
+    // aliases are cleared, never laundered into a confirmation.
+    val canonicalStored = parseContributorExternalIds(canonical.externalIdsJson)
+    if (canonicalStored != merged) {
       contributorDao.updateContributorExternalIds(
         canonical.id,
         Json.encodeToString(merged),
       )
+    }
+    group.filter { it.id != canonical.id }.forEach { row ->
+      val aliasIds = parseContributorExternalIds(row.externalIdsJson)
+      if (aliasIds != null && aliasIds.isNotEmpty() && validContributorExternalIds(aliasIds).isEmpty()) {
+        contributorDao.updateContributorExternalIds(row.id, null)
+      }
     }
     if (
       canonical.identityResolutionState != ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL
@@ -466,10 +545,13 @@ class ContributorIdentityRepository(
     }
 
   /**
-   * Canonical identifiers for a group, or null when ownership is not
-   * unequivocal: unparseable JSON, different identifiers for one source,
-   * the same identifier on multiple physical rows, or any identifier
-   * physically stored on an alias instead of the canonical row.
+   * Valid canonical identifiers for a group, or null when ownership
+   * is not unequivocal: unparseable JSON, different valid
+   * identifiers for one source, the same valid identifier on
+   * multiple physical rows, or a valid identifier physically stored
+   * on an alias instead of the canonical row. Malformed entries
+   * stored before validation existed are not identifiers: they are
+   * ignored here and cleaned by the writing operations.
    */
   private fun groupExternalIds(
     group: List<ContributorEntity>,
@@ -478,7 +560,10 @@ class ContributorIdentityRepository(
     val canonicalIds = mutableMapOf<String, String>()
     val physicalOwners = mutableMapOf<Pair<String, String>, Long>()
     for (row in group) {
-      val ids = parseContributorExternalIds(row.externalIdsJson) ?: return null
+      val ids =
+        validContributorExternalIds(
+          parseContributorExternalIds(row.externalIdsJson) ?: return null
+        )
       if (row.id != canonicalId && ids.isNotEmpty()) return null
       for ((source, id) in ids) {
         val previousOwner = physicalOwners.put(source to id, row.id)
@@ -575,7 +660,7 @@ class ContributorIdentityRepository(
         return@forEach
       }
       val canonical = canonicalOf(row.id) ?: row
-      ids.forEach { (source, id) ->
+      validContributorExternalIds(ids).forEach { (source, id) ->
         occurrences.getOrPut(source to id) { mutableListOf() } +=
           ExternalIdOccurrence(row, canonical)
       }
@@ -605,6 +690,7 @@ class ContributorIdentityRepository(
             birthDateText = ol.birthDateText ?: match.birthDateText,
             deathDateText = ol.deathDateText ?: match.deathDateText,
             evidence = ol.evidence ?: match.evidence,
+            topWorkTitle = ol.topWorkTitle ?: match.topWorkTitle,
             occupations = match.occupations,
             grammaticalGender = match.grammaticalGender,
             sources = ol.sources + match.sources,
@@ -633,6 +719,30 @@ internal fun ContributorEntity.hasProtectedCustomizedPhotoPackage(): Boolean =
       !photoLocalPath.isNullOrBlank() ||
       photoLocalStoredAtEpochMillis != null ||
       !photoReferencesJson.isNullOrBlank())
+
+/**
+ * Only well-formed OLID/QID values from the known sources are an
+ * identity. Anything else stored in the JSON — malformed values,
+ * unknown sources — is dropped here and cleaned by writing
+ * operations instead of being laundered into a confirmation.
+ */
+internal fun validContributorExternalIds(
+  ids: Map<String, String>
+): Map<String, String> =
+  buildMap {
+    ids.forEach { (source, rawId) ->
+      val cleanId = rawId.trim().removePrefix("/authors/")
+      val valid =
+        when (source.trim()) {
+          CandidateContributor.KEY_OPENLIBRARY_AUTHOR ->
+            HttpContributorEnrichmentSource.OLID_REGEX.matches(cleanId)
+          CandidateContributor.KEY_WIKIDATA_AUTHOR ->
+            HttpContributorEnrichmentSource.QID_REGEX.matches(cleanId)
+          else -> false
+        }
+      if (valid) put(source.trim(), cleanId)
+    }
+  }
 
 /** Null when the stored JSON is present but unparseable. */
 internal fun parseContributorExternalIds(raw: String?): Map<String, String>? {

@@ -144,9 +144,16 @@ class DefaultMetadataUpdateRepository(
       val primaryEdition =
         detail.editions.firstOrNull { it.edition.isPrimary }?.edition
           ?: detail.editions.firstOrNull()?.edition
+      // Same strong-match gate as the analyzer: a synopsis from
+      // another work or edition must never become a pending
+      // suggestion just because this book has none yet.
+      val strongCandidates =
+        candidates.filter { candidate ->
+          MetadataDiffAnalyzer.strongCandidateForWork(detail, candidate)
+        }
       val best =
         SynopsisSelector.rankAndDeduplicate(
-          candidates = candidates.flatMap { it.synopsisCandidates },
+          candidates = strongCandidates.flatMap { it.synopsisCandidates },
           preferredLanguage = preferredLanguage,
           editionLanguage = primaryEdition?.language,
         ).firstOrNull() ?: return 0
@@ -173,7 +180,8 @@ class DefaultMetadataUpdateRepository(
             currentValue = null,
             suggestedValue = best.text,
             sourceName = best.source.displayName,
-            reason = MetadataDiffAnalyzer.REASON_MISSING_FIELD,
+            reason =
+              MetadataDiffAnalyzer.strongReason(MetadataDiffAnalyzer.REASON_MISSING_FIELD),
             confidenceScore = best.score,
             status = MetadataSuggestionStatus.PENDING,
           )
@@ -219,6 +227,18 @@ class DefaultMetadataUpdateRepository(
   override suspend fun acceptSuggestion(suggestionId: Long) {
     val suggestion = suggestionDao.getById(suggestionId) ?: return
     if (suggestion.status != MetadataSuggestionStatus.PENDING) return
+
+    // Legacy pending suggestions (created before strong-match
+    // provenance existed) carry no proof that their value came from
+    // this work/edition. Revalidate before writing: a fresh strong
+    // candidate must provide the exact suggested value. When that
+    // cannot be proven — weak match, another edition, offline — the
+    // accept is refused and the suggestion stays pending for the
+    // user to reject; nothing is written and nothing is silently
+    // discarded.
+    if (!MetadataDiffAnalyzer.hasStrongProvenance(suggestion.reason)) {
+      if (!revalidateLegacySuggestion(suggestion)) return
+    }
 
     val downloadedCoverPath =
       if (suggestion.fieldName == MetadataDiffAnalyzer.FIELD_COVER_URL) {
@@ -376,6 +396,57 @@ class DefaultMetadataUpdateRepository(
       // The suggestion went stale after the cover download: do not leak
       // the imported file.
       coverStorageManager.deleteCoverIfManaged(downloadedCoverPath)
+    }
+  }
+
+  private suspend fun revalidateLegacySuggestion(
+    suggestion: MetadataSuggestionEntity
+  ): Boolean {
+    val detail = libraryRepository.observeBookDetail(suggestion.workId).first() ?: return false
+    val isbns =
+      detail.editions.flatMap { ed ->
+        listOfNotNull(ed.edition.isbn13, ed.edition.isbn10, ed.edition.isbn)
+      }.distinct()
+    val candidates =
+      try {
+        orchestrator.fetchCandidatesForBookUpdate(
+          title = detail.work.title,
+          author = detail.work.author,
+          isbns = isbns,
+          preferredLanguage = null,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        emptyList()
+      }
+    if (candidates.isEmpty()) return false
+    val targetEdition =
+      suggestion.editionId?.let { editionId ->
+        detail.editions.firstOrNull { it.edition.id == editionId }?.edition
+      }
+    if (suggestion.scope == MetadataSuggestionScope.EDITION && targetEdition == null) {
+      return false
+    }
+    return candidates.any { candidate ->
+      val strong =
+        when (suggestion.scope) {
+          MetadataSuggestionScope.WORK ->
+            MetadataDiffAnalyzer.strongCandidateForWork(detail, candidate)
+          MetadataSuggestionScope.EDITION ->
+            targetEdition != null &&
+              MetadataDiffAnalyzer.strongCandidateForEdition(
+                detail.work,
+                targetEdition,
+                candidate,
+              )
+        }
+      strong &&
+        MetadataDiffAnalyzer.candidateProvidesSuggestedValue(
+          candidate,
+          suggestion.fieldName,
+          suggestion.suggestedValue,
+        )
     }
   }
 

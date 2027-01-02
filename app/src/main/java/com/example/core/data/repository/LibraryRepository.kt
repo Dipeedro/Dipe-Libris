@@ -1559,15 +1559,18 @@ class RoomLibraryRepository(
           cDao.countContributionLinksForContributor(link.contributorId) ==
             existingLinks.count { it.contributorId == link.contributorId }
         val noAliases = cDao.getContributorAliases(link.contributorId).isEmpty()
-        // Positional reuse is a spelling correction, never an identity
-        // transfer: a row carrying external identity, biography, photo or
-        // other editorial data is only reused when the new name is
-        // strongly similar to the old one. Renaming a confirmed author
-        // to a different person mints a new unresolved contributor and
-        // leaves the confirmed row (and its identity) untouched.
+        // Positional reuse is never an identity transfer: a row
+        // carrying external identity, biography, photo or other
+        // editorial data is only reused when the new name is strictly
+        // the same name after normalizing case, accents and
+        // punctuation. A merely similar name ("Paulo Coelho" ->
+        // "Paula Coelho", "Ana Costa" -> "Ana Costa Lima",
+        // "J. Silva" -> "João Silva") is a different person until
+        // explicitly identified: it mints a new unresolved
+        // contributor and leaves the confirmed row untouched.
         val identitySafe =
           !row.hasIdentityAssets() ||
-            authorNamesStronglySimilar(row.name, incomingAuthors[index].name)
+            authorNamesStrictlyEqual(row.name, incomingAuthors[index].name)
         if (
           soleWorkRow &&
             noAliases &&
@@ -1847,15 +1850,24 @@ class RoomLibraryRepository(
   ): Boolean {
     val cleanIncoming = cleanExternalIds(incoming)
     if (cleanIncoming.isEmpty()) return false
-    val stored = parseExternalIds(existing.externalIdsJson) ?: return true
+    val storedRaw = parseExternalIds(existing.externalIdsJson) ?: return true
     if (ownership.hasUnparseableIds) return true
-    // Identifiers physically stored on an alias of the target group make
-    // ownership ambiguous; never add/copy identifiers around them.
+    // A malformed identifier stored before validation existed is not
+    // an identity and never blocks or confirms anything: it is
+    // dropped from the merged map below, which is its cleanup path.
+    val stored = cleanExternalIds(storedRaw)
+    // Valid identifiers physically stored on an alias of the target
+    // group make ownership ambiguous; never add/copy identifiers
+    // around them. Malformed alias entries are cleaned instead.
     val group = cDao.getContributorGroup(existing.id)
     val aliasCarriesIds =
       group.any { row ->
-        row.id != existing.id &&
-          parseExternalIds(row.externalIdsJson)?.isNotEmpty() != false
+        if (row.id == existing.id) {
+          false
+        } else {
+          val aliasIds = parseExternalIds(row.externalIdsJson)
+          aliasIds == null || cleanExternalIds(aliasIds).isNotEmpty()
+        }
       }
     if (aliasCarriesIds) return true
     if (ownership.occurrencesBySource.values.any { it.size > 1 }) return true
@@ -1871,8 +1883,17 @@ class RoomLibraryRepository(
         else -> merged[source] = id
       }
     }
-    if (merged != stored) {
+    if (merged != storedRaw) {
       cDao.updateContributorExternalIds(existing.id, json.encodeToString(merged))
+    }
+    if (!conflict) {
+      // Clean malformed entries physically stored on aliases.
+      group.filter { it.id != existing.id }.forEach { row ->
+        val aliasIds = parseExternalIds(row.externalIdsJson)
+        if (aliasIds != null && aliasIds.isNotEmpty() && cleanExternalIds(aliasIds).isEmpty()) {
+          cDao.updateContributorExternalIds(row.id, null)
+        }
+      }
     }
     return conflict
   }
@@ -2129,60 +2150,19 @@ private fun ContributorEntity.hasIdentityAssets(): Boolean =
     !occupationsJson.isNullOrBlank() && occupationsJson.trim() != "[]" ||
     !birthDateText.isNullOrBlank() ||
     !deathDateText.isNullOrBlank() ||
-    !nationality.isNullOrBlank()
+    !nationality.isNullOrBlank() ||
+    isEditorialDataCustomized ||
+    !grammaticalGender.isNullOrBlank()
 
 /**
- * Strong name similarity for spelling corrections of the same person:
- * exact normalized match, token containment ("Machado de Assis" inside
- * "Joaquim Maria Machado de Assis"), surname plus compatible given names
- * or initials, or a small edit distance relative to length. A different
- * person sharing only a surname or a given name is not similar.
+ * Strict same-name check for reusing a row that carries identity
+ * assets: equality after normalizing case, accents and punctuation
+ * only. Edit distance, token containment, token reordering and
+ * initial expansion are not proof of sameness and must never carry
+ * a confirmed identity to a merely similar name.
  */
-internal fun authorNamesStronglySimilar(first: String, second: String): Boolean {
+internal fun authorNamesStrictlyEqual(first: String, second: String): Boolean {
   val a = BibliographicMath.normalizeText(first)
   val b = BibliographicMath.normalizeText(second)
-  if (a.isBlank() || b.isBlank()) return false
-  if (a == b) return true
-  val tokensA = a.split(' ').filter { it.isNotBlank() }
-  val tokensB = b.split(' ').filter { it.isNotBlank() }
-  if (tokensA.isEmpty() || tokensB.isEmpty()) return false
-  val setA = tokensA.toSet()
-  val setB = tokensB.toSet()
-  if ((setA.containsAll(setB) || setB.containsAll(setA)) && minOf(setA.size, setB.size) >= 2) {
-    return true
-  }
-  val surnameMatches = tokensA.last() == tokensB.last()
-  val givenCompatible =
-    tokensA.dropLast(1).zip(tokensB.dropLast(1)).all { (x, y) ->
-      x == y || x.length == 1 && y.startsWith(x) || y.length == 1 && x.startsWith(y)
-    }
-  if (surnameMatches && givenCompatible && tokensA.size == tokensB.size) return true
-  val maxLength = maxOf(a.length, b.length)
-  if (maxLength == 0) return false
-  val distance = levenshtein(a, b)
-  return distance <= 2 && distance.toDouble() / maxLength <= 0.2
-}
-
-private fun levenshtein(first: String, second: String): Int {
-  if (first == second) return 0
-  if (first.isEmpty()) return second.length
-  if (second.isEmpty()) return first.length
-  var previous = IntArray(second.length + 1) { it }
-  var current = IntArray(second.length + 1)
-  for (i in 1..first.length) {
-    current[0] = i
-    for (j in 1..second.length) {
-      val cost = if (first[i - 1] == second[j - 1]) 0 else 1
-      current[j] =
-        minOf(
-          previous[j] + 1,
-          current[j - 1] + 1,
-          previous[j - 1] + cost,
-        )
-    }
-    val swap = previous
-    previous = current
-    current = swap
-  }
-  return previous[second.length]
+  return a.isNotBlank() && a == b
 }

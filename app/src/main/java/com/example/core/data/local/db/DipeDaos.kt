@@ -483,6 +483,16 @@ interface ContributorDao {
   @Query("SELECT * FROM contributors WHERE normalizedName = :normalizedName ORDER BY id ASC")
   suspend fun findAllByNormalizedName(normalizedName: String): List<ContributorEntity>
 
+  /**
+   * Candidates sharing one normalized-name token, for explicit
+   * association offers only (for example inverted name order).
+   * Callers must filter; sharing a token is never proof of identity.
+   */
+  @Query(
+    "SELECT * FROM contributors WHERE normalizedName LIKE '%' || :token || '%' ORDER BY id ASC"
+  )
+  suspend fun findByNormalizedNameContaining(token: String): List<ContributorEntity>
+
   @Query("SELECT * FROM contributors WHERE id = :id LIMIT 1")
   suspend fun getContributorById(id: Long): ContributorEntity?
 

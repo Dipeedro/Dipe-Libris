@@ -3,68 +3,74 @@
   "nota": "Somente a atualização atual. A cada entrega, substitua esta entrada; o CI não publica o histórico antigo.",
   "versoes": [
     {
-      "numero": "2.11.0",
-      "titulo": "Integridade de identidade e sugestões",
+      "numero": "2.11.1",
+      "titulo": "Integridade: caminhos laterais e guardas",
       "periodo": "2027-01-02 a 2027-01-02",
       "versao_tecnica_original": [
-        "2.11.0 (versionCode de CI)"
+        "2.11.1 (versionCode de CI)"
       ],
-      "resumo": "Etapa 1 da auditoria geral: identidade de autor não é mais transferida por posição ou por nome, a auto-identificação exige evidência independente, sugestões de metadados só vêm de correspondência forte, editar ou limpar o ISBN finalmente fica salvo, identificadores malformados não confirmam ninguém e autor em conflito ganhou caminho de resolução.",
+      "resumo": "Auditoria 2 sobre a 2.11.0: os caminhos laterais que ainda escapavam da correspondência forte foram fechados, as guardas de nome e de evidência ficaram estritas, identidade partida entre OLID e QID ganhou resolução explícita e identificador malformado antigo não é mais lavado para confirmado.",
       "destaques": [
-        "Renomear um autor confirmado para outra pessoa cria um contribuidor novo e não resolvido; a identidade, foto e biografia ficam com a pessoa original. Correção de grafia do mesmo nome continua mantendo a linha.",
-        "Remover o último coautor apaga o vínculo de verdade, sem tocar em organizador ou tradutor que o editor não mostrou.",
-        "Auto-identificação no toque só confirma com obra correspondente ou datas compatíveis; nome exato, fontes cruzadas e profissão genérica não bastam mais.",
-        "Sugestões de editora, ano, páginas, capa, tradutor e série só vêm do ISBN exato ou de título e autor exatos; outra edição não alimenta mais a sua.",
-        "Editar ou limpar o ISBN de uma edição persiste, sem o valor antigo ressuscitar pelos campos separados.",
-        "Autor em conflito pode ser resolvido pela escolha explícita de candidato no perfil, sem beco sem saída."
+        "Upgrade automático de capa só troca e apaga a capa antiga com correspondência forte; outra edição não alimenta mais a sua capa em silêncio.",
+        "Sinopse automática ao abrir o detalhe segue o mesmo filtro forte das sugestões.",
+        "Sugestão pendente antiga, sem prova de correspondência forte, é revalidada antes do aceite; sem prova, nada é gravado e ela continua pendente para você rejeitar.",
+        "Nome parecido não carrega identidade: só o mesmo nome, mudando caixa, acento ou pontuação, mantém a linha confirmada.",
+        "Auto-identificação exige obra específica de título exato estruturado ou datas completas iguais; um ano solto ou título genérico como Contos não confirma ninguém.",
+        "Autor partido entre OLID e QID pode ser unido pela sua declaração explícita, e confirmar não esconde mais duplicidade pré-existente."
       ],
       "itens": [
         {
           "tipo": "correcao",
-          "texto": "Identidade de autor não transfere ao renomear.",
-          "detalhe": "Antes, editar o nome do único autor de um livro reutilizava a mesma linha posicionalmente, então a pessoa nova herdava OLID, QID, biografia, foto e profissões da anterior. Agora uma linha com identidade ou dados editoriais só é reutilizada quando o nome novo é fortemente semelhante ao antigo, como numa correção de grafia. Nome de outra pessoa cria contribuidor novo e não resolvido, e a linha confirmada fica intacta.",
+          "texto": "Upgrade de capa exige correspondência forte.",
+          "detalhe": "O upgrade em segundo plano buscava capas por texto mesmo com ISBN e podia trocar a capa de uma edição pela de outra parecida, apagando o arquivo original sem sugestão nem confirmação. Agora candidatos buscados só alimentam o upgrade com ISBN exato ou, sem ISBN local, título exato com autor correspondente em idioma compatível. URLs derivadas da própria capa guardada ou do volume já registrado da edição continuam valendo, e se a capa mudar durante o download o upgrade desiste sem apagar nada.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Remover coautor apaga o vínculo; papéis não exibidos sobrevivem.",
-          "detalhe": "Autor e coautor passaram a ser tratados como uma família gerenciada: salvar a lista de autores substitui os dois papéis, então remover o último coautor deleta o vínculo que antes ficava vivo no banco. Organizador, tradutor e outros contribuintes que o editor nunca mostrou continuam preservados.",
+          "texto": "Sinopse automática segue o filtro forte.",
+          "detalhe": "Ao abrir um livro sem sinopse, a busca complementar aceitava sinopse de qualquer candidato, inclusive de outra obra ou edição. Agora ela usa o mesmo critério das sugestões: ISBN exato de uma edição da obra ou título exato com autor correspondente.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Auto-identificação exige obra ou datas.",
-          "detalhe": "Nome exato, referência cruzada entre Open Library e Wikidata e profissão genérica como escritor somavam pontos suficientes para confirmar automaticamente, mas a referência cruzada só prova que os dois registros externos são a mesma pessoa, não que o registro local é ela. Agora a confirmação automática exige evidência independente ligando o registro local ao candidato: obra correspondente ou datas compatíveis. Candidato com dono em conflito também passou a contar na margem em vez de ser excluído da concorrência.",
+          "texto": "Aceite revalida sugestões pendentes antigas.",
+          "detalhe": "Sugestões criadas antes da exigência de correspondência forte não guardam prova da origem. Ao aceitar uma delas, o app busca de novo e só grava se um candidato forte fornecer exatamente o valor sugerido. Sem essa prova, inclusive offline, o aceite é recusado sem gravar nada e a sugestão continua pendente para você rejeitar manualmente. Sugestões novas já nascem com a prova de correspondência forte registrada.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Contribuintes homônimos não fundem identificadores por nome.",
-          "detalhe": "Ao consolidar candidatos da mesma edição, dois contribuintes de mesmo nome com conjuntos de identificadores disjuntos, por exemplo um OLID de um lado e um QID do outro sem par exato compartilhado, eram unidos numa identidade Frankenstein. Agora os dois permanecem separados para resolução explícita posterior.",
+          "texto": "Nome parecido não transfere identidade.",
+          "detalhe": "A reutilização da linha do autor ao editar aceitava semelhança forte de nome, então corrigir Paulo Coelho para Paula Coelho, Ana Costa para Ana Costa Lima ou J. Silva para João Silva mantinha OLID, QID, foto e biografia da pessoa anterior. Agora linha com identidade ou dados editoriais só é reutilizada com o mesmo nome após normalizar caixa, acentos e pontuação. Nome diferente cria contribuidor novo e não resolvido, preservando a linha confirmada intacta.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Sugestões só de correspondência forte.",
-          "detalhe": "Sem correspondência de ISBN, o sistema escolhia o candidato mais confiável filtrando só o idioma, e editora, ano, páginas, tradutor, capa e série podiam vir de outra edição. Agora campos de edição só vêm do ISBN exato ou, quando a edição local não tem ISBN, de título base exato com autor correspondente. Se a edição tem ISBN e nenhum candidato o carrega, não há sugestão. Subtítulo e sinopse também só vêm de candidatos com correspondência forte.",
+          "texto": "Evidência de auto-identificação ficou estrita.",
+          "detalhe": "Um único ano igual, ou um título genérico como Contos casando por trecho dentro da descrição livre do candidato, contava como evidência independente e podia confirmar um homônimo automaticamente. Agora a evidência precisa ser obra específica com correspondência exata de título estruturado, ou datas completas de nascimento e morte iguais às do registro local. Sem isso, os candidatos continuam sendo oferecidos para escolha manual, sem confirmar nada.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Editar ou limpar o ISBN persiste.",
-          "detalhe": "A folha de edição atualizava o campo isbn mas mantinha isbn10 e isbn13 antigos, e o repositório priorizava os campos antigos, então trocar ou apagar o ISBN era ignorado. Agora o ISBN enviado substitui os campos separados, a folha mostra o ISBN existente mesmo quando ele só estava no campo isbn13, e limpar apaga os três campos.",
+          "texto": "Identidade partida OLID e QID tem resolução explícita.",
+          "detalhe": "A mesma pessoa vinda de fontes complementares, OLID de um lado e QID do outro, ficava duplicada sem caminho de união. O perfil de um autor confirmado só com OLID ou só com QID voltou a oferecer identificar, e a associação explícita entre os dois grupos é aceita quando os identificadores são complementares: o grupo aberto passa a ser o canônico dono da união, o outro vira apelido e nenhum vínculo se perde. Identificador diferente para a mesma fonte continua recusado, e nada é unido só pelo nome. Nome em ordem invertida também passou a ser oferecido como candidato de associação.",
           "commits_origem": []
         },
         {
           "tipo": "correcao",
-          "texto": "Identificador malformado não confirma autor.",
-          "detalhe": "OLID ou QID fora do formato era persistido como identidade confirmada e depois rejeitado para sempre pelo enriquecimento, sem caminho de correção. Agora só identificadores bem formados das fontes conhecidas confirmam; o restante é descartado e o autor permanece não resolvido, identificável pelo toque.",
+          "texto": "Confirmar não esconde duplicidade pré-existente.",
+          "detalhe": "Confirmar uma identidade com um QID livre limpava o estado de conflito mesmo quando um OLID já guardado continuava pertencendo a outro grupo também. Agora todos os identificadores já guardados são revalidados junto dos novos: duplicidade continua visível, bloqueia a escrita e nada é gravado parcialmente.",
+          "commits_origem": []
+        },
+        {
+          "tipo": "correcao",
+          "texto": "Identificador malformado antigo não vira confirmado.",
+          "detalhe": "Um OLID ou QID malformado gravado antes da validação podia ser lavado para confirmado por associação ou confirmação, e um autor marcado confirmado só com identificador malformado nem tinha botão de identificar. Agora ele é tratado como não resolvido, a identificação volta a ser oferecida, e confirmar ou associar com identificador válido limpa a entrada malformada em vez de promovê-la.",
           "commits_origem": []
         },
         {
           "tipo": "melhoria",
-          "texto": "Conflito de identidade tem saída explícita.",
-          "detalhe": "Autor em estado de conflito não tinha nenhuma ação disponível no perfil. Agora o perfil oferece identificar também nesse estado, e a escolha explícita de um candidato compatível confirma a identidade ou associa ao grupo confirmado, limpando o conflito. As validações continuam recusando identificador diferente para a mesma fonte, dono duplicado e identificador de outro grupo, e a seleção automática nunca roda para linha em conflito.",
+          "texto": "Cores das pílulas registradas como decisão de design.",
+          "detalhe": "Um comentário no código registra que as cores das pílulas são propositais, para auditorias futuras não tratarem a paleta como defeito de contraste a corrigir sem autorização.",
           "commits_origem": []
         }
       ]

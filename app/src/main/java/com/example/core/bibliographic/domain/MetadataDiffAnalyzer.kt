@@ -71,7 +71,11 @@ object MetadataDiffAnalyzer {
           currentValue = cleanCurrent,
           suggestedValue = cleanSuggested,
           sourceName = sourceName,
-          reason = reason,
+          // Every suggestion this analyzer emits already passed the
+          // strong-match gate; the marker is the provenance accept
+          // revalidation checks. Legacy pending rows without it are
+          // revalidated against fresh candidates before writing.
+          reason = strongReason(reason),
           confidenceScore = confidenceScore,
           status = MetadataSuggestionStatus.PENDING,
           createdAtEpochMillis = now,
@@ -190,11 +194,7 @@ object MetadataDiffAnalyzer {
     // candidate: a similar title from another work or edition must not
     // feed subtitle or synopsis suggestions.
     val strongCandidates =
-      candidates.filter { candidate ->
-        book.editions.any { edWithCopies ->
-          isbnMatches(edWithCopies.edition, candidate)
-        } || strongWorkMatch(work, candidate)
-      }
+      candidates.filter { candidate -> strongCandidateForWork(book, candidate) }
     val topCandidate =
       strongCandidates.firstOrNull { cand ->
         primaryEdition?.isbn13 != null && cand.isbn13 == primaryEdition.isbn13
@@ -249,7 +249,98 @@ object MetadataDiffAnalyzer {
     return suggestions
   }
 
-  private fun isbnMatches(edition: Edition, candidate: SearchEditionCandidate): Boolean {
+  /** Provenance marker appended to the reason of strong-match suggestions. */
+  const val STRONG_MATCH_MARKER = "|strong_match"
+
+  fun strongReason(reason: String): String =
+    if (reason.endsWith(STRONG_MATCH_MARKER)) reason else reason + STRONG_MATCH_MARKER
+
+  fun hasStrongProvenance(reason: String): Boolean = reason.endsWith(STRONG_MATCH_MARKER)
+
+  fun baseReason(reason: String): String = reason.removeSuffix(STRONG_MATCH_MARKER)
+
+  /**
+   * A candidate may feed work-level data (subtitle, synopsis) only when
+   * it carries the exact ISBN of one of the work's editions or matches
+   * exact base title plus author. Reliability alone never qualifies.
+   */
+  internal fun strongCandidateForWork(
+    book: BookDetailAggregate,
+    candidate: SearchEditionCandidate,
+  ): Boolean =
+    book.editions.any { edWithCopies -> isbnMatches(edWithCopies.edition, candidate) } ||
+      strongWorkMatch(book.work, candidate)
+
+  /**
+   * A candidate may feed one edition's data (publisher, year, pages,
+   * cover, translator, series) only on exact ISBN, or, when the local
+   * edition has no ISBN, on exact base title plus matching author in a
+   * compatible language. An edition with an ISBN never takes another
+   * edition's data.
+   */
+  internal fun strongCandidateForEdition(
+    work: Work,
+    edition: Edition,
+    candidate: SearchEditionCandidate,
+  ): Boolean {
+    if (isbnMatches(edition, candidate)) return true
+    val hasIsbn =
+      edition.isbn13 != null ||
+        edition.isbn10 != null ||
+        BibliographicMath.parseIsbn(edition.isbn) != null
+    if (hasIsbn) return false
+    val edLang = BibliographicMath.normalizeLanguageCode(edition.language)
+    val languageCompatible =
+      edLang == null || candidate.language == null || candidate.language == edLang
+    return languageCompatible && strongWorkMatch(work, candidate)
+  }
+
+  /**
+   * True when [candidate] actually carries [suggestedValue] for
+   * [fieldName]. Accept revalidation of legacy pending suggestions
+   * (created before strong-match provenance existed) requires a fresh
+   * strong candidate providing the exact suggested value; a strong
+   * candidate for the work that says something else proves nothing
+   * about this suggestion.
+   */
+  internal fun candidateProvidesSuggestedValue(
+    candidate: SearchEditionCandidate,
+    fieldName: String,
+    suggestedValue: String,
+  ): Boolean {
+    fun sameText(a: String?, b: String): Boolean =
+      a != null &&
+        BibliographicMath.normalizeText(a) == BibliographicMath.normalizeText(b)
+    return when (fieldName) {
+      FIELD_SUBTITLE -> sameText(candidate.subtitle, suggestedValue)
+      FIELD_SYNOPSIS ->
+        candidate.synopsisCandidates.any { sameText(it.text, suggestedValue) }
+      FIELD_ISBN13 -> sameText(candidate.isbn13, suggestedValue)
+      FIELD_PUBLISHER -> sameText(candidate.publisher, suggestedValue)
+      FIELD_PUBLICATION_YEAR ->
+        candidate.publicationYear?.toString() == suggestedValue.trim()
+      FIELD_TOTAL_PAGES -> candidate.totalPages?.toString() == suggestedValue.trim()
+      FIELD_SERIES_NAME -> {
+        val seriesDisplay =
+          listOfNotNull(
+              candidate.seriesName,
+              candidate.seriesVolume?.let { "#$it" },
+            )
+            .joinToString(" ")
+        sameText(seriesDisplay, suggestedValue) ||
+          sameText(candidate.seriesName, suggestedValue)
+      }
+      FIELD_TRANSLATOR -> sameText(candidate.translatorsText, suggestedValue)
+      FIELD_COVER_URL ->
+        candidate.coverCandidates.any { cover ->
+          cover.imageUrl == suggestedValue ||
+            suggestedValue in cover.fallbackImageUrls
+        }
+      else -> false
+    }
+  }
+
+  internal fun isbnMatches(edition: Edition, candidate: SearchEditionCandidate): Boolean {
     val ed13 = edition.isbn13 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn13
     val ed10 = edition.isbn10 ?: BibliographicMath.parseIsbn(edition.isbn)?.isbn10
     return (ed13 != null && candidate.isbn13 == ed13) ||
@@ -271,17 +362,8 @@ object MetadataDiffAnalyzer {
     candidates: List<SearchEditionCandidate>,
   ): SearchEditionCandidate? {
     candidates.firstOrNull { isbnMatches(edition, it) }?.let { return it }
-    val hasIsbn =
-      edition.isbn13 != null ||
-        edition.isbn10 != null ||
-        BibliographicMath.parseIsbn(edition.isbn) != null
-    if (hasIsbn) return null
     return candidates
-      .filter { cand ->
-        val edLang = BibliographicMath.normalizeLanguageCode(edition.language)
-        (edLang == null || cand.language == null || cand.language == edLang) &&
-          strongWorkMatch(work, cand)
-      }
+      .filter { cand -> strongCandidateForEdition(work, edition, cand) }
       .maxByOrNull { it.reliabilityScore }
   }
 

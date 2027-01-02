@@ -173,14 +173,19 @@ data class AuthorDetailUiState(
 
   /**
    * Assisted identification is offered while the canonical row is
-   * unresolved, and also in CONFLICT, where explicit candidate choice
-   * is the resolution path instead of a dead end. Automatic selection
-   * never runs for a conflicted row.
+   * unresolved, in CONFLICT, and when a confirmed identity is still
+   * incomplete (only OLID or only QID), where explicit candidate
+   * choice is how a split OLID/QID identity is resolved instead of
+   * duplicated forever. Automatic selection never runs for a
+   * conflicted or already-confirmed row.
    */
   val canIdentify: Boolean
     get() =
       presentation?.identityState == ContributorEntity.IDENTITY_UNRESOLVED ||
-        presentation?.identityState == ContributorEntity.IDENTITY_CONFLICT
+        presentation?.identityState == ContributorEntity.IDENTITY_CONFLICT ||
+        (presentation?.identityState ==
+          ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL &&
+          presentation?.hasCompleteExternalIdentity == false)
 
   val isUnresolved: Boolean
     get() = presentation?.identityState == ContributorEntity.IDENTITY_UNRESOLVED

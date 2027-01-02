@@ -26,6 +26,12 @@ data class ExternalAuthorCandidate(
   val deathDateText: String? = null,
   /** Open Library top work / Wikidata description, as comparison evidence. */
   val evidence: String? = null,
+  /**
+   * Structured Open Library top-work title, when declared. This is
+   * the only candidate work evidence strong enough for automatic
+   * identification; a free-text description never is.
+   */
+  val topWorkTitle: String? = null,
   val occupations: List<String> = emptyList(),
   val grammaticalGender: ContributorGrammaticalGender? = null,
   /** Sources that declared this candidate: "openlibrary" and/or "wikidata". */
@@ -116,6 +122,7 @@ class HttpAuthorIdentityCandidateSource(
           doc.stringOrNull("death_date")?.takeIf { it.isNotBlank() }
             ?: detail?.deathDateText,
         evidence = doc.stringOrNull("top_work")?.takeIf { it.isNotBlank() },
+        topWorkTitle = doc.stringOrNull("top_work")?.takeIf { it.isNotBlank() },
         sources = setOf(SOURCE_OPEN_LIBRARY),
       )
     }

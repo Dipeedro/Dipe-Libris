@@ -24,6 +24,7 @@ class AuthorAutoIdentificationTest {
     olid: String? = "OL123A",
     qid: String? = "Q123",
     evidence: String? = "Dom Casmurro",
+    topWorkTitle: String? = "Dom Casmurro",
     occupations: List<String> = listOf("escritor"),
     sources: Set<String> = setOf("openlibrary", "wikidata"),
     birth: String? = "21 June 1839",
@@ -38,6 +39,7 @@ class AuthorAutoIdentificationTest {
       birthDateText = birth,
       deathDateText = death,
       evidence = evidence,
+      topWorkTitle = topWorkTitle,
       occupations = occupations,
       sources = sources,
       existingOwnerId = ownerId,
@@ -72,6 +74,7 @@ class AuthorAutoIdentificationTest {
             candidate(
               qid = null,
               evidence = null,
+              topWorkTitle = null,
               occupations = emptyList(),
               sources = setOf("openlibrary"),
               birth = null,
@@ -116,7 +119,7 @@ class AuthorAutoIdentificationTest {
         context,
         localCandidates = emptyList(),
         externalCandidates =
-          listOf(candidate(birth = "1 January 1950", death = null, evidence = null)),
+          listOf(candidate(birth = "1 January 1950", death = null, evidence = null, topWorkTitle = null)),
         searchFailed = false,
       )
     )
@@ -173,7 +176,7 @@ class AuthorAutoIdentificationTest {
         ),
         localCandidates = emptyList(),
         externalCandidates =
-          listOf(candidate(evidence = null, birth = null, death = null, ownerId = 99L)),
+          listOf(candidate(evidence = null, topWorkTitle = null, birth = null, death = null, ownerId = 99L)),
         searchFailed = false,
       )
     assertNull(choice)
@@ -219,5 +222,108 @@ class AuthorAutoIdentificationTest {
         searchFailed = false,
       )
     assertTrue(choice is AuthorAutoIdentificationChoice.Local)
+  }
+
+  @Test
+  fun singleMatchingYearNeverAutoSelects() {
+    // Exact name + cross-reference + generic occupation + one
+    // matching birth year used to reach the threshold. A year alone
+    // is not independent evidence.
+    val choice =
+      AuthorAutoIdentification.choose(
+        context.copy(workTitles = listOf("Obra Desconhecida"), deathDateText = null),
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(
+            candidate(
+              evidence = "escritor brasileiro",
+              topWorkTitle = null,
+              birth = "1839",
+              death = null,
+            )
+          ),
+        searchFailed = false,
+      )
+    assertNull(choice)
+  }
+
+  @Test
+  fun genericTitleSubstringNeverAutoSelects() {
+    // A local book called "Contos" matching a free-text description
+    // ("autor de contos e romances") is not work evidence, and even
+    // a structured top work with a generic title does not qualify.
+    val genericContext =
+      context.copy(
+        workTitles = listOf("Contos"),
+        birthDateText = null,
+        deathDateText = null,
+      )
+    assertNull(
+      AuthorAutoIdentification.choose(
+        genericContext,
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(
+            candidate(
+              evidence = "autor de contos e romances",
+              topWorkTitle = null,
+              birth = null,
+              death = null,
+            )
+          ),
+        searchFailed = false,
+      )
+    )
+    assertNull(
+      AuthorAutoIdentification.choose(
+        genericContext,
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(
+            candidate(
+              evidence = "Contos",
+              topWorkTitle = "Contos",
+              birth = null,
+              death = null,
+            )
+          ),
+        searchFailed = false,
+      )
+    )
+  }
+
+  @Test
+  fun completeDatesWithoutWorkCanAutoSelect() {
+    val choice =
+      AuthorAutoIdentification.choose(
+        context.copy(workTitles = listOf("Obra Desconhecida")),
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(candidate(evidence = null, topWorkTitle = null)),
+        searchFailed = false,
+      )
+    assertTrue(choice is AuthorAutoIdentificationChoice.External)
+  }
+
+  @Test
+  fun incompleteCandidateDatesNeverAutoSelect() {
+    // Local record states birth and death; candidate stating only
+    // the birth year does not carry complete-date evidence.
+    val choice =
+      AuthorAutoIdentification.choose(
+        context.copy(workTitles = listOf("Obra Desconhecida")),
+        localCandidates = emptyList(),
+        externalCandidates =
+          listOf(
+            candidate(
+              evidence = null,
+              topWorkTitle = null,
+              birth = "1839",
+              death = null,
+            )
+          ),
+        searchFailed = false,
+      )
+    assertNull(choice)
   }
 }

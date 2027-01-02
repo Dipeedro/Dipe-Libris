@@ -3,12 +3,15 @@ package com.example.core.data.local.media
 import android.content.Context
 import com.example.core.bibliographic.domain.CoverRanker
 import com.example.core.bibliographic.domain.HybridSearchOrchestrator
+import com.example.core.bibliographic.domain.MetadataDiffAnalyzer
 import com.example.core.bibliographic.domain.SearchActivityCoordinator
 import com.example.core.bibliographic.network.ConnectivityChecker
 import com.example.core.data.local.db.BookDao
 import com.example.core.data.local.db.EditionDao
 import com.example.core.data.local.db.EditionEntity
 import com.example.core.data.local.preferences.PreferencesRepository
+import com.example.core.model.Edition
+import com.example.core.model.Work
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -97,8 +100,30 @@ class CoverUpgradeCoordinator(
               }
             }
 
+          // A background upgrade writes and deletes files without
+          // asking, so fetched candidates must clear the same
+          // strong-match gate as metadata suggestions: exact ISBN,
+          // or exact title plus author when the edition has no ISBN.
+          // Textual search results for another edition never feed
+          // the upgrade. Direct URLs above are exempt because they
+          // derive from this edition's own stored cover/volume id.
+          val workModel = Work(id = work.id, title = work.title, author = work.author, originalTitle = work.originalTitle)
+          val editionModel =
+            Edition(
+              id = edition.id,
+              workId = edition.workId,
+              isbn = edition.isbn,
+              isbn10 = edition.isbn10,
+              isbn13 = edition.isbn13,
+              language = edition.language,
+            )
+          val strongCandidates =
+            fetchedCandidates.filter { candidate ->
+              MetadataDiffAnalyzer.strongCandidateForEdition(workModel, editionModel, candidate)
+            }
+
           val rankedRemoteUrls =
-            CoverRanker.rankAndDeduplicate(fetchedCandidates.flatMap { it.coverCandidates })
+            CoverRanker.rankAndDeduplicate(strongCandidates.flatMap { it.coverCandidates })
               .flatMap { CoverRanker.expandHdVariants(it.imageUrl) }
 
           val allCandidateUrls =
@@ -142,7 +167,7 @@ class CoverUpgradeCoordinator(
 
           searchActivityCoordinator?.awaitSearchIdle()
           val latest: EditionEntity? = editionDao.getEditionById(edition.id)
-          if (latest == null || latest.isCoverCustomized) {
+          if (latest == null || latest.isCoverCustomized || latest.coverUri != existingUri) {
             coverStorageManager.deleteCoverIfManaged(upgradedPath)
             continue
           }

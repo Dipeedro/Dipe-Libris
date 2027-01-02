@@ -33,11 +33,14 @@ internal data class AuthorAutoIdentificationScore(
   val exactName: Boolean,
   /**
    * Evidence tying the local record to this person beyond the name and
-   * beyond the external records agreeing with each other: a matching
-   * work or compatible dates. A declared Open Library/Wikidata
+   * beyond the external records agreeing with each other: a specific
+   * work with exact structured title correspondence, or complete
+   * compatible dates. A declared Open Library/Wikidata
    * cross-reference only proves the two external records are the same
-   * person; it never proves the local record is that person, and a
-   * generic occupation such as "writer" proves almost nothing.
+   * person; it never proves the local record is that person. A
+   * generic occupation such as "writer", a single matching year, a
+   * generic title such as "Contos", or a substring inside a free-text
+   * description proves almost nothing and never qualifies.
    */
   val hasIndependentEvidence: Boolean,
   /** Conflicted candidates compete for the margin but are never chosen. */
@@ -118,7 +121,7 @@ internal object AuthorAutoIdentification {
     if (candidate.openLibraryOlid != null && candidate.wikidataQid != null) {
       score += 6
     }
-    val workMatch = workMatches(context.workTitles, listOfNotNull(candidate.evidence))
+    val workMatch = specificWorkMatches(context.workTitles, listOfNotNull(candidate.topWorkTitle))
     if (workMatch) {
       score += 30
       corroborations++
@@ -135,7 +138,14 @@ internal object AuthorAutoIdentification {
         candidate.deathDateText,
       )
     score += dateScore
-    if (dateScore > 0) corroborations++
+    val strongDates =
+      hasStrongDateEvidence(
+        context.birthDateText,
+        context.deathDateText,
+        candidate.birthDateText,
+        candidate.deathDateText,
+      )
+    if (strongDates) corroborations++
     if (candidate.existingOwnerId != null) {
       // The identifier already belongs to a confirmed local group. That is
       // evidence for association, never permission to copy the identifier.
@@ -152,7 +162,7 @@ internal object AuthorAutoIdentification {
       score = score,
       corroborations = corroborations,
       exactName = nameScore >= 42,
-      hasIndependentEvidence = workMatch || dateScore > 0,
+      hasIndependentEvidence = workMatch || strongDates,
       selectable = !candidate.existingOwnerConflict,
     )
   }
@@ -171,7 +181,7 @@ internal object AuthorAutoIdentification {
       score += 18
       corroborations++
     }
-    val workMatch = workMatches(context.workTitles, candidate.workTitles)
+    val workMatch = specificWorkMatches(context.workTitles, candidate.workTitles)
     if (workMatch) {
       score += 30
       corroborations++
@@ -190,13 +200,20 @@ internal object AuthorAutoIdentification {
         candidate.canonical.deathDateText,
       )
     score += dateScore
-    if (dateScore > 0) corroborations++
+    val strongDates =
+      hasStrongDateEvidence(
+        context.birthDateText,
+        context.deathDateText,
+        candidate.canonical.birthDateText,
+        candidate.canonical.deathDateText,
+      )
+    if (strongDates) corroborations++
     return AuthorAutoIdentificationScore(
       choice = AuthorAutoIdentificationChoice.Local(candidate),
       score = score,
       corroborations = corroborations,
       exactName = nameScore >= 42,
-      hasIndependentEvidence = workMatch || dateScore > 0,
+      hasIndependentEvidence = workMatch || strongDates,
     )
   }
 
@@ -228,27 +245,66 @@ internal object AuthorAutoIdentification {
     }
   }
 
-  private fun workMatches(localTitles: List<String>, evidence: List<String>): Boolean {
-    val normalizedEvidence = evidence.map { BibliographicMath.normalizeText(it) }
+  /**
+   * Exact normalized base-title correspondence against structured
+   * work titles only (Open Library top work, or the local group's own
+   * work titles). Substring and token-overlap matches against
+   * free-text descriptions are not evidence, and generic titles
+   * ("Contos", "Poemas", "Cartas", ...) never qualify however exact.
+   */
+  private fun specificWorkMatches(
+    localTitles: List<String>,
+    structuredTitles: List<String>,
+  ): Boolean {
+    val candidateTitles =
+      structuredTitles
+        .map { BibliographicMath.normalizeBaseTitle(it) }
+        .filter { isSpecificTitle(it) }
+        .toSet()
+    if (candidateTitles.isEmpty()) return false
     return localTitles.any { title ->
-      val normalizedTitle = BibliographicMath.normalizeBaseTitle(title)
-      if (normalizedTitle.length < 4) return@any false
-      normalizedEvidence.any { text ->
-        val normalizedText = BibliographicMath.normalizeBaseTitle(text)
-        normalizedText == normalizedTitle ||
-          text.contains(normalizedTitle) ||
-          tokenOverlap(normalizedTitle, normalizedText) >= 0.85
-      }
+      val normalized = BibliographicMath.normalizeBaseTitle(title)
+      isSpecificTitle(normalized) && normalized in candidateTitles
     }
   }
 
-  private fun tokenOverlap(first: String, second: String): Double {
-    val firstTokens = first.split(' ').filter { it.length > 2 }.toSet()
-    val secondTokens = second.split(' ').filter { it.length > 2 }.toSet()
-    if (firstTokens.isEmpty() || secondTokens.isEmpty()) return 0.0
-    return firstTokens.intersect(secondTokens).size.toDouble() /
-      maxOf(firstTokens.size, secondTokens.size)
+  private fun isSpecificTitle(normalizedTitle: String): Boolean {
+    if (normalizedTitle.isBlank() || normalizedTitle in GENERIC_TITLES) return false
+    val tokens = normalizedTitle.split(' ').filter { it.isNotBlank() }
+    return tokens.size >= 2 || normalizedTitle.length >= 6
   }
+
+  private val GENERIC_TITLES =
+    setOf(
+      "contos",
+      "poemas",
+      "poesia",
+      "poesias",
+      "cartas",
+      "cronicas",
+      "romance",
+      "romances",
+      "novelas",
+      "teatro",
+      "obras",
+      "obras completas",
+      "obras escolhidas",
+      "ensaios",
+      "memorias",
+      "diario",
+      "autobiografia",
+      "selected works",
+      "collected works",
+      "complete works",
+      "poems",
+      "stories",
+      "short stories",
+      "letters",
+      "tales",
+      "essays",
+      "plays",
+      "novels",
+    )
 
   private fun occupationMatches(
     context: AuthorAutoIdentificationContext,
@@ -301,6 +357,11 @@ internal object AuthorAutoIdentification {
     return keywords.any { keyword -> Regex("(^| )$keyword( |$)").containsMatchIn(text) }
   }
 
+  /**
+   * Scoring only: a matching year supports, a conflicting year
+   * strongly opposes. A year alone is never independent evidence;
+   * see [hasStrongDateEvidence].
+   */
   private fun dateScore(
     localBirth: String?,
     localDeath: String?,
@@ -319,6 +380,92 @@ internal object AuthorAutoIdentification {
     }
     return if (compared) score else 0
   }
+
+  /**
+   * Independent date evidence requires complete dates (year, month
+   * and day) that match exactly for every date the local record
+   * states: birth, and death when the local record has one. A
+   * candidate stating only a year, or only birth when the local
+   * record also states death, does not qualify.
+   */
+  private fun hasStrongDateEvidence(
+    localBirth: String?,
+    localDeath: String?,
+    candidateBirth: String?,
+    candidateDeath: String?,
+  ): Boolean {
+    val localBirthDate = completeDateOf(localBirth) ?: return false
+    if (completeDateOf(candidateBirth) != localBirthDate) return false
+    if (!localDeath.isNullOrBlank()) {
+      val localDeathDate = completeDateOf(localDeath) ?: return false
+      if (completeDateOf(candidateDeath) != localDeathDate) return false
+    }
+    return true
+  }
+
+  private data class CompleteDate(val year: Int, val month: Int, val day: Int)
+
+  private fun completeDateOf(value: String?): CompleteDate? {
+    val raw = value?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    Regex("""^\+?(\d{3,4})-(\d{2})-(\d{2})(?:T.*)?$""").matchEntire(raw)?.let { match ->
+      return validDate(
+        match.groupValues[1].toInt(),
+        match.groupValues[2].toInt(),
+        match.groupValues[3].toInt(),
+      )
+    }
+    val normalized = BibliographicMath.normalizeText(raw)
+    // "21 june 1839" / "21 de junho de 1839" (normalizeText drops
+    // punctuation; the Portuguese "de" particles remain as tokens).
+    Regex("""^(\d{1,2}) (?:de )?([a-z]+) (?:de )?(\d{3,4})$""")
+      .matchEntire(normalized)
+      ?.let { match ->
+        val month = MONTHS[match.groupValues[2]] ?: return null
+        return validDate(
+          match.groupValues[3].toInt(),
+          month,
+          match.groupValues[1].toInt(),
+        )
+      }
+    // "june 21 1839"
+    Regex("""^([a-z]+) (\d{1,2}) (\d{3,4})$""").matchEntire(normalized)?.let { match ->
+      val month = MONTHS[match.groupValues[1]] ?: return null
+      return validDate(
+        match.groupValues[3].toInt(),
+        month,
+        match.groupValues[2].toInt(),
+      )
+    }
+    return null
+  }
+
+  private fun validDate(year: Int, month: Int, day: Int): CompleteDate? {
+    if (year <= 0 || month !in 1..12) return null
+    val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    val daysInMonth =
+      when (month) {
+        2 -> if (leap) 29 else 28
+        4, 6, 9, 11 -> 30
+        else -> 31
+      }
+    return if (day in 1..daysInMonth) CompleteDate(year, month, day) else null
+  }
+
+  private val MONTHS =
+    mapOf(
+      "january" to 1, "janeiro" to 1,
+      "february" to 2, "fevereiro" to 2,
+      "march" to 3, "marco" to 3,
+      "april" to 4, "abril" to 4,
+      "may" to 5, "maio" to 5,
+      "june" to 6, "junho" to 6,
+      "july" to 7, "julho" to 7,
+      "august" to 8, "agosto" to 8,
+      "september" to 9, "setembro" to 9,
+      "october" to 10, "outubro" to 10,
+      "november" to 11, "novembro" to 11,
+      "december" to 12, "dezembro" to 12,
+    )
 
   private fun yearOf(value: String?): Int? =
     value?.let { Regex("(?<!\\d)(\\d{3,4})(?!\\d)").find(it)?.groupValues?.get(1)?.toIntOrNull() }

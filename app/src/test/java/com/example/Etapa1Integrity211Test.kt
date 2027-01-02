@@ -129,7 +129,9 @@ class Etapa1Integrity211Test {
 
   @Test
   fun spellingCorrectionKeepsConfirmedAuthorRow() = runBlocking {
-    val workId = addBook(author = "Machado de Assiz")
+    // Since 2.11.1 only case/accent/punctuation corrections keep an
+    // asset-carrying row; a different spelling is a different name.
+    val workId = addBook(author = "Machado de Assis")
     val original = db.contributorDao().getContributorsForWork(workId).single()
     db.contributorDao().updateContributorExternalIds(
       original.contributorId,
@@ -140,11 +142,11 @@ class Etapa1Integrity211Test {
       ContributorEntity.IDENTITY_CONFIRMED_EXTERNAL,
     )
 
-    libraryRepo.updateWorkMetadata(workId, "Dom Casmurro", "Machado de Assis")
+    libraryRepo.updateWorkMetadata(workId, "Dom Casmurro", "MACHADO DE ASSÍS")
 
     val linked = db.contributorDao().getContributorsForWork(workId).single()
     assertEquals(original.contributorId, linked.contributorId)
-    assertEquals("Machado de Assis", linked.name)
+    assertEquals("MACHADO DE ASSÍS", linked.name)
   }
 
   @Test

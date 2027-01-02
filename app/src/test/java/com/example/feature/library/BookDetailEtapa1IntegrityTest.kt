@@ -180,7 +180,9 @@ class BookDetailEtapa1IntegrityTest {
           currentValue = current,
           suggestedValue = suggested,
           sourceName = "Teste",
-          reason = "teste",
+          // Suggestions generated since 2.11.1 carry strong-match
+          // provenance; legacy rows without it are revalidated.
+          reason = MetadataDiffAnalyzer.strongReason("teste"),
         )
       )
     )

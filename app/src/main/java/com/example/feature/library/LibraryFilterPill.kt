@@ -63,6 +63,9 @@ internal data class LibraryControlsPalette(
   val filterSelectedIcon: Color,
 )
 
+// As cores usadas nas pílulas são propositais: decisão de design do Pedro.
+// Não "corrigir" o contraste nem trocar os tons sem autorização explícita dele;
+// auditorias futuras não devem tratar esta paleta como defeito.
 private val SepiaLibraryControlsPalette =
   LibraryControlsPalette(
     controlAccentColor = Color(0xFFB8A38C),
